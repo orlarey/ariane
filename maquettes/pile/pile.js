@@ -285,18 +285,21 @@
       const isNew = !c;
       if (isNew) {
         c = { frame: null, el: el("div", { class: "card" }) };
+        let timer = null;
         c.el.addEventListener("click", (e) => {
           if (!c.el.classList.contains("under")) return;
           e.preventDefault();
           e.stopPropagation();
+          clearTimeout(timer);
           const at = pile().findIndex((x) => x.id === f.id);
           if (at >= 0) { stop(); popTo(at); }
         }, true);
         // Peek: the pointer resting on the top band of a card below brings it up whole.
-        let timer = null;
         c.el.addEventListener("mouseover", (e) => {
           if (!c.el.classList.contains("under") || !e.target.closest(".title") || timer) return;
-          timer = setTimeout(() => c.el.classList.add("peek"), 250);
+          timer = setTimeout(() => {
+            if (c.el.classList.contains("under")) c.el.classList.add("peek");
+          }, 250);
         });
         c.el.addEventListener("mouseout", (e) => {
           const to = e.relatedTarget;
