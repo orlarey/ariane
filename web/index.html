@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariane</title>
+<link rel="stylesheet" href="ariane.css">
+</head>
+<body>
+<header>
+  <h1>Ariane</h1>
+  <p id="source"></p>
+  <p class="keys">← → avancer, reculer · ↓ descendre · ↑ remonter · Entrée voir les lignes ·
+    N marqueur suivant · / chercher · T largeur · précédent du navigateur : défaire</p>
+</header>
+<main>
+  <section id="landscape" aria-label="le déroulé">
+    <div id="ancestors"></div>
+    <div id="rank-row" class="row"></div>
+    <div id="children-row" class="row"></div>
+  </section>
+  <aside id="sheet" aria-label="la fiche"></aside>
+  <section id="map" aria-label="la carte"></section>
+</main>
+<div id="search" hidden>
+  <input id="search-input" type="text" placeholder="nom d'une phase" autocomplete="off">
+  <ol id="search-results"></ol>
+</div>
+<div id="loader" hidden>
+  <p>Déposer ici un modèle Ariane (fichier JSON), ou le choisir :</p>
+  <input id="loader-file" type="file" accept=".json,application/json">
+</div>
+<script>const ARIANE_EMBEDDED_MODEL = /*__ARIANE_MODEL__*/null;</script>
+<script src="ariane.js"></script>
+</body>
+</html>

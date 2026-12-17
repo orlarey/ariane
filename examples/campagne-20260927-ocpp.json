@@ -1,0 +1,285 @@
+{
+ "format": "ariane-model/0",
+ "source": {
+  "kind": "faust -time",
+  "input": "raw-faust-prog.tsv.gz",
+  "tag": "ocpp",
+  "describe": "faust dd7873809 (2.88.1), -lang ocpp -double, 368 programmes, Mac M1, campagne du 27 septembre 2026",
+  "compilations": 368
+ },
+ "root": {
+  "name": "compilation d'un programme",
+  "time": 52.80363999999998,
+  "entries": 368,
+  "programs": 368,
+  "children": [
+   {
+    "name": "parser",
+    "time": 0.5793649999999996,
+    "entries": 368,
+    "programs": 368,
+    "children": [],
+    "id": "/parser",
+    "self": 0.0
+   },
+   {
+    "name": "evaluation",
+    "time": 25.674550999999997,
+    "entries": 361,
+    "programs": 361,
+    "children": [],
+    "id": "/evaluation",
+    "self": 0.0
+   },
+   {
+    "name": "propagation",
+    "time": 1.22503,
+    "entries": 361,
+    "programs": 361,
+    "children": [],
+    "id": "/propagation",
+    "self": 0.0
+   },
+   {
+    "name": "generateCode",
+    "time": 25.32469399999997,
+    "entries": 361,
+    "programs": 361,
+    "children": [
+     {
+      "name": "prepare",
+      "time": 14.306199,
+      "entries": 361,
+      "programs": 361,
+      "children": [
+       {
+        "name": "simplifyToNormalForm",
+        "time": 12.000950999999988,
+        "entries": 361,
+        "programs": 361,
+        "children": [
+         {
+          "name": "deBruijn2Sym",
+          "time": 0.14951999999999985,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/deBruijn2Sym",
+          "self": 0.0
+         },
+         {
+          "name": "dissolveDelayedAliases",
+          "time": 0.2987859999999995,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/dissolveDelayedAliases",
+          "self": 0.0
+         },
+         {
+          "name": "normalizeRecGroups",
+          "time": 0.43117300000000025,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/normalizeRecGroups",
+          "self": 0.0
+         },
+         {
+          "name": "L1 typeAnnotation",
+          "time": 1.338592,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/L1 typeAnnotation",
+          "self": 0.0
+         },
+         {
+          "name": "Cast and Promotion",
+          "time": 0.13115399999999994,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/Cast and Promotion",
+          "self": 0.0
+         },
+         {
+          "name": "L2 simplification",
+          "time": 0.4744479999999999,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/L2 simplification",
+          "self": 0.0
+         },
+         {
+          "name": "L3 typeAnnotation",
+          "time": 1.461942,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/L3 typeAnnotation",
+          "self": 0.0
+         },
+         {
+          "name": "Cast and Promotion",
+          "time": 0.10107699999999988,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/Cast and Promotion#2",
+          "self": 0.0
+         },
+         {
+          "name": "L4 typeAnnotation",
+          "time": 1.4218579999999998,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/L4 typeAnnotation",
+          "self": 0.0
+         },
+         {
+          "name": "Safe access to rdtable/rwtable",
+          "time": 0.09358499999999992,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/Safe access to rdtable/rwtable",
+          "self": 0.0
+         },
+         {
+          "name": "L4 typeAnnotation",
+          "time": 1.4076710000000001,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/L4 typeAnnotation#2",
+          "self": 0.0
+         },
+         {
+          "name": "normalizeFixpoint",
+          "time": 3.0186399999999978,
+          "entries": 361,
+          "programs": 361,
+          "children": [
+           {
+            "name": "eta iteration N : N projection(s) harvested",
+            "time": 5.699999999999995e-05,
+            "entries": 363,
+            "programs": 361,
+            "children": [],
+            "id": "/generateCode/prepare/simplifyToNormalForm/normalizeFixpoint/eta iteration N : N projection(s) harvested",
+            "self": 0.0
+           },
+           {
+            "name": "eta fixpoint : N iteration(s), N -> N recursive group(s)",
+            "time": 2.800000000000001e-05,
+            "entries": 361,
+            "programs": 361,
+            "children": [],
+            "id": "/generateCode/prepare/simplifyToNormalForm/normalizeFixpoint/eta fixpoint : N iteration(s), N -> N recursive group(s)",
+            "self": 0.0
+           }
+          ],
+          "id": "/generateCode/prepare/simplifyToNormalForm/normalizeFixpoint",
+          "self": 3.018554999999998
+         },
+         {
+          "name": "L4 typeAnnotation",
+          "time": 1.3893170000000001,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/L4 typeAnnotation#3",
+          "self": 0.0
+         },
+         {
+          "name": "L4 signalChecker",
+          "time": 0.052869999999999945,
+          "entries": 361,
+          "programs": 361,
+          "children": [],
+          "id": "/generateCode/prepare/simplifyToNormalForm/L4 signalChecker",
+          "self": 0.0
+         }
+        ],
+        "id": "/generateCode/prepare/simplifyToNormalForm",
+        "self": 0.23031799999999159
+       },
+       {
+        "name": "conditionAnnotation",
+        "time": 0.05985200000000001,
+        "entries": 361,
+        "programs": 361,
+        "children": [],
+        "id": "/generateCode/prepare/conditionAnnotation",
+        "self": 0.0
+       },
+       {
+        "name": "recursivnessAnnotation",
+        "time": 0.039168000000000036,
+        "entries": 361,
+        "programs": 361,
+        "children": [],
+        "id": "/generateCode/prepare/recursivnessAnnotation",
+        "self": 0.0
+       },
+       {
+        "name": "display harvest",
+        "time": 0.1576520000000001,
+        "entries": 361,
+        "programs": 361,
+        "children": [],
+        "id": "/generateCode/prepare/display harvest",
+        "self": 0.0
+       },
+       {
+        "name": "L2 typeAnnotation",
+        "time": 1.2944770000000012,
+        "entries": 361,
+        "programs": 361,
+        "children": [],
+        "id": "/generateCode/prepare/L2 typeAnnotation",
+        "self": 0.0
+       },
+       {
+        "name": "sharingAnalysis",
+        "time": 0.04477200000000003,
+        "entries": 361,
+        "programs": 361,
+        "children": [],
+        "id": "/generateCode/prepare/sharingAnalysis",
+        "self": 0.0
+       },
+       {
+        "name": "occurrences analysis",
+        "time": 0.13429300000000002,
+        "entries": 361,
+        "programs": 361,
+        "children": [],
+        "id": "/generateCode/prepare/occurrences analysis",
+        "self": 0.0
+       }
+      ],
+      "id": "/generateCode/prepare",
+      "self": 0.5750340000000094
+     },
+     {
+      "name": "ScalarCompiler::prepare2",
+      "time": 0.035758000000000005,
+      "entries": 163,
+      "programs": 101,
+      "children": [],
+      "id": "/generateCode/ScalarCompiler::prepare2",
+      "self": 0.0
+     }
+    ],
+    "id": "/generateCode",
+    "self": 10.98273699999997
+   }
+  ],
+  "id": "/",
+  "self": 1.4210854715202004e-14
+ }
+}
