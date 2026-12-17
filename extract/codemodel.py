@@ -11,6 +11,9 @@ the lines.
 The functions are numbered in the model (their USR is kept as `u`, the identifier
 that survives a change of the code); a step names its callee by that number,
 and its guards by their numbers in a table: an `else if` chain repeats them.
+A method names its class (`k`), and the classes their bases, so that a page
+can resolve a virtual call on the object itself (`s`) once it knows the class
+of the object.
 For each kept function the model holds what the page shows: its name, its
 place, its comment and whether it says what the function is for (its pourquoi),
 its steps in the order of the text with their guards, and its lines, with the
@@ -32,7 +35,7 @@ import sys
 from collections import defaultdict, deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from timetree import standalone_page  # noqa: E402
+from page import standalone_page  # noqa: E402
 
 # A pourquoi says what a function is for: at least this many words. A banner such
 # as "// accessors" or "// printing" names a group, not a purpose.
@@ -173,6 +176,24 @@ def build(index, root, entry_name, infra, link, describe):
             guards.append(text)
         return guard_index[text]
 
+    # The classes of the kept methods, with their ancestors: a virtual call on the
+    # object itself is resolved by walking up from the class of the object.
+    index_classes = index.get("classes", {})
+    class_order, seen_classes = [], set()
+    stack = sorted({functions[u]["class"] for u in kept if functions[u].get("class") in index_classes})
+    while stack:
+        c = stack.pop()
+        if c in seen_classes or c not in index_classes:
+            continue
+        seen_classes.add(c)
+        class_order.append(c)
+        stack.extend(index_classes[c]["bases"])
+    class_order.sort(key=lambda c: index_classes[c]["qname"])
+    class_number = {c: i for i, c in enumerate(class_order)}
+    classes = [{"q": index_classes[c]["qname"],
+                "b": [class_number[b] for b in index_classes[c]["bases"] if b in class_number]}
+               for c in class_order]
+
     out = []
     for usr in order:
         f = functions[usr]
@@ -188,6 +209,8 @@ def build(index, root, entry_name, infra, link, describe):
             "l": f["line"],
             "x": [ln.decode("utf-8", errors="replace") for ln in raw_lines],
         }
+        if f.get("class") in class_number:
+            rec["k"] = class_number[f["class"]]
         comment = clean_comment(f.get("comment") or "")
         if comment:
             rec["c"] = comment
@@ -206,6 +229,8 @@ def build(index, root, entry_name, infra, link, describe):
                     step["a"] = at
             if s.get("reference"):
                 step["r"] = 1
+            if s.get("self"):
+                step["s"] = 1
             if s.get("guards"):
                 step["g"] = [guard(g) for g in s["guards"]]
             if s.get("marker"):
@@ -231,6 +256,7 @@ def build(index, root, entry_name, infra, link, describe):
         },
         "files": files,
         "guards": guards,
+        "classes": classes,
         "functions": out,
     }
 
@@ -245,6 +271,8 @@ def main():
     ap.add_argument("--describe", default="", help="free text: repository, branch, commit")
     ap.add_argument("--out", required=True)
     ap.add_argument("--html", help="also write a standalone page embedding the model")
+    ap.add_argument("--page", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "index.html"),
+                    help="the page to make standalone (default web/index.html; a maquette's index.html)")
     args = ap.parse_args()
 
     with open(args.index, encoding="utf-8") as fh:
@@ -257,9 +285,8 @@ def main():
     print(f"{args.out}: {s['functions']} functions reachable from {args.entry} "
           f"({s['with_pourquoi']} with a pourquoi), of {s['indexed']} indexed", file=sys.stderr)
     if args.html:
-        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
         with open(args.html, "w", encoding="utf-8") as fh:
-            fh.write(standalone_page(model, web))
+            fh.write(standalone_page(model, args.page))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,546 @@
+// Ariane, maquette: the pile of cards.
+//
+// A simulated walk through the text of the compiler, as in a debugger that keeps
+// the whole picture. Each function at work is a card. When the current function
+// calls another, the callee's card comes in front and the caller stays behind,
+// shifted, showing the line of the call: the pile says where one comes from.
+// Below, the trail draws the whole walk so far over time, as a flame chart: it
+// says what has been done; the progress of each card says what remains.
+//
+// The walk follows the text, not an execution. A step is a call to a function
+// of the model, in the order of the text; the conditions around it are shown,
+// not evaluated. A virtual call on the object itself is resolved as C++ does,
+// from the class of the object, when the walk knows it (the class of a method
+// chosen for a virtual call, or of a constructor); otherwise the reader chooses.
+// Nothing is guessed.
+//
+// Moves: right = next step (at the end of a function, back to the caller, past
+// the call); down = into the call at the cursor; up = out of the function;
+// left = back in time, one move (shift+right replays it). Space plays the walk
+// by itself, entering calls down to a depth limit. Every state is kept, so any
+// move is undone exactly, and the trail is a time line one can click.
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+  /* global ARIANE_EMBEDDED_MODEL */
+  const M = typeof ARIANE_EMBEDDED_MODEL !== "undefined" ? ARIANE_EMBEDDED_MODEL : null;
+  if (!M || M.format !== "ariane-model/1") {
+    document.body.textContent = "Cette maquette lit un modèle du code (ariane-model/1), inclus par extract/codemodel.py --page.";
+    return;
+  }
+  const F = M.functions;
+  const C = M.classes || [];
+
+  // ---- the facts --------------------------------------------------------------------
+  const stepCache = new Map();
+  function steps(fn) {           // the steps of a body: its calls to functions of the model
+    if (!stepCache.has(fn)) stepCache.set(fn, F[fn].s.filter((s) => s.t !== undefined));
+    return stepCache.get(fn);
+  }
+  function phases(fn) {          // the -time phases of a body, as line ranges
+    const out = [], open = [];
+    for (const s of F[fn].s) {
+      if (s.m !== undefined) open.push({ label: s.m, from: s.l, to: null });
+      if (s.me !== undefined) {
+        const i = open.map((p) => p.label).lastIndexOf(s.me);
+        if (i >= 0) { open[i].to = s.l; out.push(open[i]); open.splice(i, 1); }
+      }
+    }
+    return out;
+  }
+  function ancestors(c) {        // c, then its bases, nearest first
+    const out = [], queue = [c], seen = new Set([c]);
+    while (queue.length) {
+      const x = queue.shift();
+      out.push(x);
+      for (const b of C[x].b) if (!seen.has(b)) { seen.add(b); queue.push(b); }
+    }
+    return out;
+  }
+  const isConstructor = (fn) => F[fn].k !== undefined && C[F[fn].k].q.split("::").pop() === F[fn].n;
+  const firstSentence = (text) => {
+    const t = text.replace(/@brief\s+/g, "").replace(/\s+/g, " ").trim();
+    const m = /^(.+?[.!?])(\s|$)/.exec(t);
+    const s = m ? m[1] : t;
+    return s.length > 170 ? s.slice(0, 167) + "…" : s;
+  };
+
+  // ---- the state: a pile of frames, and the time line of all the states ----------------
+  // A frame: the function, the cursor (0..n-1 on its steps, n at its end), the class
+  // of its object when known (dyn, with sure), and how it was reached.
+  let nextId = 1;
+  const frame = (fn, extra) => Object.freeze(Object.assign(
+    { id: nextId++, fn, cursor: 0, dyn: null, sure: false, via: null, how: "" }, extra));
+  const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor }));
+
+  let times = [Object.freeze([frame(M.source.entry, {})])];
+  let now = 0;
+  let pushedOrPopped = "";
+  const pile = () => times[now];
+  const top = () => pile()[pile().length - 1];
+  const signature = (p) => p.map((f) => f.fn + ":" + f.cursor).join("/");
+
+  function commit(p) {
+    const before = pile().length;
+    if (now + 1 < times.length && signature(times[now + 1]) === signature(p)) now++;   // replay
+    else { times = times.slice(0, now + 1).concat([Object.freeze(p)]); now++; }
+    pushedOrPopped = pile().length > before ? "pushed" : pile().length < before ? "popped" : "";
+    render();
+    return true;
+  }
+
+  // ---- the moves -------------------------------------------------------------------------
+  function next() {
+    const p = pile(), f = top();
+    if (f.cursor < steps(f.fn).length) return commit([...p.slice(0, -1), at(f, f.cursor + 1)]);
+    return out();
+  }
+  function out() {
+    const p = pile();
+    if (p.length === 1) { nudge(); return false; }
+    const caller = p[p.length - 2];
+    return commit([...p.slice(0, -2), at(caller, caller.cursor + 1)]);
+  }
+  function back() {
+    if (now === 0) { nudge(); return false; }
+    pushedOrPopped = "";
+    now--;
+    render();
+    return true;
+  }
+  function forward() {
+    if (now + 1 >= times.length) { nudge(); return false; }
+    now++;
+    pushedOrPopped = "";
+    render();
+    return true;
+  }
+
+  // What the call at the cursor runs: the callee, or for a virtual call the method
+  // C++ would run, found from the class of the object, or a choice for the reader.
+  function resolve(s, f) {
+    if (!Array.isArray(s.t)) {
+      if (s.s && f.dyn !== null) return { fn: s.t, dyn: f.dyn, sure: f.sure, how: "appel sur l'objet lui-même" };
+      if (isConstructor(s.t)) return { fn: s.t, dyn: F[s.t].k, sure: true, how: "constructeur : l'objet est un " + C[F[s.t].k].q };
+      const k = F[s.t].k;
+      return { fn: s.t, dyn: k === undefined ? null : k, sure: false, how: "" };
+    }
+    if (s.s && f.dyn !== null && f.sure) {
+      for (const c of ancestors(f.dyn)) {
+        const a = s.t.find((x) => F[x].k === c);
+        if (a !== undefined) {
+          return { fn: a, dyn: f.dyn, sure: true, how: "appel virtuel résolu : l'objet est un " + C[f.dyn].q };
+        }
+      }
+    }
+    return { choices: s.t, hint: s.s && f.dyn !== null ? C[f.dyn].q : null };
+  }
+
+  function enter(choice) {
+    const p = pile(), f = top(), ss = steps(f.fn);
+    if (f.cursor >= ss.length) { nudge(); return false; }
+    const s = ss[f.cursor];
+    let r = resolve(s, f);
+    if (r.choices) {
+      if (choice === undefined) { openChooser(s, r); return false; }
+      const a = r.choices[choice];
+      if (a === undefined) return false;
+      r = { fn: a, dyn: F[a].k === undefined ? null : F[a].k, sure: true,
+            how: "méthode choisie par le lecteur, parmi " + r.choices.length };
+    }
+    return commit([...p, frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how })]);
+  }
+
+  function goToStep(i) {           // a name clicked in the lines: to that call, and into it
+    const p = pile(), f = top();
+    if (f.cursor !== i) commit([...p.slice(0, -1), at(f, i)]);
+    enter();
+  }
+  function popTo(depth) {          // a card behind clicked: out, down to it
+    while (pile().length - 1 > depth) out();
+  }
+
+  // ---- playing the walk by itself ----------------------------------------------------------
+  let playing = null;
+  let depthLimit = 3;
+  const SPEED = 450;
+  function onPile(fn) { return pile().some((f) => f.fn === fn); }
+  function tick() {
+    const p = pile(), f = top(), ss = steps(f.fn);
+    if (f.cursor < ss.length && p.length - 1 < depthLimit) {
+      const s = ss[f.cursor];
+      const r = resolve(s, f);
+      if (r.choices) { stop(); openChooser(s, r); return; }
+      if (!onPile(r.fn) && steps(r.fn).length) { enter(); return; }
+    }
+    if (p.length === 1 && f.cursor >= ss.length) { stop(); return; }
+    next();
+  }
+  function play() { if (!playing) { playing = setInterval(tick, SPEED); render(); } }
+  function stop() { if (playing) { clearInterval(playing); playing = null; render(); } }
+  function toggle() { if (playing) stop(); else play(); }
+
+  // ---- drawing -----------------------------------------------------------------------------
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") e.className = v;
+      else if (k === "onclick") e.addEventListener("click", v);
+      else e.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null && k !== false) e.append(k);
+    return e;
+  }
+  function nudge() {
+    const s = $("stage");
+    s.classList.remove("nudge");
+    void s.offsetWidth;
+    s.classList.add("nudge");
+  }
+  const why = (fn, full) => (F[fn].p
+    ? el("div", { class: "why" }, full ? F[fn].c : firstSentence(F[fn].c))
+    : el("div", { class: "why missing" }, "pourquoi manquant"));
+  const progress = (f) => {
+    const n = steps(f.fn).length;
+    return n ? Math.min(f.cursor, n) / n : 1;
+  };
+  const progressText = (f) => {
+    const n = steps(f.fn).length;
+    return n === 0 ? "aucun pas" : f.cursor >= n ? "fin, " + n + " pas" : "pas " + (f.cursor + 1) + " sur " + n;
+  };
+
+  function render() {
+    $("source").textContent = [M.source.describe, "entrée : " + F[M.source.entry].q,
+      M.source.functions + " fonctions dans la tranche, " + M.source.with_pourquoi + " avec un pourquoi"].join(" · ");
+    renderPile();
+    renderSheet();
+    renderTrail();
+  }
+
+  function renderPile() {
+    const p = pile();
+    const box = $("pile");
+    box.replaceChildren();
+    const indent = (i) => Math.min(i, 12) * 14 + "px";
+    const keep = 6;                  // the callers shown whole; older ones on one line
+    p.forEach((f, i) => {
+      if (i === p.length - 1) return;
+      const mini = i < p.length - 1 - keep;
+      const s = steps(f.fn)[f.cursor];
+      const card = el("div", { class: "card back" + (mini ? " mini" : ""), title: "revenir ici (sortir jusqu'à cette fonction)",
+        onclick: () => popTo(i) },
+        el("div", { class: "title" }, el("span", { class: "name" }, F[f.fn].q),
+          el("span", { class: "progress" }, progressText(f))));
+      if (!mini) {
+        card.append(el("div", { class: "bar" }, barFill(progress(f))), why(f.fn, false), callLine(f.fn, s));
+      }
+      card.style.marginLeft = indent(i);
+      box.append(card);
+    });
+    box.append(frontCard(p[p.length - 1], indent(p.length - 1)));
+  }
+
+  function barFill(x) {
+    const d = el("div", {});
+    d.style.width = (100 * x).toFixed(1) + "%";
+    return d;
+  }
+
+  function callLine(fn, s) {        // the line of a call, the callee's name marked
+    const f = F[fn];
+    const text = (s && f.x[s.l - f.l]) || "";
+    const line = el("div", { class: "callline" }, el("span", { class: "no" }, String(s ? s.l : "")));
+    if (s && s.a && s.a[0] === s.l - f.l) {
+      const [, col, len] = s.a;
+      const lead = text.length - text.trimStart().length;
+      line.append(text.slice(lead, col), el("b", {}, text.slice(col, col + len)), text.slice(col + len));
+    } else line.append(text.trim());
+    return line;
+  }
+
+  function frontCard(f, indent) {
+    const fn = f.fn, rec = F[fn];
+    const card = el("div", { class: "card front" + (pushedOrPopped ? " " + pushedOrPopped : "") });
+    card.style.marginLeft = indent;
+    card.append(el("div", { class: "title" }, el("span", { class: "name" }, rec.q),
+      el("span", { class: "progress" }, progressText(f))));
+    card.append(el("div", { class: "bar" }, barFill(progress(f))));
+    const badges = el("div", { class: "badges" });
+    if (f.how) badges.append(el("span", { class: "badge" + (f.how.startsWith("méthode choisie") ? " guess" : "") }, f.how));
+    if (f.dyn !== null && !f.how.includes(C[f.dyn].q)) {
+      badges.append(el("span", { class: "badge" }, (f.sure ? "objet : " : "objet, au moins : ") + C[f.dyn].q));
+    }
+    if (f.via && f.via.r) badges.append(el("span", { class: "badge" }, "passée par pointeur : appelée plus tard"));
+    if (f.via && f.via.g) {
+      const g = M.guards[f.via.g[f.via.g.length - 1]];
+      badges.append(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, g));
+    }
+    if (badges.childNodes.length) card.append(badges);
+    card.append(why(fn, true));
+    card.append(lines(f));
+    return card;
+  }
+
+  function lines(f) {
+    const rec = F[f.fn], ss = steps(f.fn);
+    const cur = ss[f.cursor];
+    const index = new Map(ss.map((s, i) => [s, i]));
+    const links = new Map();
+    for (const s of ss) {
+      if (!s.a) continue;
+      if (!links.has(s.a[0])) links.set(s.a[0], []);
+      links.get(s.a[0]).push([s.a[1], s.a[2], index.get(s)]);
+    }
+    const ph = phases(f.fn);
+    const pre = el("pre", {});
+    const state = { block: false };
+    let curLine = null;
+    rec.x.forEach((text, i) => {
+      const no = rec.l + i;
+      const isCur = cur ? no === cur.l : i === rec.x.length - 1;
+      const inPhase = ph.find((p) => no >= p.from && no <= (p.to || p.from));
+      const line = el("span", { class: "ln" + (isCur ? " cur" : "") + (inPhase ? " phase" : ""),
+        title: inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
+      code(line, text, links.get(i) || [], state, f.cursor);
+      pre.append(line);
+      if (isCur) curLine = line;
+    });
+    requestAnimationFrame(() => {
+      if (curLine) pre.scrollTop = Math.max(0, curLine.offsetTop - pre.offsetTop - pre.clientHeight / 2);
+    });
+    return pre;
+  }
+
+  // One line: comments greyed (strings skipped); the calls of the walk as links.
+  function code(line, text, links, state, cursor) {
+    const kind = new Array(text.length).fill("");
+    let i = 0;
+    while (i < text.length) {
+      if (state.block) {
+        const e = text.indexOf("*/", i);
+        const stop = e < 0 ? text.length : e + 2;
+        for (let j = i; j < stop; j++) kind[j] = "cm";
+        if (e >= 0) state.block = false;
+        i = stop;
+      } else if (text.startsWith("//", i)) {
+        for (let j = i; j < text.length; j++) kind[j] = "cm";
+        i = text.length;
+      } else if (text.startsWith("/*", i)) {
+        state.block = true;
+      } else if (text[i] === '"' || text[i] === "'") {
+        const q = text[i];
+        let j = i + 1;
+        while (j < text.length && text[j] !== q) j += text[j] === "\\" ? 2 : 1;
+        i = j + 1;
+      } else i++;
+    }
+    const plain = (a, b) => {
+      let s = a;
+      for (let j = a + 1; j <= b; j++) {
+        if (j === b || kind[j] !== kind[s]) {
+          const t = text.slice(s, j);
+          line.append(kind[s] ? el("span", { class: kind[s] }, t) : document.createTextNode(t));
+          s = j;
+        }
+      }
+    };
+    let pos = 0;
+    for (const [col, len, k] of links.sort((a, b) => a[0] - b[0])) {
+      if (col < pos) continue;
+      plain(pos, col);
+      const cls = "call" + (k === cursor ? " here" : k < cursor ? " done" : "");
+      line.append(el("a", { class: cls, href: "#", title: "aller à ce pas et y entrer",
+        onclick: (e) => { e.preventDefault(); goToStep(k); } }, text.slice(col, col + len)));
+      pos = col + len;
+    }
+    plain(pos, text.length);
+  }
+
+  // ---- the sheet: the step at the cursor ------------------------------------------------------
+  function guardList(g) {
+    const texts = g.map((i) => M.guards[i]);
+    const outList = [];
+    for (let i = 0; i < texts.length; i++) {
+      let j = i;
+      while (j + 1 < texts.length && texts[i].startsWith("else de ") && texts[j + 1].startsWith("else de ")) j++;
+      if (j - i >= 2) { outList.push(texts[i], "… " + (j - i - 1) + " autres « else if » …", texts[j]); i = j; }
+      else outList.push(texts[i]);
+    }
+    return el("ul", { class: "guards" }, ...outList.map((t) => el("li", {}, t)));
+  }
+
+  function renderSheet() {
+    const p = pile(), f = top(), ss = steps(f.fn);
+    const sheet = $("sheet");
+    const parts = [];
+    if (f.cursor >= ss.length) {
+      parts.push(el("h2", {}, "Fin de " + F[f.fn].q));
+      if (p.length > 1) {
+        const caller = p[p.length - 2];
+        parts.push(el("p", {}, "→ revient dans ", el("b", {}, F[caller.fn].q), ", après l'appel de la ligne "
+          + steps(caller.fn)[caller.cursor].l + "."));
+      } else parts.push(el("p", {}, "La fonction d'entrée est terminée : fin de la simulation."));
+    } else {
+      const s = ss[f.cursor];
+      const r = resolve(s, f);
+      parts.push(el("h2", {}, "Au curseur : " + s.n + (s.r ? " (passée comme valeur)" : "")));
+      const dl = el("dl", {});
+      const add = (t, ...d) => dl.append(el("dt", {}, t), el("dd", {}, ...d));
+      if (r.choices) {
+        add("Appel virtuel", r.choices.length + " méthodes possibles ; "
+          + (r.hint ? "l'objet est au moins un " + r.hint + ", sans plus de certitude" : "la classe de l'objet n'est pas connue")
+          + ". ↓ ouvre le choix.");
+        const ul = el("ul", {});
+        r.choices.slice(0, 12).forEach((a, i) => ul.append(el("li", { class: "alt", onclick: () => enter(i) },
+          (i < 9 ? (i + 1) + ". " : "") + F[a].q)));
+        if (r.choices.length > 12) ul.append(el("li", {}, "… et " + (r.choices.length - 12) + " autres"));
+        add("Méthodes", ul);
+      } else {
+        add("Fonction", el("b", {}, F[r.fn].q), r.how ? el("div", { class: "absent" }, r.how) : null);
+        add("Pourquoi", why(r.fn, false));
+        add("Ses pas", String(steps(r.fn).length) + (onPile(r.fn) ? " — déjà sur la pile : récursion" : ""));
+      }
+      if (s.g) add("Si", guardList(s.g), el("div", { class: "absent" }, "conditions du texte, non évaluées"));
+      parts.push(dl);
+    }
+    parts.push(el("h3", {}, "La pile"));
+    parts.push(el("p", {}, p.length + " fonction(s) ; parcours : " + (now + 1) + " état(s)"
+      + (times.length > now + 1 ? ", " + (times.length - now - 1) + " défait(s)" : "") + "."));
+    parts.push(el("h3", {}, "La lecture automatique"));
+    parts.push(el("p", { class: playing ? "play" : "" }, (playing ? "en cours" : "arrêtée") + " ; elle entre dans les appels jusqu'à la profondeur "
+      + depthLimit + " (+ et − la changent), saute les fonctions sans pas et les récursions, et s'arrête devant un appel virtuel à choisir."));
+    sheet.replaceChildren(...parts);
+  }
+
+  // ---- the trail: every state of the walk, over time -----------------------------------------
+  function renderTrail() {
+    const ns = "http://www.w3.org/2000/svg";
+    const T = times.length, W = 1000, H = 13;
+    const spans = new Map();
+    let depth = 1;
+    times.forEach((p, t) => {
+      depth = Math.max(depth, p.length);
+      p.forEach((f, d) => {
+        const sp = spans.get(f.id);
+        if (sp) sp.t1 = t;
+        else spans.set(f.id, { d, t0: t, t1: t, fn: f.fn, id: f.id });
+      });
+    });
+    const live = new Set(pile().map((f) => f.id));
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${depth * H + 4}`);
+    const w = W / T;
+    for (const sp of spans.values()) {
+      const r = document.createElementNS(ns, "rect");
+      const x = sp.t0 * w, width = (sp.t1 - sp.t0 + 1) * w;
+      r.setAttribute("x", x); r.setAttribute("y", sp.d * H);
+      r.setAttribute("width", width); r.setAttribute("height", H - 1);
+      r.setAttribute("fill", sp.t0 > now ? "#ececf0" : live.has(sp.id) ? "#f2c94c" : F[sp.fn].p ? "#c9ccd6" : "#e8b4ae");
+      const title = document.createElementNS(ns, "title");
+      title.textContent = F[sp.fn].q;
+      r.append(title);
+      svg.append(r);
+      if (width > 46) {
+        const tx = document.createElementNS(ns, "text");
+        tx.setAttribute("x", x + 3); tx.setAttribute("y", sp.d * H + 9.5);
+        tx.textContent = F[sp.fn].n.slice(0, Math.floor(width / 5.5));
+        svg.append(tx);
+      }
+    }
+    const line = document.createElementNS(ns, "rect");
+    line.setAttribute("x", (now + 0.5) * w - 1); line.setAttribute("y", 0);
+    line.setAttribute("width", 2); line.setAttribute("height", depth * H + 4);
+    line.setAttribute("fill", "#b8860b");
+    svg.append(line);
+    svg.addEventListener("click", (e) => {
+      const box = svg.getBoundingClientRect();
+      const t = Math.min(T - 1, Math.max(0, Math.floor((e.clientX - box.left) / box.width * T)));
+      stop();
+      now = t;
+      pushedOrPopped = "";
+      render();
+    });
+    $("trail").replaceChildren(el("div", { class: "title" },
+      "Le parcours : le temps de gauche à droite, la pile de haut en bas ; en jaune la pile actuelle, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
+  }
+
+  // ---- the chooser of a virtual call ------------------------------------------------------------
+  let choosing = null, chosen = 0;
+  function openChooser(s, r) {
+    choosing = r.choices;
+    chosen = 0;
+    const box = $("chooser");
+    const ol = el("ol", {}, ...r.choices.map((a, i) => el("li", { class: i === 0 ? "selected" : "",
+      onclick: () => { closeChooser(); enter(i); } },
+      el("b", {}, F[a].q), why(a, false))));
+    box.replaceChildren(el("h2", {}, "Appel virtuel : " + s.n),
+      el("p", { class: "note" }, (r.hint ? "L'objet est au moins un " + r.hint + ". " : "")
+        + "Le texte ne dit pas quelle méthode s'exécute : choisir (1–9, ↑ ↓ et Entrée ; Échap annule)."), ol);
+    box.hidden = false;
+  }
+  function closeChooser() { choosing = null; $("chooser").hidden = true; }
+
+  // ---- keys and gamepad ---------------------------------------------------------------------------
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
+    if (choosing) {
+      e.preventDefault();
+      const items = [...$("chooser").querySelectorAll("li")];
+      if (e.key === "Escape") closeChooser();
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        chosen = (chosen + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+        items.forEach((li, i) => li.classList.toggle("selected", i === chosen));
+        items[chosen].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") { const i = chosen; closeChooser(); enter(i); }
+      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= choosing.length) { const i = Number(e.key) - 1; closeChooser(); enter(i); }
+      return;
+    }
+    const keys = {
+      ArrowRight: () => (e.shiftKey ? forward() : next()),
+      ArrowLeft: back,
+      ArrowDown: () => enter(),
+      ArrowUp: out,
+      " ": toggle,
+      "+": () => { depthLimit++; render(); },
+      "=": () => { depthLimit++; render(); },
+      "-": () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
+    };
+    if (keys[e.key]) {
+      e.preventDefault();
+      if (e.key !== " ") stop();
+      keys[e.key]();
+    }
+  });
+
+  const pad = { running: false, prev: {} };
+  function poll() {
+    const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
+    if (gp) {
+      const edge = (i, fn) => {
+        const pressed = !!(gp.buttons[i] && gp.buttons[i].pressed);
+        if (pressed && !pad.prev[i]) fn();
+        pad.prev[i] = pressed;
+      };
+      edge(15, next); edge(14, back); edge(13, () => enter()); edge(12, out);
+      edge(0, toggle); edge(3, forward);
+      edge(5, () => { depthLimit++; render(); }); edge(4, () => { depthLimit = Math.max(1, depthLimit - 1); render(); });
+    }
+    requestAnimationFrame(poll);
+  }
+  window.addEventListener("gamepadconnected", () => { if (!pad.running) { pad.running = true; requestAnimationFrame(poll); } });
+
+  // For tests and for the console.
+  window.pile = {
+    next, out, back, forward, enter, play, stop,
+    tick,
+    state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure })),
+    signature: () => signature(pile()),
+    cursorStep: () => { const f = top(), s = steps(f.fn)[f.cursor]; return s ? s.n : null; },
+    stepTo: (name) => { const f = top(), i = steps(f.fn).findIndex((s) => s.n === name); if (i >= 0) commit([...pile().slice(0, -1), at(f, i)]); return i; },
+    choosing: () => (choosing ? choosing.map((a) => F[a].q) : null),
+    choose: (i) => { closeChooser(); return enter(i); },
+    time: () => ({ now, length: times.length }),
+  };
+
+  render();
+})();

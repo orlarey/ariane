@@ -1,0 +1,107 @@
+:root {
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #d2d2d7;
+  --card: #ffffff;
+  --back: #f4f4f7;
+  --cursor: #fff0b3;
+  --gold: #b8860b;
+  --missing: #b03a2e;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+body { margin: 0; background: #e9e9ee; }
+header { padding: 0.5rem 1rem 0.4rem; background: #fff; border-bottom: 1px solid var(--line); }
+header h1 { display: inline; font-size: 1.15rem; margin: 0 0.8rem 0 0; }
+header h1 .sub { font-weight: 400; color: var(--muted); font-size: 0.95rem; }
+#source { display: inline; color: var(--muted); font-size: 0.82rem; margin: 0; }
+.keys { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.78rem; }
+.warning { margin: 0.2rem 0 0; color: #7a5c00; font-size: 0.76rem; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template-rows: auto auto;
+       gap: 0.8rem; padding: 0.8rem 1rem; }
+#stage { grid-column: 1; grid-row: 1; min-width: 0; }
+#sheet { grid-column: 2; grid-row: 1 / span 2; background: #fff; border: 1px solid var(--line); border-radius: 6px;
+         padding: 0.6rem 0.8rem; font-size: 0.88rem; align-self: start; position: sticky; top: 0.5rem;
+         max-height: calc(100vh - 2rem); overflow-y: auto; }
+#trail { grid-column: 1; grid-row: 2; min-width: 0; background: #fff; border: 1px solid var(--line);
+         border-radius: 6px; padding: 0.4rem 0.6rem; }
+
+/* the pile: the callers behind, the current function in front */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; position: relative;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.card.back { background: var(--back); padding: 0.3rem 0.6rem 0.35rem; margin-bottom: -4px; cursor: pointer;
+             font-size: 0.8rem; }
+.card.back:hover { background: #ececf2; }
+.card.mini { padding: 0.1rem 0.6rem; font-size: 0.75rem; color: var(--muted); }
+.card.front { padding: 0.5rem 0.7rem 0.6rem; margin-top: 2px; box-shadow: 0 8px 28px rgba(0,0,0,0.18);
+              border-color: #c9c9cf; z-index: 2; }
+.card .title { display: flex; gap: 0.6rem; align-items: baseline; }
+.card .title .name { font-weight: 650; overflow-wrap: anywhere; }
+.card.front .title .name { font-size: 1.05rem; }
+.card .title .progress { margin-left: auto; color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.bar { height: 3px; background: #dedee3; border-radius: 2px; margin: 0.2rem 0; }
+.bar > div { height: 100%; background: var(--gold); border-radius: 2px; }
+.why { color: #333; font-family: Georgia, serif; font-size: 0.85rem; }
+.why.missing { color: var(--missing); font-style: italic; font-family: inherit; font-size: 0.8rem; }
+.card.front .why { white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; margin: 0.25rem 0; }
+.callline { font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #444; white-space: pre; overflow: hidden;
+            text-overflow: ellipsis; margin-top: 0.15rem; }
+.callline .no { color: #999; margin-right: 0.6em; }
+.callline b { background: var(--cursor); color: var(--ink); }
+.badges { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.2rem 0; }
+.badge { font-size: 0.72rem; border-radius: 3px; padding: 0.05rem 0.35rem; background: #eef1f8; color: #334; }
+.badge.guess { background: #fdf0d5; color: #6b4e00; }
+.badge.guard { background: #f6efe0; color: #7a5c00; font-family: ui-monospace, Menlo, monospace; }
+
+/* the lines of the front card */
+.card.front pre { font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; max-height: 46vh; overflow: auto;
+                  background: #fbfbfd; border: 1px solid var(--line); margin: 0.3rem 0 0; padding: 0.3rem 0; }
+.ln { display: block; white-space: pre; padding-right: 0.6rem; }
+.ln .no { display: inline-block; width: 3.6em; text-align: right; margin-right: 1em; color: #aaa; user-select: none; }
+.ln .cm { color: #5f6b7a; font-style: italic; }
+.ln.cur { background: var(--cursor); }
+.ln.phase { box-shadow: inset 3px 0 0 #6aa36f; }
+.ln a.call { color: #0b57d0; text-decoration: none; border-bottom: 1px dotted #0b57d0; cursor: pointer; }
+.ln a.call.done { color: #8a8a8f; border-bottom-color: #c7c7cc; }
+.ln a.call.here { font-weight: 700; background: #ffe17a; }
+.ln a.call:hover { background: #e8f0fe; }
+
+/* moves: the new card comes in front, or the caller comes back forward */
+.card.front.pushed { animation: pushed 220ms ease-out; }
+.card.front.popped { animation: popped 220ms ease-out; }
+@keyframes pushed { from { transform: translate(28px, 18px) scale(1.02); opacity: 0.25; } }
+@keyframes popped { from { transform: translateY(-14px) scale(0.97); opacity: 0.5; } }
+
+/* the sheet */
+#sheet h2 { font-size: 0.95rem; margin: 0.1rem 0 0.4rem; }
+#sheet h3 { font-size: 0.85rem; margin: 0.8rem 0 0.2rem; color: var(--muted); font-weight: 600; }
+#sheet dl { margin: 0.3rem 0; }
+#sheet dt { font-weight: 600; margin-top: 0.35rem; }
+#sheet dd { margin: 0 0 0 0.7rem; }
+#sheet ul { margin: 0.2rem 0; padding-left: 1.1rem; }
+#sheet .guards { list-style: none; padding-left: 0.2rem; font-family: ui-monospace, Menlo, monospace; font-size: 0.76rem; }
+#sheet .absent { color: var(--muted); font-style: italic; }
+#sheet .play { font-weight: 600; color: #1a7f37; }
+#sheet a { color: #0b57d0; }
+#sheet .alt { cursor: pointer; }
+#sheet .alt:hover { text-decoration: underline; }
+
+/* the trail: the whole walk so far, as a flame chart over time */
+#trail .title { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem; }
+#trail svg { width: 100%; height: auto; display: block; cursor: crosshair; }
+#trail rect { stroke: #fff; stroke-width: 0.6; }
+#trail text { font: 9px system-ui, sans-serif; fill: #222; pointer-events: none; }
+
+/* the chooser of a virtual call */
+.overlay { position: fixed; top: 5rem; left: 50%; transform: translateX(-50%); width: 38rem; max-width: 92vw;
+           background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,0.2);
+           padding: 0.7rem 0.9rem; border-radius: 8px; z-index: 10; font-size: 0.88rem; max-height: 75vh; overflow-y: auto; }
+.overlay h2 { font-size: 1rem; margin: 0 0 0.3rem; }
+.overlay ol { padding-left: 1.6rem; margin: 0.4rem 0; }
+.overlay li { padding: 0.2rem 0.3rem; cursor: pointer; border-radius: 3px; }
+.overlay li.selected { background: var(--cursor); }
+.overlay li .why { display: block; }
+.overlay .note { color: var(--muted); font-size: 0.8rem; }
+.nudge { animation: nudge 160ms; }
+@keyframes nudge { 33% { transform: translateX(4px); } 66% { transform: translateX(-4px); } }

@@ -1,0 +1,47 @@
+# Les maquettes
+
+Une maquette essaie une manière de voir et de parcourir le code sur un bout du compilateur, avant
+d'en faire une vue d'Ariane. Chacune lit le même modèle du code (`ariane-model/1`, écrit par
+`extract/codemodel.py`), souvent restreint à une tranche par `--entry`, et en fait une page
+autonome par `--page`.
+
+| Maquette | Ce qu'elle essaie |
+| :--- | :--- |
+| [`pile/`](pile/) | la pile de cartes : un parcours simulé, pas à pas, comme dans un débogueur, avec la vue d'ensemble que le débogueur n'a pas |
+
+## La pile de cartes
+
+Chaque fonction en cours est une carte. Quand la fonction courante en appelle une autre, la carte
+de l'appelée vient devant ; l'appelante reste derrière, décalée, avec la ligne de l'appel. La pile
+dit d'où l'on vient, et la barre de chaque carte ce qui lui reste à faire. En bas, le parcours
+dessine tout le chemin déjà fait, dans le temps, comme un graphe de flammes : un clic y ramène.
+
+Le parcours suit le texte, pas une exécution. Un pas est un appel à une fonction du modèle, dans
+l'ordre du texte ; les conditions qui le gardent sont montrées, pas évaluées. Un appel virtuel
+sur l'objet lui-même est résolu comme le fait le C++, par la classe de l'objet, quand le parcours
+la connaît : la classe de la méthode choisie pour un appel virtuel, ou celle d'un constructeur.
+Sinon le lecteur choisit la méthode ; la maquette ne devine rien. Le parcours exécuté viendra de
+l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
+
+| Geste | Clavier | Manette |
+| :--- | :--- | :--- |
+| pas suivant ; à la fin de la fonction, retour à l'appelant | → | croix à droite |
+| entrer dans l'appel du curseur | ↓ | croix en bas |
+| sortir de la fonction | ↑ | croix en haut |
+| revenir d'un pas dans le temps, rejouer | ← et Maj+→ | croix à gauche, bouton Y |
+| lecture automatique | Espace | bouton A |
+| profondeur de la lecture automatique | + et − | gâchettes |
+| choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée | — |
+
+Un clic sur un nom souligné va à ce pas et y entre ; un clic sur une carte de derrière sort
+jusqu'à elle.
+
+Construire la maquette sur le compilateur ocpp (l'index vient de `extract/codeindex.py`) :
+
+```bash
+python3 extract/codemodel.py --index index.json --root FAUST --entry compileOCPP --page maquettes/pile/index.html --out ocpp.json --html pile-ocpp.html
+```
+
+Son juge, `tests/pile.js`, vérifie qu'un parcours au hasard est défait en remontant le temps et
+se rejoue au même endroit, que sortir d'une fonction ramène l'appelant après l'appel, et qu'une
+longue lecture automatique ne lève pas d'erreur.

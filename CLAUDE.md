@@ -37,7 +37,12 @@ python3 extract/timetree.py --raw <campagne> --tag ocpp --out /tmp/model.json --
 node tests/navigation.js /tmp/ariane.html
 python3 extract/codemodel.py --index <index.json> --root <faust> --out /tmp/code.json --html /tmp/ariane-code.html
 node tests/navigation.js /tmp/ariane-code.html
+python3 extract/codemodel.py --index <index.json> --root <faust> --entry compileOCPP --page maquettes/pile/index.html --out /tmp/ocpp.json --html /tmp/pile.html
+node tests/pile.js /tmp/pile.html
 ```
+
+Une maquette (`maquettes/`) essaie une vue sur un bout du compilateur ; elle obéit aux mêmes
+règles : rien n'est deviné, ce qui est simulé est dit simulé.
 
 `test_codeindex.py` passe un petit fichier C++ dont les faits sont connus par l'extraction (ordre
 des appels, conditions, appels virtuels, fonctions passées comme valeur, classes locales,

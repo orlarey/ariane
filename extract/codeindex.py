@@ -17,7 +17,10 @@ call through a pointer, a dependent call in a template) is kept with no target.
 A call to a virtual method names the declared method; the methods that override
 it are found from the index (`overrides`), not chosen. A function named without
 being called (passed as a pointer, to a thread for instance) is kept as a step
-marked `reference`: the text says it will be called, not when.
+marked `reference`: the text says it will be called, not when. A member call
+on the object itself (`f()` or `this->f()`) is marked `self`, and the index
+lists the classes with their bases: with them, a virtual call on the object
+itself is resolved once the class of the object is known.
 
   codeindex.py --compile-commands build/compile_commands.json --root FAUST_ROOT \
                --project compiler/ --out index.json [--jobs 4]
@@ -46,6 +49,7 @@ CONTAINER_KINDS = {K.NAMESPACE, K.CLASS_DECL, K.STRUCT_DECL, K.CLASS_TEMPLATE, K
                    K.CLASS_TEMPLATE_PARTIAL_SPECIALIZATION, K.LINKAGE_SPEC, K.UNEXPOSED_DECL}
 LOOP_KINDS = {K.FOR_STMT, K.WHILE_STMT, K.CXX_FOR_RANGE_STMT}
 LOCAL_CLASS_KINDS = {K.CLASS_DECL, K.STRUCT_DECL, K.CLASS_TEMPLATE, K.UNION_DECL}
+CLASS_KINDS = {K.CLASS_DECL, K.STRUCT_DECL, K.CLASS_TEMPLATE, K.CLASS_TEMPLATE_PARTIAL_SPECIALIZATION}
 
 # Set in each worker.
 _overridden = None
@@ -177,8 +181,15 @@ def calls_of(body, path, local_classes):
             if c is not None and c.kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR) and c.referenced == target:
                 at = (c.location.line, c.location.column)
                 callees.add(at)
-                return at
+                return at, c.kind == K.MEMBER_REF_EXPR and on_this(c)
         return None
+
+    def on_this(member):
+        """A member call on the object itself: `f()` or `this->f()`."""
+        base = next(iter(member.get_children()), None)
+        while base is not None and base.kind == K.UNEXPOSED_EXPR:
+            base = next(iter(base.get_children()), None)
+        return base is None or base.kind == K.CXX_THIS_EXPR
 
     def walk(node, guards):
         children = list(node.get_children())
@@ -188,7 +199,8 @@ def calls_of(body, path, local_classes):
                 continue
             g = guard_texts(node, i, children, path)
             inner = guards + [g] if g else guards
-            at = mark_callee(child) if child.kind == K.CALL_EXPR else None
+            callee = mark_callee(child) if child.kind == K.CALL_EXPR else None
+            at, self_call = callee if callee else (None, False)
             if (child.kind == K.DECL_REF_EXPR
                     and (child.location.line, child.location.column) not in callees):
                 ref = child.referenced
@@ -210,6 +222,8 @@ def calls_of(body, path, local_classes):
                 }
                 if at is not None and at != (step["line"], step["col"]):
                     step["at"] = list(at)
+                if self_call:
+                    step["self"] = True
                 if inner:
                     step["guards"] = list(inner)
                 if ref is not None and ref.kind == K.CXX_METHOD and ref.is_virtual_method():
@@ -247,16 +261,27 @@ def function_record(cursor, local_classes):
         over = _overridden(cursor)
         if over:
             rec["overrides"] = over
-        parent = cursor.semantic_parent
-        if parent is not None:
-            rec["class"] = parent.get_usr()
+    parent = cursor.semantic_parent
+    if parent is not None and parent.kind in CLASS_KINDS:
+        rec["class"] = parent.get_usr()
     return rec
 
 
-def visit(cursor, functions, decl_comments):
+def record_class(c, classes):
+    """A class and its direct bases: what a virtual call needs to be resolved
+    once the class of the object is known."""
+    if c.is_definition() and c.get_usr() not in classes:
+        bases = [b.referenced.get_usr() for b in c.get_children()
+                 if b.kind == K.CXX_BASE_SPECIFIER and b.referenced is not None]
+        classes[c.get_usr()] = {"qname": qualified(c), "bases": bases}
+
+
+def visit(cursor, functions, decl_comments, classes):
     for c in cursor.get_children():
         if not in_project(c):
             continue
+        if c.kind in CLASS_KINDS:
+            record_class(c, classes)
         if c.kind in FUNCTION_KINDS:
             usr = c.get_usr()
             if c.is_definition():
@@ -264,14 +289,15 @@ def visit(cursor, functions, decl_comments):
                     local_classes = []
                     functions[usr] = function_record(c, local_classes)
                     for lc in local_classes:
-                        visit(lc, functions, decl_comments)
+                        record_class(lc, classes)
+                        visit(lc, functions, decl_comments, classes)
             else:
                 com = comment_of(c)
                 if com and usr not in decl_comments:
                     decl_comments[usr] = {"comment": com, "file": rel(c.location.file.name),
                                           "line": c.extent.start.line}
         elif c.kind in CONTAINER_KINDS:
-            visit(c, functions, decl_comments)
+            visit(c, functions, decl_comments, classes)
 
 
 def compile_args(entry):
@@ -326,11 +352,11 @@ def parse_unit(entry):
     try:
         tu = index.parse(path, args=compile_args(entry))
     except ci.TranslationUnitLoadError as e:
-        return rel(path), {}, {}, str(e), time.time() - t0
-    functions, decl_comments = {}, {}
-    visit(tu.cursor, functions, decl_comments)
+        return rel(path), {}, {}, {}, str(e), time.time() - t0
+    functions, decl_comments, classes = {}, {}, {}
+    visit(tu.cursor, functions, decl_comments, classes)
     errors = sum(1 for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error)
-    return rel(path), functions, decl_comments, errors, time.time() - t0
+    return rel(path), functions, decl_comments, classes, errors, time.time() - t0
 
 
 def main():
@@ -353,14 +379,16 @@ def main():
     if args.limit:
         entries = entries[:args.limit]
 
-    functions, decl_comments, units = {}, {}, []
+    functions, decl_comments, classes, units = {}, {}, {}, []
     with multiprocessing.Pool(args.jobs, initializer=init_worker, initargs=(root, project)) as pool:
-        for n, (unit, fns, decls, errors, secs) in enumerate(pool.imap_unordered(parse_unit, entries), 1):
+        for n, (unit, fns, decls, cls, errors, secs) in enumerate(pool.imap_unordered(parse_unit, entries), 1):
             units.append({"file": unit, "errors": errors, "seconds": round(secs, 2)})
             for usr, rec in fns.items():
                 functions.setdefault(usr, rec)
             for usr, d in decls.items():
                 decl_comments.setdefault(usr, d)
+            for usr, d in cls.items():
+                classes.setdefault(usr, d)
             print(f"\r{n}/{len(entries)} units, {len(functions)} functions", end="", file=sys.stderr)
     print(file=sys.stderr)
 
@@ -376,6 +404,7 @@ def main():
                    "units_with_errors": sum(1 for u in units if u["errors"])},
         "units": sorted(units, key=lambda u: u["file"]),
         "functions": functions,
+        "classes": classes,
     }
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False)

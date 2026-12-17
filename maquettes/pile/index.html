@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariane — maquette : la pile de cartes</title>
+<link rel="stylesheet" href="pile.css">
+</head>
+<body>
+<header>
+  <h1>Ariane <span class="sub">maquette : la pile de cartes</span></h1>
+  <p id="source"></p>
+  <p class="keys">→ pas suivant · ↓ entrer dans l'appel · ↑ sortir de la fonction · ← revenir en arrière (Maj+→ refaire) ·
+    Espace lecture automatique · + − profondeur de la lecture · 1–9 choisir une méthode</p>
+  <p class="warning">Simulation sur le texte : les conditions ne sont pas évaluées, et un appel virtuel n'est résolu que si
+    la classe de l'objet est connue ; sinon c'est au lecteur de choisir. L'exécution réelle viendra de l'instrumentation.</p>
+</header>
+<main>
+  <section id="stage" aria-label="la pile des appels"><div id="pile"></div></section>
+  <aside id="sheet" aria-label="le pas au curseur"></aside>
+  <section id="trail" aria-label="le parcours"></section>
+</main>
+<div id="chooser" class="overlay" hidden></div>
+<script>const ARIANE_EMBEDDED_MODEL = /*__ARIANE_MODEL__*/null;</script>
+<script src="pile.js"></script>
+</body>
+</html>

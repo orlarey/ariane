@@ -39,6 +39,11 @@ conditions, et ses lignes, où le nom de chaque fonction appelée mène au pas c
 marque « il manque un commentaire », avec une note ; L ouvre la liste, qu'on exporte en Markdown
 pour une session de Claude Code ou de VS Code.
 
+**Une maquette : la pile de cartes.** Sur le compilateur ocpp (entrée `compileOCPP`), un parcours
+simulé du texte, pas à pas comme dans un débogueur : chaque fonction en cours est une carte, la
+carte de l'appelée vient devant celle de l'appelante, et le parcours entier se dessine dans le
+temps. Voir [`maquettes/`](maquettes/).
+
 **Étape 1 : le haut du déroulé, tiré de la sortie de `faust -time`.** La page montre l'arbre des
 phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme.
 `examples/campagne-20260927-ocpp.json` est le modèle de la campagne de temps de compilation du
@@ -121,9 +126,10 @@ extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
                  codeindex.py indexe le code avec libclang, codemodel.py en tire le modèle (étape 2) ;
                  infrastructure.txt, faust-targets.cmake
 web/             la page statique : index.html, ariane.css, ariane.js
+maquettes/       des manières de voir essayées sur un bout du compilateur : pile/ (la pile de cartes)
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
-                 navigation.js (la navigation)
+                 navigation.js (la navigation), pile.js (la maquette de la pile)
 ```
 
 ## Tests

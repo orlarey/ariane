@@ -37,6 +37,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from page import standalone_page  # noqa: E402
+
 PHASE_LINE = re.compile(r"^(\t*)end (.*) \(duration : ([0-9.eE+-]+)\)\s*$")
 DATA_LABEL = re.compile(r"\s:\s")          # "name : data" — the label carries a report
 NUMBER = re.compile(r"\d+")
@@ -177,19 +180,6 @@ def build(compilations, title):
     return finish(root), count
 
 
-def standalone_page(model, web_dir):
-    with open(os.path.join(web_dir, "index.html"), encoding="utf-8") as fh:
-        html = fh.read()
-    with open(os.path.join(web_dir, "ariane.css"), encoding="utf-8") as fh:
-        css = fh.read()
-    with open(os.path.join(web_dir, "ariane.js"), encoding="utf-8") as fh:
-        js = fh.read()
-    data = json.dumps(model, ensure_ascii=False).replace("</", "<\\/")
-    html = html.replace('<link rel="stylesheet" href="ariane.css">', "<style>\n" + css + "</style>")
-    html = html.replace('<script src="ariane.js"></script>', "<script>\n" + js + "</script>")
-    return html.replace("/*__ARIANE_MODEL__*/null", data)
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     src = ap.add_mutually_exclusive_group(required=True)
@@ -221,7 +211,7 @@ def main():
     if args.html:
         web = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
         with open(args.html, "w", encoding="utf-8") as fh:
-            fh.write(standalone_page(model, web))
+            fh.write(standalone_page(model, os.path.join(web, "index.html")))
     print(f"{args.out}: {count} compilation(s), {root['time']:.3f} s in marked phases", file=sys.stderr)
 
 
