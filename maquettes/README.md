@@ -11,9 +11,13 @@ autonome par `--page`.
 
 ## La pile de cartes
 
-Chaque fonction en cours est une carte. Quand la fonction courante en appelle une autre, la carte
-de l'appelée vient devant ; l'appelante reste derrière, décalée, avec la ligne de l'appel. La pile
-dit d'où l'on vient, et la barre de chaque carte ce qui lui reste à faire. En bas, le parcours
+Chaque fonction en cours est une carte, avec toutes ses lignes. Quand la fonction courante en
+appelle une autre, la carte de l'appelée se pose sur celle de l'appelante, comme une page imprimée
+sur une autre, un peu décalée vers la droite et vers le bas ; l'appelante reste entière dessous,
+telle qu'on l'a laissée. La bande du haut de chaque carte reste visible : la fonction, la ligne
+où elle s'est arrêtée, sa progression. La pile dit d'où l'on vient, et la barre de chaque carte
+ce qui lui reste à faire. Une carte du dessous remonte entière tant que le pointeur reste sur sa
+bande du haut, et un clic y ramène. En bas, le parcours
 dessine tout le chemin déjà fait, dans le temps, comme un graphe de flammes : un clic y ramène.
 
 Le parcours suit le texte, pas une exécution. Un pas est un appel à une fonction du modèle, dans
@@ -33,7 +37,7 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
 | profondeur de la lecture automatique | + et − | gâchettes |
 | choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée | — |
 
-Un clic sur un nom souligné va à ce pas et y entre ; un clic sur une carte de derrière sort
+Un clic sur un nom souligné va à ce pas et y entre ; un clic sur une carte du dessous sort
 jusqu'à elle.
 
 Construire la maquette sur le compilateur ocpp (l'index vient de `extract/codeindex.py`) :

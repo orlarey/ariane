@@ -2,8 +2,9 @@
 //
 // A simulated walk through the text of the compiler, as in a debugger that keeps
 // the whole picture. Each function at work is a card. When the current function
-// calls another, the callee's card comes in front and the caller stays behind,
-// shifted, showing the line of the call: the pile says where one comes from.
+// calls another, the callee's card is laid over the caller's, like a printed page
+// on another, shifted a little: the caller's card stays whole underneath, and the
+// top bands of the cards below say where one comes from.
 // Below, the trail draws the whole walk so far over time, as a flame chart: it
 // says what has been done; the progress of each card says what remains.
 //
@@ -121,16 +122,13 @@
     hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how]) }));
   }
   let now = 0;
-  let pushedOrPopped = "";
   const pile = () => times[now];
   const top = () => pile()[pile().length - 1];
   const signature = (p) => p.map((f) => f.fn + ":" + f.cursor).join("/");
 
   function commit(p) {
-    const before = pile().length;
     if (now + 1 < times.length && signature(times[now + 1]) === signature(p)) now++;   // replay
     else { times = times.slice(0, now + 1).concat([Object.freeze(p)]); now++; }
-    pushedOrPopped = pile().length > before ? "pushed" : pile().length < before ? "popped" : "";
     render();
     return true;
   }
@@ -149,7 +147,6 @@
   }
   function back() {
     if (now === 0) { nudge(); return false; }
-    pushedOrPopped = "";
     now--;
     render();
     return true;
@@ -157,7 +154,6 @@
   function forward() {
     if (now + 1 >= times.length) { nudge(); return false; }
     now++;
-    pushedOrPopped = "";
     render();
     return true;
   }
@@ -263,27 +259,70 @@
     renderTrail();
   }
 
+  // The pile, as printed pages laid on one another: every card keeps all of its
+  // lines and its scrolling; the card of a callee is laid over its caller's,
+  // shifted a little right and down, so that the top band of every card below
+  // stays in sight. A card below comes up whole while the pointer rests on its
+  // top band, and a click on it returns there. The cards are kept from one move to the next:
+  // a card below is not redrawn, so it is found again as it was left.
+  const DX = 16, DY = 34;          // the shift of a card on the one below
+  const SHIFTS = 8;                // cards below the top with a shift of their own
+  const cards = new Map();         // frame id -> { frame, el }
+
   function renderPile() {
-    const p = pile();
+    const p = pile(), n = p.length;
     const box = $("pile");
-    box.replaceChildren();
-    const indent = (i) => Math.min(i, 12) * 14 + "px";
-    const keep = 6;                  // the callers shown whole; older ones on one line
+    const ids = new Set(p.map((f) => f.id));
+    for (const [id, c] of cards) {
+      if (ids.has(id)) continue;
+      cards.delete(id);
+      c.el.classList.add("leaving");
+      setTimeout(() => c.el.remove(), 200);
+    }
+    const first = Math.max(0, n - 1 - SHIFTS);
     p.forEach((f, i) => {
-      if (i === p.length - 1) return;
-      const mini = i < p.length - 1 - keep;
-      const s = steps(f.fn)[f.cursor];
-      const card = el("div", { class: "card back" + (mini ? " mini" : ""), title: "revenir ici (sortir jusqu'à cette fonction)",
-        onclick: () => popTo(i) },
-        el("div", { class: "title" }, el("span", { class: "name" }, F[f.fn].q),
-          el("span", { class: "progress" }, progressText(f))));
-      if (!mini) {
-        card.append(el("div", { class: "bar" }, barFill(progress(f))), why(f.fn, false), callLine(f.fn, s));
+      let c = cards.get(f.id);
+      const isNew = !c;
+      if (isNew) {
+        c = { frame: null, el: el("div", { class: "card" }) };
+        c.el.addEventListener("click", (e) => {
+          if (!c.el.classList.contains("under")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const at = pile().findIndex((x) => x.id === f.id);
+          if (at >= 0) { stop(); popTo(at); }
+        }, true);
+        // Peek: the pointer resting on the top band of a card below brings it up whole.
+        let timer = null;
+        c.el.addEventListener("mouseover", (e) => {
+          if (!c.el.classList.contains("under") || !e.target.closest(".title") || timer) return;
+          timer = setTimeout(() => c.el.classList.add("peek"), 250);
+        });
+        c.el.addEventListener("mouseout", (e) => {
+          const to = e.relatedTarget;
+          if (to && to.closest && to.closest(".title") && c.el.contains(to)) return;
+          clearTimeout(timer);
+          timer = null;
+          c.el.classList.remove("peek");
+        });
+        cards.set(f.id, c);
+        box.append(c.el);
       }
-      card.style.marginLeft = indent(i);
-      box.append(card);
+      if (c.frame !== f) { fill(c.el, f); c.frame = f; }
+      const j = Math.max(0, i - first);
+      c.el.style.left = j * DX + "px";
+      c.el.style.top = j * DY + "px";
+      c.el.style.zIndex = String(10 + i);
+      c.el.classList.toggle("under", i < n - 1);
+      if (i === n - 1) c.el.classList.remove("peek");
+      c.el.classList.toggle("top", i === n - 1);
+      c.el.classList.toggle("arriving", isNew && i === n - 1 && n > 1);
+      c.el.title = i < n - 1 ? "revenir ici : sortir jusqu'à " + F[f.fn].q : "";
+      const below = i === first && first > 0 ? first : 0;
+      c.el.querySelector(".hidden-below").textContent = below ? "+ " + below + " carte(s) dessous" : "";
     });
-    box.append(frontCard(p[p.length - 1], indent(p.length - 1)));
+    box.style.height = "calc(var(--card-h) + " + Math.min(n - 1, SHIFTS) * DY + "px)";
+    box.style.setProperty("--shift", Math.min(n - 1, SHIFTS) * DX + "px");
   }
 
   function barFill(x) {
@@ -292,24 +331,19 @@
     return d;
   }
 
-  function callLine(fn, s) {        // the line of a call, the callee's name marked
-    const f = F[fn];
-    const text = (s && f.x[s.l - f.l]) || "";
-    const line = el("div", { class: "callline" }, el("span", { class: "no" }, String(s ? s.l : "")));
-    if (s && s.a && s.a[0] === s.l - f.l) {
-      const [, col, len] = s.a;
-      const lead = text.length - text.trimStart().length;
-      line.append(text.slice(lead, col), el("b", {}, text.slice(col, col + len)), text.slice(col + len));
-    } else line.append(text.trim());
-    return line;
-  }
-
-  function frontCard(f, indent) {
-    const fn = f.fn, rec = F[fn];
-    const card = el("div", { class: "card front" + (pushedOrPopped ? " " + pushedOrPopped : "") });
-    card.style.marginLeft = indent;
+  // A card, whole: its title band (the function, the line where it stands, its
+  // progress), the class of its object, its pourquoi, and all its lines.
+  function fill(card, f) {
+    const fn = f.fn, rec = F[fn], ss = steps(fn);
+    const s = ss[f.cursor];
+    const pre = card.querySelector("pre");
+    const scroll = pre ? pre.scrollTop : null;
+    card.replaceChildren();
+    const where = s ? "l. " + s.l + " · " + s.n : "fin";
     card.append(el("div", { class: "title" }, el("span", { class: "name" }, rec.q),
-      el("span", { class: "progress" }, progressText(f))));
+      el("span", { class: "where" }, where),
+      el("span", { class: "progress" }, progressText(f)),
+      el("span", { class: "hidden-below" })));
     card.append(el("div", { class: "bar" }, barFill(progress(f))));
     const badges = el("div", { class: "badges" });
     if (f.how) badges.append(el("span", { class: "badge" + (f.how.startsWith("méthode choisie") ? " guess" : "") }, f.how));
@@ -323,11 +357,18 @@
     }
     if (badges.childNodes.length) card.append(badges);
     card.append(why(fn, true));
-    card.append(lines(f));
-    return card;
+    const lines = linesOf(f);
+    card.append(lines.pre);
+    requestAnimationFrame(() => {
+      if (scroll !== null) lines.pre.scrollTop = scroll;
+      if (lines.cur) {
+        const target = Math.max(0, lines.cur.offsetTop - lines.pre.offsetTop - lines.pre.clientHeight / 2);
+        lines.pre.scrollTo({ top: target, behavior: scroll === null ? "auto" : "smooth" });
+      }
+    });
   }
 
-  function lines(f) {
+  function linesOf(f) {
     const rec = F[f.fn], ss = steps(f.fn);
     const cur = ss[f.cursor];
     const index = new Map(ss.map((s, i) => [s, i]));
@@ -344,17 +385,14 @@
     rec.x.forEach((text, i) => {
       const no = rec.l + i;
       const isCur = cur ? no === cur.l : i === rec.x.length - 1;
-      const inPhase = ph.find((p) => no >= p.from && no <= (p.to || p.from));
+      const inPhase = ph.find((q) => no >= q.from && no <= (q.to || q.from));
       const line = el("span", { class: "ln" + (isCur ? " cur" : "") + (inPhase ? " phase" : ""),
         title: inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
       code(line, text, links.get(i) || [], state, f.cursor);
       pre.append(line);
       if (isCur) curLine = line;
     });
-    requestAnimationFrame(() => {
-      if (curLine) pre.scrollTop = Math.max(0, curLine.offsetTop - pre.offsetTop - pre.clientHeight / 2);
-    });
-    return pre;
+    return { pre, cur: curLine };
   }
 
   // One line: comments greyed (strings skipped); the calls of the walk as links.
@@ -503,8 +541,7 @@
       const t = Math.min(T - 1, Math.max(0, Math.floor((e.clientX - box.left) / box.width * T)));
       stop();
       now = t;
-      pushedOrPopped = "";
-      render();
+        render();
     });
     $("trail").replaceChildren(el("div", { class: "title" },
       "Le parcours : le temps de gauche à droite, la pile de haut en bas ; en jaune la pile actuelle, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
