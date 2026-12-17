@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --ink: #1d1d1f;
   --muted: #6e6e73;
   --line: #d2d2d7;
@@ -105,3 +106,14 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .overlay .note { color: var(--muted); font-size: 0.8rem; }
 .nudge { animation: nudge 160ms; }
 @keyframes nudge { 33% { transform: translateX(4px); } 66% { transform: translateX(-4px); } }
+
+/* a narrow pane: the sheet goes below the pile */
+@media (max-width: 900px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  #sheet { grid-column: 1; grid-row: 3; position: static; max-height: none; }
+  #trail { grid-row: 2; }
+  .card.front pre { max-height: 55vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.front.pushed, .card.front.popped, .nudge { animation: none; }
+}

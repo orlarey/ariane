@@ -42,6 +42,9 @@ Construire la maquette sur le compilateur ocpp (l'index vient de `extract/codein
 python3 extract/codemodel.py --index index.json --root FAUST --entry compileOCPP --page maquettes/pile/index.html --out ocpp.json --html pile-ocpp.html
 ```
 
+La maquette peut aussi lire son modèle à côté d'elle : servir `maquettes/pile/` avec le modèle
+copié en `model.json` (c'est ainsi qu'elle tient dans un artefact de claude.ai).
+
 Son juge, `tests/pile.js`, vérifie qu'un parcours au hasard est défait en remontant le temps et
 se rejoue au même endroit, que sortir d'une fonction ramène l'appelant après l'appel, et qu'une
 longue lecture automatique ne lève pas d'erreur.

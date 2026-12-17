@@ -19,13 +19,44 @@
 // left = back in time, one move (shift+right replays it). Space plays the walk
 // by itself, entering calls down to a depth limit. Every state is kept, so any
 // move is undone exactly, and the trail is a time line one can click.
+//
+// The model is inlined by extract/codemodel.py --page, or read from model.json
+// beside the page.
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
+
+  // Read model.json beside the page, saying how much has come.
+  async function load(url) {
+    const r = await fetch(url);
+    if (!r.ok || !r.body) throw new Error(url + " : " + r.status);
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      $("pile").textContent = "Chargement du modèle du code : " + (got / 1e6).toFixed(1) + " Mo";
+    }
+    return JSON.parse(await new Blob(chunks).text());
+  }
+
   /* global ARIANE_EMBEDDED_MODEL */
-  const M = typeof ARIANE_EMBEDDED_MODEL !== "undefined" ? ARIANE_EMBEDDED_MODEL : null;
+  const embedded = typeof ARIANE_EMBEDDED_MODEL !== "undefined" ? ARIANE_EMBEDDED_MODEL : null;
+  const boot = (saved) => {
+    if (embedded) start(embedded, saved);
+    else load("model.json").then((m) => start(m, saved))
+      .catch((e) => { $("pile").textContent = "Le modèle n'a pas pu être lu (" + e.message + ")."; });
+  };
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.ready) hot.ready(boot);
+  else boot((hot && hot.data) || {});
+
+  function start(M, saved) {
   if (!M || M.format !== "ariane-model/1") {
-    document.body.textContent = "Cette maquette lit un modèle du code (ariane-model/1), inclus par extract/codemodel.py --page.";
+    $("pile").textContent = "Cette maquette lit un modèle du code (ariane-model/1), inclus par extract/codemodel.py --page ou posé à côté d'elle (model.json).";
     return;
   }
   const F = M.functions;
@@ -74,6 +105,21 @@
   const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor }));
 
   let times = [Object.freeze([frame(M.source.entry, {})])];
+  // A pile kept across a reload of the page: functions, cursors, classes, how.
+  if (saved && Array.isArray(saved.pile) && saved.pile.length) {
+    try {
+      const p = [];
+      for (const [fn, cursor, dyn, sure, how] of saved.pile) {
+        if (!F[fn]) throw new Error("absent");
+        const caller = p[p.length - 1];
+        p.push(frame(fn, { cursor, dyn, sure, how, via: caller ? steps(caller.fn)[caller.cursor] || null : null }));
+      }
+      times = [Object.freeze(p)];
+    } catch (e) { /* a pile of another model: start afresh */ }
+  }
+  if (hot && hot.snapshot) {
+    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how]) }));
+  }
   let now = 0;
   let pushedOrPopped = "";
   const pile = () => times[now];
@@ -530,7 +576,7 @@
   window.addEventListener("gamepadconnected", () => { if (!pad.running) { pad.running = true; requestAnimationFrame(poll); } });
 
   // For tests and for the console.
-  window.pile = {
+  window.maquette = {
     next, out, back, forward, enter, play, stop,
     tick,
     state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure })),
@@ -543,4 +589,5 @@
   };
 
   render();
+  }
 })();
