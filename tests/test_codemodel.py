@@ -1,0 +1,70 @@
+"""Judge of the code model: the rules that codemodel.py applies to an index."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extract"))
+from codemodel import clean_comment, has_pourquoi, name_position, overriders_of, reachable, targets  # noqa: E402
+
+
+def fn(file, steps=(), overrides=()):
+    return {"file": file, "steps": list(steps), "overrides": list(overrides)}
+
+
+class CommentTest(unittest.TestCase):
+    def test_markers_and_decorations_go(self):
+        raw = "/**\n * @brief Join two forms.\n *\n * Sound by convexity.\n */"
+        self.assertEqual(clean_comment(raw), "@brief Join two forms.\n\nSound by convexity.")
+        self.assertEqual(clean_comment("//-------\n// constructors\n//-------"), "constructors")
+        self.assertEqual(clean_comment("/// A power of two constants"), "A power of two constants")
+
+    def test_pourquoi_needs_three_words(self):
+        self.assertFalse(has_pourquoi("accessors"))
+        self.assertFalse(has_pourquoi("Foreign variables"))
+        self.assertTrue(has_pourquoi("Read a value from a table."))
+
+
+class ReachTest(unittest.TestCase):
+    def setUp(self):
+        self.functions = {
+            "main": fn("compiler/main.cpp", [{"target": "run"}, {"target": "tree", "name": "cons"}]),
+            "run": fn("compiler/a.cpp", [{"target": "Base::go", "virtual": True},
+                                         {"target": "thread", "reference": True}]),
+            "A::go": fn("compiler/a.cpp", [{"target": "deep"}], overrides=["Base::go"]),
+            "B::go": fn("compiler/b.cpp", overrides=["A::go"]),
+            "thread": fn("compiler/a.cpp"),
+            "deep": fn("compiler/a.cpp"),
+            "tree": fn("compiler/tlib/tree.cpp", [{"target": "hidden"}]),
+            "hidden": fn("compiler/a.cpp"),
+        }
+        self.over = overriders_of(self.functions)
+
+    def test_overriders_are_transitive(self):
+        self.assertEqual(sorted(self.over["Base::go"]), ["A::go", "B::go"])
+
+    def test_pure_virtual_target_has_only_overriders(self):
+        self.assertEqual(sorted(targets({"target": "Base::go", "virtual": True}, self.functions, self.over)),
+                         ["A::go", "B::go"])
+
+    def test_reach_stops_at_infrastructure(self):
+        r = reachable("main", self.functions, self.over, lambda f: f["file"].startswith("compiler/tlib/"))
+        self.assertEqual(r, {"main", "run", "A::go", "B::go", "thread", "deep"})
+
+
+class PositionTest(unittest.TestCase):
+    def test_columns_are_characters(self):
+        raw = ['    s = "é"; f(x);'.encode()]
+        step = {"name": "f", "line": 10, "col": len('    s = "é"; '.encode()) + 1}
+        self.assertEqual(name_position(step, raw, 10), [0, len('    s = "é"; '), 1])
+
+    def test_member_call_starts_at_object(self):
+        raw = [b"    obj->work(1);"]
+        self.assertEqual(name_position({"name": "work", "line": 3, "col": 5}, raw, 3), [0, 9, 4])
+
+    def test_name_not_written(self):
+        self.assertIsNone(name_position({"name": "operator=", "line": 1, "col": 1}, [b"a = b;"], 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

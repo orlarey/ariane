@@ -19,16 +19,60 @@ Elles sont dans [`specification/`](specification/), au format markpage.
 
 ## État
 
-Étape 1 du plan : le haut du déroulé, tiré de la sortie de `faust -time`. La page montre l'arbre
-des phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme ;
-la navigation (flèches, manette, historique, marqueurs, recherche) y fonctionne. Les fonctions,
-les commentaires et les lignes viendront avec l'étape 2 (l'extraction par libclang).
+**Étape 2 du plan : le texte.** L'extraction lit le code source du compilateur avec libclang :
+les fonctions, le commentaire qui les précède, et les appels de chaque corps dans l'ordre du
+texte, avec les conditions qui les gardent (`if`, boucles, `switch`, `?:`). Le déroulé part de
+`main` et suit les appels, les fonctions passées comme valeur (la compilation tourne dans un
+thread, lancé par pointeur de fonction) et les appels virtuels (vers chacune des méthodes qui
+redéfinissent la méthode appelée). Les phases de `-time` (`startTiming`, `endTiming`)
+regroupent les pas d'un corps. Une fonction déjà sur le chemin n'est pas redéroulée : c'est une
+récursion. L'arbre du texte est trop large pour être écrit d'avance ; la page le construit à la
+demande.
 
+Sur faust `master-dev-efficiency` 06377ae (16 décembre 2026), avec les backends de
+`build/backends/regular.cmake` : 261 unités de compilation, 9 221 fonctions indexées, dont
+4 494 atteintes depuis `main` hors infrastructure ; 1 455 d'entre elles (32 %) ont un pourquoi.
+
+La fiche de chaque pas donne son pourquoi (le commentaire, ou « manquant »), son comment (la
+suite de ses pas, chacun avec la première phrase de son pourquoi), l'appel qui y mène et ses
+conditions, et ses lignes, où le nom de chaque fonction appelée mène au pas correspondant. C
+marque « il manque un commentaire », avec une note ; L ouvre la liste, qu'on exporte en Markdown
+pour une session de Claude Code ou de VS Code.
+
+**Étape 1 : le haut du déroulé, tiré de la sortie de `faust -time`.** La page montre l'arbre des
+phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme.
 `examples/campagne-20260927-ocpp.json` est le modèle de la campagne de temps de compilation du
 27 septembre 2026 (faust dd7873809, `-lang ocpp -double`, 368 programmes, Mac M1). La mesure est à
 refaire sur la tête de la branche.
 
-## Usage
+## Usage : le code
+
+Il faut libclang 18 et ses liaisons Python (`pip install clang==18.1.8`) ; `ARIANE_LIBCLANG` et
+`ARIANE_CLANG_RESOURCE` désignent la bibliothèque et ses en-têtes s'ils ne sont pas aux places de
+llvm 18 sous Linux. Écrire d'abord la liste des commandes de compilation de faust, sans rien
+construire :
+
+```bash
+cmake -S FAUST/build -B /tmp/faust-cc -C FAUST/build/backends/regular.cmake -C extract/faust-targets.cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang
+```
+
+Indexer le code (une minute et demie sur quatre cœurs), puis construire le modèle et la page :
+
+```bash
+python3 extract/codeindex.py --compile-commands /tmp/faust-cc/compile_commands.json --root FAUST --jobs 4 --out index.json
+```
+
+```bash
+python3 extract/codemodel.py --index index.json --root FAUST --link https://github.com/grame-cncm/faust/blob/COMMIT/ --describe "faust BRANCHE COMMIT" --out code.json --html ariane-code.html
+```
+
+`--link` fait des emplacements des liens vers les lignes sur GitHub. `--entry` choisit une autre
+fonction de départ que `main`. `extract/infrastructure.txt` dit ce qui n'est pas un pas : les
+arbres et listes de `tlib`, les intervalles, les graphes, les erreurs, les utilitaires, les
+constructeurs et prédicats de signaux et de boîtes, les utilitaires de texte des générateurs.
+Un appel à l'infrastructure reste visible dans les lignes. La liste est provisoire.
+
+## Usage : les phases
 
 Produire la sortie de `-time` d'une compilation (faust l'écrit sur la sortie d'erreur) :
 
@@ -48,7 +92,7 @@ Ou à partir d'une campagne de `temps-compilation/compile-time.py` (dépôt faus
 python3 extract/timetree.py --raw raw-faust-prog.tsv.gz --tag ocpp --out model.json --html ariane.html
 ```
 
-Ouvrir `ariane.html` dans un navigateur. La page `web/index.html` peut aussi lire un modèle par
+Ouvrir la page dans un navigateur. `web/index.html` peut aussi lire un modèle par
 `?model=model.json` quand elle est servie en HTTP, ou par un fichier déposé sur la page.
 
 ## Les touches
@@ -57,20 +101,29 @@ Ouvrir `ariane.html` dans un navigateur. La page `web/index.html` peut aussi lir
 | :--- | :--- | :--- |
 | avancer, reculer dans le rang | → et ← | croix ou levier |
 | descendre, remonter | ↓ et ↑ | croix ou levier |
-| voir les lignes | Entrée | bouton A |
+| montrer ou masquer les lignes | Entrée | bouton A |
 | défaire, refaire un déplacement | précédent et suivant du navigateur | boutons B et Y |
-| marqueur suivant, précédent | N et Maj+N | gâchettes droite et gauche |
-| chercher | / | — |
-| largeur égale ou proportionnelle au temps | T | — |
+| marqueur suivant, précédent (pourquoi manquant ; phase au temps non nommé) | N et Maj+N | gâchettes droite et gauche |
+| chercher une fonction, ou un mot d'un pourquoi | / | — |
+| marquer « il manque un commentaire » | C | bouton X |
+| la liste à commenter, et son export | L | — |
+| largeur égale ou proportionnelle au temps (phases) | T | — |
+
+Un clic sur une boîte, un ancêtre, un élément du comment ou un nom souligné dans les lignes est
+un saut, que le précédent du navigateur défait. La position est dans l'adresse de la page, comme
+le chemin des pas depuis l'entrée.
 
 ## Organisation
 
 ```text
 specification/   les spécifications (markpage)
-extract/         l'extraction : timetree.py lit faust -time (étape 1)
+extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
+                 codeindex.py indexe le code avec libclang, codemodel.py en tire le modèle (étape 2) ;
+                 infrastructure.txt, faust-targets.cmake
 web/             la page statique : index.html, ariane.css, ariane.js
 examples/        des modèles d'exemple
-tests/           les juges : test_timetree.py (le lecteur), navigation.js (la navigation)
+tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
+                 navigation.js (la navigation)
 ```
 
 ## Tests
@@ -80,8 +133,9 @@ python3 -m unittest discover -s tests
 ```
 
 ```bash
-node tests/navigation.js ariane.html
+node tests/navigation.js ariane-code.html
 ```
 
-Le second demande Playwright et un Chromium. Il vérifie que chaque flèche est défaite par la
-flèche opposée, et que l'historique du navigateur défait un saut.
+`test_codeindex.py` demande libclang ; il est sauté sans lui. `navigation.js` demande Playwright
+et un Chromium. Il vérifie que chaque flèche est défaite par la flèche opposée, et que
+l'historique du navigateur défait un saut.

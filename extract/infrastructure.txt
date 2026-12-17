@@ -1,0 +1,31 @@
+# The infrastructure of the Faust compiler: functions that the unfolding does not
+# show as steps. A call to one of them stays visible in the lines of its caller;
+# it is only not a box of the landscape. One path prefix per line, relative to
+# the root of the faust repository. This list is provisional: what counts as
+# infrastructure is a decision of the compiler's authors (specification, "Ce qui
+# reste ouvert").
+
+# Trees, lists, symbols, properties: the data structure of every phase.
+compiler/tlib/
+
+# Interval arithmetic, used by the type inference and the bounds of signals.
+compiler/interval/
+
+# Graphs and schedules over them.
+compiler/DirectedGraph/
+
+# Errors, assertions and timing (startTiming and endTiming are read as phase
+# markers, not as steps).
+compiler/errors/
+
+# Generic utilities: string helpers, file names, small containers.
+compiler/utils/
+
+# Constructors and predicates of signals and boxes (sigAdd, isSigInt, boxSeq...):
+# called everywhere a tree is built or matched.
+compiler/signals/signals.
+compiler/boxes/boxes.
+
+# Text helpers of the generators: indentation, substitution, conversions to string
+# (tab, subst, T, startWith...).
+compiler/generator/Text.

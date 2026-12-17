@@ -144,8 +144,9 @@ mentir sur le code. Les pourquoi sont versionnés avec le code, relus avec lui, 
 leur état :
 
 Manquant
-:   la fonction n'a pas de commentaire qui dise à quoi elle sert. L'outil en fait la liste, en
-    commençant par les fonctions les plus exécutées et les plus longues.
+:   la fonction n'a pas de commentaire qui dise à quoi elle sert. Un bandeau de moins de trois
+    mots, comme « accessors » ou « printing », nomme un groupe et ne compte pas. L'outil en fait
+    la liste, en commençant par les fonctions les plus exécutées et les plus longues.
 
 À revoir
 :   le corps de la fonction a changé après son commentaire (d'après git). Le commentaire peut
@@ -247,6 +248,12 @@ d'une longue fonction, introduit par un commentaire de pas. Chaque pas porte les
 le gardent.
 :::
 
+Une phase marquée contient les pas du corps compris entre son `startTiming` et son `endTiming`.
+Une fonction nommée sans être appelée, passée comme valeur à une autre fonction, est aussi un pas
+de type appel : le texte dit qu'elle sera appelée, pas quand. C'est le cas de la compilation
+elle-même, que `createFactory` confie à un thread par un pointeur de fonction ; sans cette règle,
+le déroulé du texte s'arrêterait à `pthread_create`.
+
 La troisième forme existe parce que certaines fonctions sont longues et que leurs étapes sont des
 blocs de code, pas des appels. La table de VISITE-7 en donne un exemple : « graphe et arêtes
 souples », lignes 5023 à 5082 de `compile_scal.cpp`, est une étape de l'émission qui n'est pas une
@@ -257,7 +264,7 @@ Le **déroulé du texte** d'une fonction f est la suite des pas de son corps, da
 On le prolonge en remplaçant chaque appel à une fonction g par le déroulé du texte de g. On
 s'arrête sur une fonction de l'infrastructure, sur une fonction déjà présente sur le chemin
 (récursion), et sur un appel indirect, dont on donne alors les cibles possibles : les méthodes
-qui redéfinissent la méthode appelée.
+qui redéfinissent la méthode appelée, et la méthode appelée elle-même si elle a un corps.
 :::
 
 ::: definition [Déroulé exécuté]

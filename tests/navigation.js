@@ -3,7 +3,8 @@
 //
 //   node tests/navigation.js ariane.html
 //
-// The page is the standalone page that extract/timetree.py writes with --html.
+// The page is a standalone page that extract/timetree.py or extract/codemodel.py
+// writes with --html.
 // Needs Playwright and a Chromium.
 const { chromium } = require("playwright");
 const path = require("path");
@@ -35,7 +36,7 @@ const path = require("path");
 
   await page.evaluate(() => window.ariane.jump("/"));
   const before = await cur();
-  await page.evaluate(() => window.ariane.jump(window.ariane.rows()[1][0]));
+  await page.evaluate(() => window.ariane.jump(window.ariane.children("/")[0]));
   const after = await cur();
   await page.goBack();
   await page.waitForTimeout(100);

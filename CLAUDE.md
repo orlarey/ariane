@@ -11,9 +11,12 @@ du haut de ses phases jusqu'aux lignes de ses fonctions. La spécification de r�
 - **Ce qui est affiché est mesuré ou écrit dans le code.** Rien n'est inventé ni complété à la
   main : un fait sans source n'apparaît pas, et un manque est montré comme un manque.
 - **Une page statique** : pas de serveur, pas d'étape de construction, pas de bibliothèque
-  chargée d'ailleurs (pas de CDN). `extract/timetree.py --html` en fait une page autonome.
-- **L'extraction** est en Python 3, avec la seule bibliothèque standard à l'étape 1 ; libclang
-  viendra à l'étape 2.
+  chargée d'ailleurs (pas de CDN). `extract/timetree.py --html` et `extract/codemodel.py --html`
+  en font une page autonome.
+- **L'extraction** est en Python 3 : la bibliothèque standard pour lire `-time`, et libclang
+  (llvm 18, `pip install clang==18.1.8`) pour lire le code. Rien n'est inféré au-delà de ce que
+  clang résout ; ce qui compte comme infrastructure est une liste versionnée,
+  `extract/infrastructure.txt`, que Yann décide.
 - Les identifiants de pas sont des chemins de clés, jamais des numéros de ligne.
 
 ## Le code
@@ -32,10 +35,14 @@ Avant chaque commit qui touche le code :
 python3 -m unittest discover -s tests
 python3 extract/timetree.py --raw <campagne> --tag ocpp --out /tmp/model.json --html /tmp/ariane.html
 node tests/navigation.js /tmp/ariane.html
+python3 extract/codemodel.py --index <index.json> --root <faust> --out /tmp/code.json --html /tmp/ariane-code.html
+node tests/navigation.js /tmp/ariane-code.html
 ```
 
-`navigation.js` vérifie que chaque flèche est défaite par la flèche opposée et que l'historique
-du navigateur défait un saut. Une propriété de la spécification qui n'a pas de juge en reçoit un.
+`test_codeindex.py` passe un petit fichier C++ dont les faits sont connus par l'extraction (ordre
+des appels, conditions, appels virtuels, fonctions passées comme valeur, classes locales,
+marqueurs) ; il est sauté sans libclang. `navigation.js` vérifie, sur les deux modèles, que chaque
+flèche est défaite par la flèche opposée et que l'historique du navigateur défait un saut. Une propriété de la spécification qui n'a pas de juge en reçoit un.
 
 ## Git
 

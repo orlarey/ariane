@@ -10,8 +10,7 @@
 <header>
   <h1>Ariane</h1>
   <p id="source"></p>
-  <p class="keys">← → avancer, reculer · ↓ descendre · ↑ remonter · Entrée voir les lignes ·
-    N marqueur suivant · / chercher · T largeur · précédent du navigateur : défaire</p>
+  <p class="keys" id="keys"></p>
 </header>
 <main>
   <section id="landscape" aria-label="le déroulé">
@@ -20,12 +19,14 @@
     <div id="children-row" class="row"></div>
   </section>
   <aside id="sheet" aria-label="la fiche"></aside>
+  <section id="lines" aria-label="les lignes" hidden></section>
   <section id="map" aria-label="la carte"></section>
 </main>
-<div id="search" hidden>
-  <input id="search-input" type="text" placeholder="nom d'une phase" autocomplete="off">
+<div id="search" class="overlay" hidden>
+  <input id="search-input" type="text" placeholder="un nom, ou un mot d'un pourquoi" autocomplete="off">
   <ol id="search-results"></ol>
 </div>
+<div id="list" class="overlay" hidden></div>
 <div id="loader" hidden>
   <p>Déposer ici un modèle Ariane (fichier JSON), ou le choisir :</p>
   <input id="loader-file" type="file" accept=".json,application/json">
