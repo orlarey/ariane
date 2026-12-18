@@ -82,7 +82,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .badge.guard { background: #f6efe0; color: #7a5c00; font-family: ui-monospace, Menlo, monospace; }
 
 /* the lines of a card: they fill it */
-.card pre { flex: 1; min-height: 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; overflow: auto;
+.card pre { position: relative; flex: 1; min-height: 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; overflow: auto;
             background: #fbfbfd; border: 1px solid var(--line); margin: 0.3rem 0 0; padding: 0.3rem 0; }
 .ln { display: block; white-space: pre; padding-right: 0.6rem; }
 .ln .no { display: inline-block; width: 3.6em; text-align: right; margin-right: 1em; color: #aaa; user-select: none; }
@@ -93,6 +93,25 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .ln a.call.done { color: #8a8a8f; border-bottom-color: #c7c7cc; }
 .ln a.call.here { font-weight: 700; background: #ffe17a; }
 .ln a.call:hover { background: #e8f0fe; }
+
+/* the comments apart: a line with comments is marked in the margin; its bubble
+   stands at the right of the card, tied to the line by a dotted leader */
+.ln .mk { display: inline-block; width: 1em; margin-left: -1em; text-align: center; color: #c79a00; user-select: none; }
+.ln.noted .no { color: #9a7b1c; }
+.ln.shown:not(.cur) { background: #fff6d8; }
+.bubble { position: absolute; z-index: 2; box-sizing: border-box; white-space: normal; max-height: 18rem; overflow: auto;
+          font: 12.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #2b2b2b;
+          background: #fffdf4; border: 1px solid #e3d39b; border-radius: 8px; padding: 0.35rem 0.6rem 0.45rem;
+          box-shadow: 0 6px 18px rgba(0,0,0,0.14); }
+.bubble .head { font-size: 0.72rem; color: #8a7433; margin-bottom: 0.15rem; }
+.bubble p { margin: 0.25rem 0; }
+.bubble code { display: block; font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; color: #555;
+               background: #f6f1df; border-radius: 3px; padding: 0.05rem 0.3rem; margin: 0.15rem 0; }
+.leader { position: absolute; z-index: 1; height: 0; border-top: 1px dotted #c9a73a; pointer-events: none; }
+.bubble[hidden], .leader[hidden] { display: none; }
+header .switch { font: inherit; font-size: 0.78rem; padding: 0.05rem 0.45rem; border: 1px solid #c9b46a; border-radius: 10px;
+                 background: #fffdf4; color: #6b5400; cursor: pointer; }
+header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9cf; color: #444; }
 
 /* the sheet */
 #sheet h2 { font-size: 0.95rem; margin: 0.1rem 0 0.4rem; }

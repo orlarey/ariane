@@ -18,6 +18,9 @@
 // chosen for a virtual call, or of a constructor); otherwise the reader chooses.
 // Nothing is guessed.
 //
+// The comments are shown apart from the code by default: the code alone, each
+// comment in a bubble beside the line it goes with (B shows them in place again).
+//
 // Moves: right = next step (after the last one, out of the function); down =
 // into the call at the cursor; up = out of the function, back to the caller on
 // the line of the call, as it was left, the call marked as walked (right then
@@ -113,6 +116,8 @@
   const lastStep = (fn) => Math.max(0, steps(fn).length - 1);
 
   let times = [Object.freeze([frame(M.source.entry, {})])];
+  // The comments: in the code as written, or apart, in bubbles (the default).
+  let bubbles = saved && saved.bubbles !== undefined ? !!saved.bubbles : true;
   // A pile kept across a reload of the page: functions, cursors, classes, how.
   if (saved && Array.isArray(saved.pile) && saved.pile.length) {
     try {
@@ -128,7 +133,7 @@
     } catch (e) { /* a pile of another model: start afresh */ }
   }
   if (hot && hot.snapshot) {
-    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done]) }));
+    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done]), bubbles }));
   }
   let now = 0;
   const pile = () => times[now];
@@ -264,6 +269,8 @@
   function render() {
     $("source").textContent = [M.source.describe, "entrée : " + F[M.source.entry].q,
       M.source.functions + " fonctions dans la tranche, " + M.source.with_pourquoi + " avec un pourquoi"].join(" · ");
+    $("bubbles").textContent = bubbles ? "Commentaires : en bulles" : "Commentaires : dans le code";
+    $("bubbles").setAttribute("aria-pressed", bubbles ? "true" : "false");
     renderPile();
     renderSheet();
     renderTrail();
@@ -384,6 +391,7 @@
   // A card closed is taken away to the right, lifted first, then gone.
   function takeAway(card) {
     card.classList.add("leaving");
+    card.classList.remove("top");                   // the card on top is the one that stays
     if (reduced()) { card.remove(); return; }
     const dx = window.innerWidth - card.getBoundingClientRect().left + 40;
     card.animate([
@@ -432,42 +440,25 @@
     card.append(lines.pre);
     requestAnimationFrame(() => {
       if (scroll !== null) lines.pre.scrollTop = scroll;
-      if (lines.cur) {
-        const target = Math.max(0, lines.cur.offsetTop - lines.pre.offsetTop - lines.pre.clientHeight / 2);
+      if (lines.cur) {                     // the pre holds its lines (position: relative)
+        const target = Math.max(0, lines.cur.offsetTop + lines.cur.offsetHeight / 2 - lines.pre.clientHeight / 2);
         lines.pre.scrollTo({ top: target, behavior: scroll === null ? "auto" : "smooth" });
       }
+      if (bubbles) showNote(lines.pre, f.fn, lines.cur);
     });
   }
 
-  function linesOf(f) {
-    const rec = F[f.fn], ss = steps(f.fn);
-    const cur = ss[f.cursor];
-    const index = new Map(ss.map((s, i) => [s, i]));
-    const links = new Map();
-    for (const s of ss) {
-      if (!s.a) continue;
-      if (!links.has(s.a[0])) links.set(s.a[0], []);
-      links.get(s.a[0]).push([s.a[1], s.a[2], index.get(s)]);
-    }
-    const ph = phases(f.fn);
-    const pre = el("pre", {});
-    const state = { block: false };
-    let curLine = null;
-    rec.x.forEach((text, i) => {
-      const no = rec.l + i;
-      const isCur = !!cur && no === cur.l;
-      const inPhase = ph.find((q) => no >= q.from && no <= (q.to || q.from));
-      const line = el("span", { class: "ln" + (isCur ? " cur" : "") + (inPhase ? " phase" : ""),
-        title: inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
-      code(line, text, links.get(i) || [], state, f);
-      pre.append(line);
-      if (isCur) curLine = line;
-    });
-    return { pre, cur: curLine };
-  }
+  // ---- the lines of a body, and its comments -------------------------------------------
+  // Two ways to show them: as written, the comments in place; or the code alone,
+  // each comment in a bubble beside the line it goes with: at the cursor, and on
+  // the line the pointer rests on. A block of comment lines goes with the next
+  // line of code (what it speaks of), a comment at the end of a line with that
+  // line. A line marked ❝ has comments; the line numbers stay those of the file,
+  // so a gap in them says where comments were taken out. B switches.
 
-  // One line: comments greyed (strings skipped); the calls of the walk as links.
-  function code(line, text, links, state, f) {
+  // The comment characters of a line ("cm"), strings skipped; state.block carries
+  // a /* comment */ from one line to the next.
+  function lex(text, state) {
     const kind = new Array(text.length).fill("");
     let i = 0;
     while (i < text.length) {
@@ -489,6 +480,175 @@
         i = j + 1;
       } else i++;
     }
+    return kind;
+  }
+
+  // A body split: for each line, where its code ends (a comment running to the end
+  // of the line comes after), whether it has code, and its comment; and the
+  // comments of each line of code (notes: index of the line -> indices of the
+  // lines whose comments go with it, in order).
+  const splits = new Map();
+  function split(fn) {
+    if (splits.has(fn)) return splits.get(fn);
+    const state = { block: false };
+    const lines = F[fn].x.map((text) => {
+      const kind = lex(text, state);
+      let end = text.length;
+      while (end > 0 && (kind[end - 1] === "cm" || /\s/.test(text[end - 1]))) end--;
+      const comment = kind.slice(end).includes("cm") ? text.slice(end).trim() : "";
+      return { text, kind, end, code: end > 0 && /\S/.test(text.slice(0, end)), comment };
+    });
+    const notes = new Map();
+    let pending = [], lastCode = -1;
+    lines.forEach((ln, i) => {
+      if (!ln.code) { if (ln.comment) pending.push(i); return; }
+      const at = ln.comment ? pending.concat([i]) : pending;
+      if (at.length) notes.set(i, at);
+      pending = [];
+      lastCode = i;
+    });
+    if (pending.length && lastCode >= 0) notes.set(lastCode, (notes.get(lastCode) || []).concat(pending));
+    const sp = { lines, notes };
+    splits.set(fn, sp);
+    return sp;
+  }
+
+  // The line whose comments a line shows: its own, or else those of the start of
+  // the statement it continues (the lines before it that end neither with ; { }
+  // nor with :, nor are a directive).
+  function noteFor(sp, i) {
+    if (sp.notes.has(i)) return i;
+    for (let j = i - 1, k = 0; j >= 0 && k < 8; j--) {
+      const ln = sp.lines[j];
+      if (!ln.code) continue;
+      const t = ln.text.slice(0, ln.end).trim();
+      if (/[;{}:]$/.test(t) || t.startsWith("#")) return null;
+      if (sp.notes.has(j)) return j;
+      k++;
+    }
+    return null;
+  }
+
+  // The text of one line of comment, without its marks.
+  const bare = (t) => t.replace(/^\/\*+!?\s?/, "").replace(/\s*\*+\/$/, "").replace(/^\/\/+[!<]?\s?/, "")
+    .replace(/^\*(?!\/)\s?/, "").trimEnd();
+  // The comments of a line as paragraphs: lines in a row are joined; a gap, an
+  // empty comment line or the comment at the end of the line itself starts a new
+  // one; a line that reads as code (it ends with ; { or }, or is a directive) is
+  // kept as it is, on its own.
+  function paragraphs(sp, at) {
+    const out = [];
+    let cur = null, prev = null;
+    for (const i of at) {
+      const t = bare(sp.lines[i].comment);
+      if (prev === null || i !== prev + 1 || !t || sp.lines[i].code) cur = null;
+      prev = i;
+      if (!t) continue;
+      if (/[;{}]$/.test(t) || /^#\s*[a-z]/.test(t)) { out.push({ code: true, text: t }); cur = null; continue; }
+      if (cur) cur.text += " " + t;
+      else { cur = { code: false, text: t }; out.push(cur); }
+    }
+    return out;
+  }
+
+  function linesOf(f) {
+    const rec = F[f.fn], ss = steps(f.fn);
+    const cur = ss[f.cursor];
+    const index = new Map(ss.map((s, i) => [s, i]));
+    const links = new Map();
+    for (const s of ss) {
+      if (!s.a) continue;
+      if (!links.has(s.a[0])) links.set(s.a[0], []);
+      links.get(s.a[0]).push([s.a[1], s.a[2], index.get(s)]);
+    }
+    const ph = phases(f.fn);
+    const sp = split(f.fn);
+    const pre = el("pre", { class: bubbles ? "bubbles" : "" });
+    let curLine = null, blank = false;
+    sp.lines.forEach((ln, i) => {
+      if (bubbles && !ln.code) {
+        if (ln.comment || blank) return;        // a comment line goes to a bubble; one blank line for many
+        blank = true;
+      } else blank = false;
+      const no = rec.l + i;
+      const isCur = !!cur && no === cur.l;
+      const inPhase = ph.find((q) => no >= q.from && no <= (q.to || q.from));
+      const noted = bubbles && sp.notes.has(i);
+      const line = el("span", { class: "ln" + (isCur ? " cur" : "") + (inPhase ? " phase" : "") + (noted ? " noted" : ""),
+        title: inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
+      if (bubbles) line.append(el("span", { class: "mk" }, noted ? "❝" : ""));
+      line.dataset.i = String(i);
+      const tx = el("span", { class: "tx" });
+      code(tx, bubbles ? ln.text.slice(0, ln.end) : ln.text, ln.kind, links.get(i) || [], f);
+      line.append(tx);
+      pre.append(line);
+      if (isCur) curLine = line;
+    });
+    if (bubbles) {
+      pre.append(el("div", { class: "leader", hidden: "" }), el("div", { class: "bubble", hidden: "" }));
+      let timer = null;
+      const showSoon = (line) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => showNote(pre, f.fn, line || pre.querySelector(".ln.cur")), 90);
+      };
+      pre.addEventListener("mouseover", (e) => {
+        if (e.target.closest(".bubble")) { clearTimeout(timer); return; }
+        const line = e.target.closest(".ln");
+        if (line) showSoon(line);
+      });
+      pre.addEventListener("mouseleave", () => showSoon(null));
+    }
+    return { pre, cur: curLine };
+  }
+
+  // The bubble of a line, at the right of the card, level with the line and tied
+  // to its end by a dotted leader; under the line when the line reaches it. None
+  // when the line has no comment.
+  function showNote(pre, fn, line) {
+    const bubble = pre.querySelector(".bubble"), leader = pre.querySelector(".leader");
+    if (!bubble) return;
+    const sp = split(fn), rec = F[fn];
+    const i = line ? Number(line.dataset.i) : -1;
+    const j = i >= 0 ? noteFor(sp, i) : null;
+    pre.querySelectorAll(".ln.shown").forEach((x) => x.classList.remove("shown"));
+    if (j === null) { bubble.hidden = true; leader.hidden = true; return; }
+    const at = sp.notes.get(j);
+    const from = rec.l + at[0], to = rec.l + at[at.length - 1];
+    const head = "commentaire" + (to > from ? "s des l. " + from + "–" + to : " de la l. " + from)
+      + (j !== i ? ", pour l'instruction de la l. " + (rec.l + j) : "");
+    bubble.replaceChildren(el("div", { class: "head" }, head),
+      ...paragraphs(sp, at).map((p) => el(p.code ? "code" : "p", {}, p.text)));
+    bubble.hidden = false;
+    line.classList.add("shown");
+    const W = pre.clientWidth;
+    const width = Math.round(Math.min(460, Math.max(240, W * 0.42)));
+    bubble.style.width = width + "px";
+    const left = pre.scrollLeft + W - width - 14;
+    const tx = line.querySelector(".tx");
+    const end = tx.offsetLeft + tx.offsetWidth;
+    bubble.style.left = left + "px";
+    if (end + 30 <= left) {
+      bubble.classList.remove("below");
+      bubble.style.top = Math.max(0, line.offsetTop - 5) + "px";
+      leader.hidden = false;
+      leader.style.left = end + 8 + "px";
+      leader.style.width = left - end - 12 + "px";
+      leader.style.top = line.offsetTop + Math.round(line.offsetHeight / 2) + "px";
+    } else {
+      bubble.classList.add("below");
+      bubble.style.top = line.offsetTop + line.offsetHeight + 6 + "px";
+      leader.hidden = true;
+    }
+  }
+
+  function toggleBubbles() {
+    bubbles = !bubbles;
+    for (const c of cards.values()) c.frame = null;     // every card drawn again, the other way
+    render();
+  }
+
+  // One line: comments greyed; the calls of the walk as links.
+  function code(line, text, kind, links, f) {
     const plain = (a, b) => {
       let s = a;
       for (let j = a + 1; j <= b; j++) {
@@ -641,6 +801,7 @@
   function closeChooser() { choosing = null; $("chooser").hidden = true; }
 
   // ---- keys and gamepad ---------------------------------------------------------------------------
+  $("bubbles").addEventListener("click", (e) => { e.currentTarget.blur(); toggleBubbles(); });
   document.addEventListener("keydown", (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey) return;
     if (choosing) {
@@ -664,6 +825,8 @@
       "+": () => { depthLimit++; render(); },
       "=": () => { depthLimit++; render(); },
       "-": () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
+      b: toggleBubbles,
+      B: toggleBubbles,
     };
     if (keys[e.key]) {
       e.preventDefault();
@@ -700,6 +863,30 @@
     choosing: () => (choosing ? choosing.map((a) => F[a].q) : null),
     choose: (i) => { closeChooser(); return enter(i); },
     time: () => ({ now, length: times.length }),
+    bubbles: (on) => { if (on !== undefined && !!on !== bubbles) toggleBubbles(); return bubbles; },
+    note: () => {
+      const b = document.querySelector("#pile .card.top .bubble");
+      return b && !b.hidden ? b.textContent : null;
+    },
+    // The comments of the function on top: how many lines carry some, how many
+    // lines it has, whether the line at the cursor has a bubble to show.
+    noteInfo: () => {
+      const f = top(), sp = split(f.fn), s = steps(f.fn)[f.cursor];
+      const i = s ? s.l - F[f.fn].l : -1;
+      return { notes: sp.notes.size, lines: F[f.fn].x.length, cursorNote: i >= 0 && noteFor(sp, i) !== null };
+    },
+    // Every line of comment of every body goes with one line of code.
+    comments: () => {
+      let functions = 0, lines = 0, attached = 0, noted = 0;
+      F.forEach((rec, fn) => {
+        if (!rec || !rec.x) return;
+        const sp = split(fn);
+        functions++;
+        lines += sp.lines.filter((l) => l.comment).length;
+        for (const at of sp.notes.values()) { attached += at.length; noted++; }
+      });
+      return { functions, lines, attached, noted };
+    },
   };
 
   render();

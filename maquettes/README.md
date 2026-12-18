@@ -29,6 +29,18 @@ au pas suivant et ↓ y entre de nouveau. Il n'y a pas d'état « fin de fonctio
 sans appel montre ses lignes sans curseur. La lecture automatique n'entre pas de nouveau dans un
 appel parcouru.
 
+**Les commentaires à part.** Par défaut, une carte montre le code seul : les lignes qui ne sont que
+commentaire et les commentaires de fin de ligne sont ôtés, et les lignes vides qu'ils laissent se
+réduisent à une. Les numéros restent ceux du fichier : un saut dit qu'un commentaire a été ôté. Un
+bloc de lignes de commentaire va avec la ligne de code qui le suit (ce dont il parle), un
+commentaire de fin de ligne avec sa ligne ; une ligne qui a des commentaires est marquée ❝ dans la
+marge. La bulle de la ligne du curseur s'affiche d'elle-même, à droite de la carte, reliée à la
+ligne par des pointillés (sous la ligne quand celle-ci est trop longue) ; le pointeur sur une autre
+ligne montre la sienne. Une ligne qui continue une instruction montre les commentaires du début de
+l'instruction. Dans la bulle, les lignes qui se suivent sont rejointes en paragraphes, et une ligne
+qui se lit comme du code (finie par `;`, `{` ou `}`) est gardée telle quelle. La touche B (ou le
+bouton de l'en-tête) remet les commentaires dans le code, pour comparer.
+
 Seules les cinq dernières cartes sont montrées. Les plus profondes restent sous la cinquième,
 dont le bord dessine leur tranche (un trait par carte, trois au plus) et dont la bande dit leur
 nombre, « + 3 cartes dessous » ; le pointeur sur ce nombre donne leurs noms. En bas, le parcours
@@ -50,6 +62,7 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
 | lecture automatique | Espace | bouton A |
 | profondeur de la lecture automatique | + et − | gâchettes |
 | choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée | — |
+| commentaires en bulles ou dans le code | B | — |
 
 Un clic sur un nom souligné va à ce pas et y entre ; un clic sur une carte du dessous sort
 jusqu'à elle.
@@ -66,4 +79,7 @@ copié en `model.json` (c'est ainsi qu'elle tient dans un artefact de claude.ai)
 Son juge, `tests/pile.js`, vérifie qu'un parcours au hasard est défait en remontant le temps et
 se rejoue au même endroit, que sortir d'une fonction (↑, la croix, ou → après le dernier pas)
 ramène l'appelante sur la ligne de l'appel, marqué parcouru, que cinq cartes au plus sont
-montrées et les autres comptées, et qu'une longue lecture automatique ne lève pas d'erreur.
+montrées et les autres comptées, qu'aucun commentaire n'est perdu quand on les met à part (chaque
+ligne de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée,
+la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et qu'une longue
+lecture automatique ne lève pas d'erreur.

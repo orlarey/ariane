@@ -2,8 +2,10 @@
 // in time, the walk replays to the same place, leaving a function (up, the cross
 // of the top card, or right after its last step) returns to its caller on the
 // line of the call, the call marked as walked, no more than five
-// cards are shown and the deeper ones are counted, and a long automatic walk
-// raises no error.
+// cards are shown and the deeper ones are counted, no comment is lost when the
+// comments are put apart in bubbles (every line marked that has some, the bubble
+// of the cursor shown when its line has one, and B gives all the lines back),
+// and a long automatic walk raises no error.
 //
 //   node tests/pile.js pile.html
 //
@@ -41,6 +43,23 @@ const path = require("path");
     check(hidden ? r.mark.startsWith("+ " + hidden + " ") : r.mark === "", `"${r.mark}" for ${hidden} hidden`);
   };
   let closes = 0, deepest = 0, outs = 0, rights = 0;
+  // The comments apart: none lost; on the top card, the lines marked, the bubble of the cursor.
+  const all = await ev(() => window.maquette.comments());
+  check(all.lines > 0 && all.attached === all.lines,
+        `${all.attached} of ${all.lines} lines of comment go with a line of code`);
+  check(await ev(() => window.maquette.bubbles()), "the comments are in bubbles by default");
+  let bubbleChecks = 0;
+  const bubblesRight = async () => {
+    await ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const r = await ev(() => ({
+      info: window.maquette.noteInfo(),
+      marked: document.querySelectorAll("#pile .card.top pre .ln.noted").length,
+      note: window.maquette.note(),
+    }));
+    check(r.marked === r.info.notes, `${r.marked} lines marked, ${r.info.notes} with comments`);
+    check(r.info.cursorNote === (r.note !== null), `bubble at the cursor: ${r.note !== null}, expected ${r.info.cursorNote}`);
+    bubbleChecks++;
+  };
 
   // A random walk; a virtual call to choose takes the first method. Back from a
   // call, the walk mostly goes on past it, as a reader would, and sometimes
@@ -75,7 +94,7 @@ const path = require("path");
       else if (!(await ev(() => window.maquette.next()))) { await ev(() => window.maquette.back()); backs++; }
       else moves++;
     } else if (before.length > 1) {
-      if (random() < 0.5) { await page.click("#pile .card.top .close"); closes++; }
+      if (random() < 0.5) { await page.click("#pile .card.top .close"); await page.mouse.move(0, 0); closes++; }
       else await ev(() => window.maquette.out());
       moves++;
       const after = await ev(() => window.maquette.state());
@@ -86,6 +105,7 @@ const path = require("path");
       outs++;
     }
     await shownRight();
+    if (i % 4 === 0) await bubblesRight();
   }
   const end = await sig();
   const { now } = await ev(() => window.maquette.time());
@@ -104,6 +124,20 @@ const path = require("path");
   }
   const depth = (await ev(() => window.maquette.state())).length;
   await shownRight();
+  // B: the comments in place again, every line of the body; and back.
+  await page.keyboard.press("b");
+  await ev(() => new Promise((r) => requestAnimationFrame(r)));
+  const inPlace = await ev(() => ({
+    on: window.maquette.bubbles(), info: window.maquette.noteInfo(),
+    shown: document.querySelectorAll("#pile .card.top pre .ln").length,
+    bubbles: document.querySelectorAll("#pile .card.top .bubble").length,
+  }));
+  check(!inPlace.on && inPlace.shown === inPlace.info.lines && inPlace.bubbles === 0,
+        `B: comments in place, ${inPlace.shown} of ${inPlace.info.lines} lines`);
+  await page.keyboard.press("b");
+  check(await ev(() => window.maquette.bubbles()), "B again: bubbles");
+  console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
+              `${bubbleChecks} cards checked for marks and bubbles`);
   console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out by right), undone and replayed; ${ticks} automatic steps, ${forks} choices; ` +
               `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
   if (errors.length) console.error(errors.slice(0, 3));
