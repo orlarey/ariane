@@ -63,6 +63,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .card .title .hidden-below { flex: none; align-self: center; color: #fff; background: #5b5b66; border-radius: 9px;
                             padding: 0.05rem 0.5rem; font-size: 0.72rem; cursor: help; }
 .card .title .hidden-below:empty { display: none; }
+.card .title .walked { flex: none; color: #2e7d32; font-size: 0.72rem; }
 /* the cross of the top card: out of the function, back to the caller */
 .card .title .close { flex: none; align-self: center; width: 1.45rem; height: 1.45rem; margin-right: -0.25rem;
                       border: 1px solid transparent; border-radius: 50%; background: none; color: #6b6b75;

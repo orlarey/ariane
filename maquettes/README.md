@@ -20,7 +20,14 @@ laissée. La bande du haut de chaque carte
 reste visible : la fonction, la ligne où elle s'est arrêtée, sa progression. La pile dit d'où
 l'on vient, et la barre de chaque carte ce qui lui reste à faire. Une carte du dessous remonte
 entière tant que le pointeur reste sur sa bande du haut, et un clic y ramène ; la croix de la
-carte du dessus la ferme et ramène à l'appelante, après l'appel, comme ↑.
+carte du dessus la ferme, comme ↑.
+
+Sortir d'une fonction, par ↑, par la croix, par → après son dernier pas ou par un clic sur une
+carte du dessous, ramène toujours dans l'appelante telle qu'on l'a laissée, sur la ligne de
+l'appel, comme un débogueur qui finit une fonction : l'appel y est marqué « ✓ parcouru », → passe
+au pas suivant et ↓ y entre de nouveau. Il n'y a pas d'état « fin de fonction » ; une fonction
+sans appel montre ses lignes sans curseur. La lecture automatique n'entre pas de nouveau dans un
+appel parcouru.
 
 Seules les cinq dernières cartes sont montrées. Les plus profondes restent sous la cinquième,
 dont le bord dessine leur tranche (un trait par carte, trois au plus) et dont la bande dit leur
@@ -36,9 +43,9 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
 
 | Geste | Clavier | Manette |
 | :--- | :--- | :--- |
-| pas suivant ; à la fin de la fonction, retour à l'appelant | → | croix à droite |
+| pas suivant ; après le dernier, retour dans l'appelante, sur la ligne de l'appel | → | croix à droite |
 | entrer dans l'appel du curseur | ↓ | croix en bas |
-| sortir de la fonction | ↑, ou la croix × de la carte | croix en haut |
+| sortir de la fonction : retour sur la ligne de l'appel | ↑, ou la croix × de la carte | croix en haut |
 | revenir d'un pas dans le temps, rejouer | ← et Maj+→ | croix à gauche, bouton Y |
 | lecture automatique | Espace | bouton A |
 | profondeur de la lecture automatique | + et − | gâchettes |
@@ -57,6 +64,6 @@ La maquette peut aussi lire son modèle à côté d'elle : servir `maquettes/pil
 copié en `model.json` (c'est ainsi qu'elle tient dans un artefact de claude.ai).
 
 Son juge, `tests/pile.js`, vérifie qu'un parcours au hasard est défait en remontant le temps et
-se rejoue au même endroit, que sortir d'une fonction (↑ ou la croix) ramène l'appelant après
-l'appel, que cinq cartes au plus sont montrées et les autres comptées, et qu'une longue lecture
-automatique ne lève pas d'erreur.
+se rejoue au même endroit, que sortir d'une fonction (↑, la croix, ou → après le dernier pas)
+ramène l'appelante sur la ligne de l'appel, marqué parcouru, que cinq cartes au plus sont
+montrées et les autres comptées, et qu'une longue lecture automatique ne lève pas d'erreur.

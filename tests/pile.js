@@ -1,6 +1,7 @@
 // Judge of the maquette of the pile of cards: every move is undone by going back
-// in time, the walk replays to the same place, leaving a function (up, or the
-// cross of the top card) returns to its caller past the call, no more than five
+// in time, the walk replays to the same place, leaving a function (up, the cross
+// of the top card, or right after its last step) returns to its caller on the
+// line of the call, the call marked as walked, no more than five
 // cards are shown and the deeper ones are counted, and a long automatic walk
 // raises no error.
 //
@@ -39,9 +40,11 @@ const path = require("path");
     check(r.shown === Math.min(r.depth, 5), `${r.shown} cards shown at depth ${r.depth}`);
     check(hidden ? r.mark.startsWith("+ " + hidden + " ") : r.mark === "", `"${r.mark}" for ${hidden} hidden`);
   };
-  let closes = 0, deepest = 0;
+  let closes = 0, deepest = 0, outs = 0, rights = 0;
 
-  // A random walk; a virtual call to choose takes the first method.
+  // A random walk; a virtual call to choose takes the first method. Back from a
+  // call, the walk mostly goes on past it, as a reader would, and sometimes
+  // goes into it again.
   const start = await sig();
   let seed = 7;
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -50,7 +53,22 @@ const path = require("path");
     const r = random();
     const before = await ev(() => window.maquette.state());
     const shallow = before.length <= 2;
-    if (r < 0.4 && !shallow) { if (await ev(() => window.maquette.next())) moves++; }
+    const walked = before[before.length - 1].done;
+    if (walked && random() < 0.8) {
+      if (await ev(() => window.maquette.next())) moves++;
+      else { await ev(() => window.maquette.back()); backs++; }
+    } else if (r < 0.4 && !shallow) {
+      if (await ev(() => window.maquette.next())) {
+        moves++;
+        const after = await ev(() => window.maquette.state());
+        if (after.length < before.length) {          // right after the last step: out
+          const caller = before[before.length - 2], now = after[after.length - 1];
+          check(after.length === before.length - 1 && now.fn === caller.fn && now.cursor === caller.cursor && now.done,
+                "right after the last step returns to the line of the call");
+          rights++;
+        }
+      }
+    }
     else if (r < 0.85) {
       if (await ev(() => window.maquette.enter())) moves++;
       else if (await ev(() => window.maquette.choosing())) { if (await ev(() => window.maquette.choose(0))) moves++; }
@@ -62,8 +80,10 @@ const path = require("path");
       moves++;
       const after = await ev(() => window.maquette.state());
       const caller = before[before.length - 2];
-      check(after.length === before.length - 1 && after[after.length - 1].fn === caller.fn
-            && after[after.length - 1].cursor === caller.cursor + 1, "out returns past the call");
+      const now = after[after.length - 1];
+      check(after.length === before.length - 1 && now.fn === caller.fn && now.cursor === caller.cursor && now.done,
+            "out returns to the line of the call, the call walked");
+      outs++;
     }
     await shownRight();
   }
@@ -84,7 +104,7 @@ const path = require("path");
   }
   const depth = (await ev(() => window.maquette.state())).length;
   await shownRight();
-  console.log(`${moves} random moves (${closes} by the cross), undone and replayed; ${ticks} automatic steps, ${forks} choices; ` +
+  console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out by right), undone and replayed; ${ticks} automatic steps, ${forks} choices; ` +
               `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
   if (errors.length) console.error(errors.slice(0, 3));
   await browser.close();

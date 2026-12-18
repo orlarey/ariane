@@ -18,9 +18,10 @@
 // chosen for a virtual call, or of a constructor); otherwise the reader chooses.
 // Nothing is guessed.
 //
-// Moves: right = next step (at the end of a function, back to the caller, past
-// the call); down = into the call at the cursor; up = out of the function;
-// left = back in time, one move (shift+right replays it). Space plays the walk
+// Moves: right = next step (after the last one, out of the function); down =
+// into the call at the cursor; up = out of the function, back to the caller on
+// the line of the call, as it was left, the call marked as walked (right then
+// goes past it); left = back in time, one move (shift+right replays it). Space plays the walk
 // by itself, entering calls down to a depth limit. Every state is kept, so any
 // move is undone exactly, and the trail is a time line one can click.
 //
@@ -101,33 +102,38 @@
   };
 
   // ---- the state: a pile of frames, and the time line of all the states ----------------
-  // A frame: the function, the cursor (0..n-1 on its steps, n at its end), the class
-  // of its object when known (dyn, with sure), and how it was reached.
+  // A frame: the function, the cursor (0..n-1 on its steps; 0 when it has none),
+  // whether the call at the cursor has been walked (done: one came back from it),
+  // the class of its object when known (dyn, with sure), and how it was reached.
   let nextId = 1;
   const frame = (fn, extra) => Object.freeze(Object.assign(
-    { id: nextId++, fn, cursor: 0, dyn: null, sure: false, via: null, how: "" }, extra));
-  const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor }));
+    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "" }, extra));
+  const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor, done: false }));
+  const walked = (f) => Object.freeze(Object.assign({}, f, { done: true }));
+  const lastStep = (fn) => Math.max(0, steps(fn).length - 1);
 
   let times = [Object.freeze([frame(M.source.entry, {})])];
   // A pile kept across a reload of the page: functions, cursors, classes, how.
   if (saved && Array.isArray(saved.pile) && saved.pile.length) {
     try {
       const p = [];
-      for (const [fn, cursor, dyn, sure, how] of saved.pile) {
+      for (const [fn, saved_cursor, dyn, sure, how, done] of saved.pile) {
         if (!F[fn]) throw new Error("absent");
         const caller = p[p.length - 1];
-        p.push(frame(fn, { cursor, dyn, sure, how, via: caller ? steps(caller.fn)[caller.cursor] || null : null }));
+        const cursor = Math.min(saved_cursor, lastStep(fn));
+        p.push(frame(fn, { cursor, done: !!done && cursor === saved_cursor, dyn, sure, how,
+                           via: caller ? steps(caller.fn)[caller.cursor] || null : null }));
       }
       times = [Object.freeze(p)];
     } catch (e) { /* a pile of another model: start afresh */ }
   }
   if (hot && hot.snapshot) {
-    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how]) }));
+    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done]) }));
   }
   let now = 0;
   const pile = () => times[now];
   const top = () => pile()[pile().length - 1];
-  const signature = (p) => p.map((f) => f.fn + ":" + f.cursor).join("/");
+  const signature = (p) => p.map((f) => f.fn + ":" + f.cursor + (f.done ? "+" : "")).join("/");
 
   function commit(p) {
     if (now + 1 < times.length && signature(times[now + 1]) === signature(p)) now++;   // replay
@@ -139,14 +145,15 @@
   // ---- the moves -------------------------------------------------------------------------
   function next() {
     const p = pile(), f = top();
-    if (f.cursor < steps(f.fn).length) return commit([...p.slice(0, -1), at(f, f.cursor + 1)]);
+    if (f.cursor < lastStep(f.fn)) return commit([...p.slice(0, -1), at(f, f.cursor + 1)]);
     return out();
   }
+  // Out of a function: back to the caller as it was left, on the line of the
+  // call, the call marked as walked.
   function out() {
     const p = pile();
     if (p.length === 1) { nudge(); return false; }
-    const caller = p[p.length - 2];
-    return commit([...p.slice(0, -2), at(caller, caller.cursor + 1)]);
+    return commit([...p.slice(0, -2), walked(p[p.length - 2])]);
   }
   function back() {
     if (now === 0) { nudge(); return false; }
@@ -183,8 +190,8 @@
 
   function enter(choice) {
     const p = pile(), f = top(), ss = steps(f.fn);
-    if (f.cursor >= ss.length) { nudge(); return false; }
     const s = ss[f.cursor];
+    if (!s) { nudge(); return false; }
     let r = resolve(s, f);
     if (r.choices) {
       if (choice === undefined) { openChooser(s, r); return false; }
@@ -193,7 +200,8 @@
       r = { fn: a, dyn: F[a].k === undefined ? null : F[a].k, sure: true,
             how: "méthode choisie par le lecteur, parmi " + r.choices.length };
     }
-    return commit([...p, frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how })]);
+    const caller = f.done ? at(f, f.cursor) : f;      // into it again: no longer walked
+    return commit([...p.slice(0, -1), caller, frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how })]);
   }
 
   function goToStep(i) {           // a name clicked in the lines: to that call, and into it
@@ -211,14 +219,13 @@
   const SPEED = 450;
   function onPile(fn) { return pile().some((f) => f.fn === fn); }
   function tick() {
-    const p = pile(), f = top(), ss = steps(f.fn);
-    if (f.cursor < ss.length && p.length - 1 < depthLimit) {
-      const s = ss[f.cursor];
+    const p = pile(), f = top(), s = steps(f.fn)[f.cursor];
+    if (s && !f.done && p.length - 1 < depthLimit) {
       const r = resolve(s, f);
       if (r.choices) { stop(); openChooser(s, r); return; }
       if (!onPile(r.fn) && steps(r.fn).length) { enter(); return; }
     }
-    if (p.length === 1 && f.cursor >= ss.length) { stop(); return; }
+    if (p.length === 1 && f.cursor >= lastStep(f.fn)) { stop(); return; }
     next();
   }
   function play() { if (!playing) { playing = setInterval(tick, SPEED); render(); } }
@@ -247,11 +254,11 @@
     : el("div", { class: "why missing" }, "pourquoi manquant"));
   const progress = (f) => {
     const n = steps(f.fn).length;
-    return n ? Math.min(f.cursor, n) / n : 1;
+    return n ? (f.cursor + (f.done ? 1 : 0)) / n : 1;
   };
   const progressText = (f) => {
     const n = steps(f.fn).length;
-    return n === 0 ? "aucun pas" : f.cursor >= n ? "fin, " + n + " pas" : "pas " + (f.cursor + 1) + " sur " + n;
+    return n === 0 ? "aucun pas" : "pas " + (f.cursor + 1) + " sur " + n;
   };
 
   function render() {
@@ -344,7 +351,7 @@
       mark.textContent = hidden ? "+ " + hidden + (hidden > 1 ? " cartes dessous" : " carte dessous") : "";
       mark.title = hidden ? "Dessous, de la plus profonde : " + p.slice(0, first).map((g) => F[g.fn].q).join(" › ") : "";
       const close = c.el.querySelector(".close");
-      close.title = i > 0 ? "Fermer : sortir de " + F[f.fn].q + " et revenir à " + F[p[i - 1].fn].q + " (↑)" : "";
+      close.title = i > 0 ? "Fermer : revenir à " + F[p[i - 1].fn].q + ", sur la ligne de l'appel (↑)" : "";
       if (isNew && i === n - 1 && n > 1) arrived = c.el;
     });
     if (arrived) arrive(arrived);
@@ -400,9 +407,10 @@
     const pre = card.querySelector("pre");
     const scroll = pre ? pre.scrollTop : null;
     card.replaceChildren();
-    const where = s ? "l. " + s.l + " · " + s.n : "fin";
+    const where = s ? "l. " + s.l + " · " + s.n : "aucun appel";
     card.append(el("div", { class: "title" }, el("span", { class: "name" }, rec.q),
       el("span", { class: "where" }, where),
+      f.done ? el("span", { class: "walked", title: "appel déjà parcouru : ↓ y entre de nouveau" }, "✓ parcouru") : null,
       el("span", { class: "hidden-below" }),
       el("span", { class: "progress" }, progressText(f)),
       el("button", { class: "close", type: "button", "aria-label": "fermer la fonction",
@@ -447,11 +455,11 @@
     let curLine = null;
     rec.x.forEach((text, i) => {
       const no = rec.l + i;
-      const isCur = cur ? no === cur.l : i === rec.x.length - 1;
+      const isCur = !!cur && no === cur.l;
       const inPhase = ph.find((q) => no >= q.from && no <= (q.to || q.from));
       const line = el("span", { class: "ln" + (isCur ? " cur" : "") + (inPhase ? " phase" : ""),
         title: inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
-      code(line, text, links.get(i) || [], state, f.cursor);
+      code(line, text, links.get(i) || [], state, f);
       pre.append(line);
       if (isCur) curLine = line;
     });
@@ -459,7 +467,7 @@
   }
 
   // One line: comments greyed (strings skipped); the calls of the walk as links.
-  function code(line, text, links, state, cursor) {
+  function code(line, text, links, state, f) {
     const kind = new Array(text.length).fill("");
     let i = 0;
     while (i < text.length) {
@@ -495,7 +503,7 @@
     for (const [col, len, k] of links.sort((a, b) => a[0] - b[0])) {
       if (col < pos) continue;
       plain(pos, col);
-      const cls = "call" + (k === cursor ? " here" : k < cursor ? " done" : "");
+      const cls = "call" + (k === f.cursor ? " here" : "") + (k < f.cursor || (k === f.cursor && f.done) ? " done" : "");
       line.append(el("a", { class: cls, href: "#", title: "aller à ce pas et y entrer",
         onclick: (e) => { e.preventDefault(); goToStep(k); } }, text.slice(col, col + len)));
       pos = col + len;
@@ -520,13 +528,13 @@
     const p = pile(), f = top(), ss = steps(f.fn);
     const sheet = $("sheet");
     const parts = [];
-    if (f.cursor >= ss.length) {
-      parts.push(el("h2", {}, "Fin de " + F[f.fn].q));
-      if (p.length > 1) {
-        const caller = p[p.length - 2];
-        parts.push(el("p", {}, "→ revient dans ", el("b", {}, F[caller.fn].q), ", après l'appel de la ligne "
-          + steps(caller.fn)[caller.cursor].l + "."));
-      } else parts.push(el("p", {}, "La fonction d'entrée est terminée : fin de la simulation."));
+    const caller = p.length > 1 ? p[p.length - 2] : null;
+    const back = caller ? el("p", {}, "→ ou ↑ ramène dans ", el("b", {}, F[caller.fn].q),
+      ", sur la ligne de l'appel (l. " + steps(caller.fn)[caller.cursor].l + ").") : null;
+    if (!ss.length) {
+      parts.push(el("h2", {}, "Aucun appel dans " + F[f.fn].q));
+      parts.push(el("p", {}, "Son corps n'appelle aucune fonction de la tranche."));
+      if (back) parts.push(back);
     } else {
       const s = ss[f.cursor];
       const r = resolve(s, f);
@@ -549,6 +557,12 @@
       }
       if (s.g) add("Si", guardList(s.g), el("div", { class: "absent" }, "conditions du texte, non évaluées"));
       parts.push(dl);
+      if (f.done) parts.push(el("p", { class: "absent" }, "Appel déjà parcouru : "
+        + (f.cursor < ss.length - 1 ? "→ passe au pas suivant, " : "") + "↓ y entre de nouveau."));
+      if (f.cursor === ss.length - 1) {
+        if (back) parts.push(el("p", {}, "C'est le dernier pas. ", ...back.childNodes));
+        else parts.push(el("p", {}, "C'est le dernier pas de la fonction d'entrée : la simulation finit ici."));
+      }
     }
     parts.push(el("h3", {}, "La pile"));
     parts.push(el("p", {}, p.length + " fonction(s) ; parcours : " + (now + 1) + " état(s)"
@@ -679,7 +693,7 @@
   window.maquette = {
     next, out, back, forward, enter, play, stop,
     tick,
-    state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure })),
+    state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, done: f.done, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure })),
     signature: () => signature(pile()),
     cursorStep: () => { const f = top(), s = steps(f.fn)[f.cursor]; return s ? s.n : null; },
     stepTo: (name) => { const f = top(), i = steps(f.fn).findIndex((s) => s.n === name); if (i >= 0) commit([...pile().slice(0, -1), at(f, i)]); return i; },
