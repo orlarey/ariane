@@ -14,6 +14,9 @@
 // alone (the cards laid on it stay in their pile and keep their order), with
 // shift its whole pile; let go on another pile, it is laid on it; R makes one
 // pile, the front on top; going back in time finds the cards where they were.
+// The trail is a window of the table: a press brings it over the piles, its band
+// moves it, a click in it moves in time and leaves it there, a press on a card
+// brings its pile over it, R puts it back in its place.
 // The keys: up and down go from line to line among the lines shown (the comment
 // lines skipped in bubbles), the walk and the time as they were; right and left
 // go from call to call in the order of the text, on one line too, and stop at
@@ -482,6 +485,64 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   if (await ev(() => window.maquette.choosing())) await page.keyboard.press("1");
   T1 = await tree();
   check(T1.frames.length === 4 && T1.front === 2, `Enter on the call of an open card: to that card, no other (${T1.frames.length}, ${T1.front})`);
+  await layoutRight();
+
+  // The trail, a window of the table: a press brings it over the piles, its band
+  // moves it, the walk and the time as they were; a click in it still moves in
+  // time and leaves it over the piles; a press on a card brings its pile over it;
+  // R puts it back in its place.
+  const trail = () => ev(() => window.maquette.trail());
+  // A point of an element in sight (not under another), after scrolling it in view.
+  const pointOn = async (selector) => {
+    const h = await page.$(selector);
+    if (!h) return null;
+    await h.scrollIntoViewIfNeeded();
+    return ev((s) => {
+      const e = document.querySelector(s), r = e.getBoundingClientRect();
+      for (let y = r.top + 6; y < Math.min(r.bottom, innerHeight) - 4; y += 12) {
+        for (let x = r.left + 6; x < Math.min(r.right, innerWidth) - 4; x += 24) {
+          const at = document.elementFromPoint(x, y);
+          if (at && e.contains(at) && !at.closest(".close, a, button")) return { x, y };
+        }
+      }
+      return null;
+    }, selector);
+  };
+  let w0 = await R(), w1, tr;
+  let q = await pointOn("#trail > .title .name");
+  await page.mouse.click(q.x, q.y);
+  tr = await trail();
+  w1 = await R();
+  check(tr.over && !tr.placed && w1.sig === w0.sig && w1.t === w0.t, "a press on the trail: over the piles, the walk and the time as they were");
+  q = await pointOn("#trail > .title .name");
+  await dragBy(q.x, q.y, 160, -260);
+  tr = await trail();
+  w1 = await R();
+  check(tr.placed && tr.over && w1.sig === w0.sig && w1.t === w0.t, `the trail dragged by its band: moved, over the piles (${tr.rect})`);
+  q = await pointOn("#trail svg");
+  check(!!q, "the chart of the trail in sight");
+  if (q) {
+    await page.mouse.click(q.x, q.y);
+    tr = await trail();
+    w1 = await R();
+    check(w1.t < w0.t && tr.over, `a click in the trail: back in time (${w0.t} -> ${w1.t}), the trail still over the piles`);
+    for (let k = 0; k < 2000 && (await R()).t < w0.t; k++) await ev(() => window.maquette.forward());
+    check((await sig()) === w0.sig, "forward again to where the walk was");
+  }
+  q = await pointOn(`#pile .card.top`);
+  check(!!q, "a part of the card at the front in sight");
+  if (q) {
+    await page.mouse.move(q.x, q.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    tr = await trail();
+    check(tr.under && (await sig()) === w0.sig, "a press on the card at the front: its pile over the trail");
+  }
+  await rest();
+  await page.keyboard.press("r");
+  await settled();
+  tr = await trail();
+  check(!tr.placed && (await sig()) === w0.sig, "R: the trail back in its place");
   await layoutRight();
 
   // The keys, from the start of the walk.

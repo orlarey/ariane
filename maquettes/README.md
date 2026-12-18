@@ -68,7 +68,10 @@ dans l'ordre où elles y ont été posées, la dernière dessus.
 | glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle ; les cartes posées sur elle restent et se resserrent |
 | Maj + glisser, ou glisser une carte seule dans sa pile | rien | toute la pile se déplace |
 | lâcher sur la bande de la carte du dessus d'une autre pile | rien | la carte, ou la pile, se pose dessus (sous le front, s'il est dans cette pile) |
-| R, « ranger » dans l'en-tête | rien | une seule pile, à sa place de départ : les cartes des autres chemins dessous, puis le chemin du front, le front dessus |
+| appuyer sur une carte | rien | sa pile passe devant les autres piles, et devant le parcours |
+| appuyer sur le parcours | rien | il passe devant les piles, et y reste quand le front change, jusqu'à ce qu'on appuie sur une carte |
+| glisser la bande du parcours | rien | il quitte sa place sous la première pile pour l'endroit où on le lâche ; son bord droit l'élargit ou le rétrécit |
+| R, « ranger » dans l'en-tête | rien | une seule pile, à sa place de départ : les cartes des autres chemins dessous, puis le chemin du front, le front dessus ; le parcours revient à sa place |
 
 Il en découle que :
 - il y a exactement une carte dessinée par carte ouverte, et aucune autre ;
@@ -103,6 +106,8 @@ Dans une pile, seules les cinq dernières cartes sont montrées. Les autres rest
 dont le bord dessine leur tranche (un trait par carte, trois au plus) et dont la bande dit leur
 nombre, « + 3 cartes dessous » ; le pointeur sur ce nombre donne leurs noms. En bas, le parcours
 dessine tout le chemin déjà fait, dans le temps, comme un graphe de flammes : un clic y ramène.
+Le parcours est une fenêtre de la table, comme une carte : appuyer dessus le met devant les piles,
+et sa bande le déplace (voir la table des gestes plus haut).
 
 Le parcours suit le texte, pas une exécution. Un pas est un appel à une fonction du modèle, dans
 l'ordre du texte ; les conditions qui le gardent sont montrées, pas évaluées. Un appel virtuel
@@ -123,8 +128,10 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée ; Échap y renonce | croix en haut, en bas, et A ; B y renonce |
 | commentaires en bulles ou dans le code | B | — |
 | amener une carte au front | un clic sur la carte | — |
+| mettre une pile, ou le parcours, au premier plan | appuyer dessus | — |
+| déplacer le parcours | glisser sa bande | — |
 | déplacer une carte seule, ou toute sa pile ; la poser sur une autre pile | glisser une bande, Maj + glisser (voir la table plus haut) | — |
-| une seule pile | R, « ranger » dans l'en-tête | — |
+| une seule pile, le parcours à sa place | R, « ranger » dans l'en-tête | — |
 
 Un clic sur un nom souligné entre dans cet appel ; dans une autre carte que le front, celle-ci
 passe d'abord au front.
@@ -160,7 +167,10 @@ Un scénario fixe vérifie ensuite plusieurs chemins à la fois : une carte sort
 au front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
 restent ouvertes, le liseré qui suit le front d'un chemin à l'autre, ⌘Z et ⌘⇧Z, Échap qui ferme le
 front sans toucher l'autre chemin, la croix d'une carte de l'autre chemin, une pile reposée sur
-l'autre, R, et Entrée sur l'appel d'une carte déjà ouverte. Puis les touches : ↑ ↓ parcourent les
+l'autre, R, et Entrée sur l'appel d'une carte déjà ouverte ; puis le parcours : appuyer dessus le
+met devant les piles, sa bande le déplace, sans changer l'arbre, le front ni le temps, un clic dedans
+remonte le temps et le laisse devant, appuyer sur une carte remet sa pile devant lui, et R le
+remet à sa place. Puis les touches : ↑ ↓ parcourent les
 lignes montrées, sans les lignes de commentaire en bulles, sans changer le parcours ni le temps ;
 ← → vont d'appel en appel dans l'ordre du texte, sur une même ligne aussi, et ne bougent pas
 au-delà du premier et du dernier ; Entrée entre dans l'appel de la ligne et ne fait rien sur une

@@ -147,8 +147,17 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 #sheet .alt { cursor: pointer; }
 #sheet .alt:hover { text-decoration: underline; }
 
-/* the trail: the whole walk so far, as a flame chart over time */
-#trail .title { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem; }
+/* the trail: the whole walk so far, as a flame chart over time. A window of the
+   table: in its place below the pile until its band drags it, then where it was
+   let go, as wide as it was (its right edge widens or narrows it); the script
+   sets its z-index among the piles, and once moved its left, top and width. */
+#trail { position: relative; }
+#trail.placed { position: absolute; grid-column: auto; grid-row: auto; box-sizing: border-box;
+                min-width: 320px; resize: horizontal; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
+#trail > .title { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem;
+                  cursor: grab; user-select: none; touch-action: none; }
+#trail > .title .name { font-weight: 600; color: var(--ink); margin-right: 0.4rem; }
+#trail.moving, #trail.moving > .title { cursor: grabbing; }
 #trail svg { width: 100%; height: auto; display: block; cursor: crosshair; }
 #trail rect { stroke: #fff; stroke-width: 0.6; }
 #trail text { font: 9px system-ui, sans-serif; fill: #222; pointer-events: none; }

@@ -11,7 +11,8 @@
 // lifted, and put down, and a card closed is taken away to the right. Five cards
 // of a pile are shown; the deeper ones are kept under them, counted. Below, the
 // trail draws the walk so far over time, as a flame chart: it says what has been
-// done; the progress of each card says what remains.
+// done; the progress of each card says what remains. The trail is a window of
+// the table too: a press brings it over the piles, its band moves it.
 //
 // The walk follows the text, not an execution. A step is a call to a function
 // of the model, in the order of the text; the conditions around it are shown,
@@ -25,7 +26,8 @@
 // entry; the cards of the other paths have none. A click on a card brings it to
 // the front, and lights its path. Dragging a card by its band moves that card
 // alone (with shift, its whole pile); let go on a pile, it is laid on top of it.
-// R makes one pile again.
+// A press on a card brings its pile over the others. R makes one pile again, and
+// puts the trail back in its place.
 //
 // The comments are shown apart from the code by default: the code alone, each
 // comment in a bubble beside the line it goes with (B shows them in place again).
@@ -203,7 +205,8 @@
         bubbles,
         // The piles of the table: where each lies, and its cards by their rank, from the bottom.
         table: { heaps: [...heaps].map(([id, h]) => [id, h.left, h.top, h.w, h.h, h.z,
-          h.order.filter((x) => rank.has(x)).map((x) => rank.get(x))]).filter((h) => h[6].length) },
+          h.order.filter((x) => rank.has(x)).map((x) => rank.get(x))]).filter((h) => h[6].length),
+                 trail: [trailBox.left, trailBox.top, trailBox.w, trailBox.z] },
       };
     });
   }
@@ -442,6 +445,10 @@
   let nextHeap = 1;
   const firstHeap = () => ({ left: MARGIN, top: MARGIN, w: null, h: null, z: 0, order: [] });
   heaps.set(0, firstHeap());
+  // The trail is a window of the table too: in its place below the first pile
+  // (left null) until its band drags it; over the piles or under them, as they
+  // were brought up (its z among theirs).
+  const trailBox = { left: null, top: null, w: null, z: -1 };
   let drawn = [];                  // the piles drawn: { id, ids (the cards open, from the bottom), first (the deepest shown) }
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The edge of a card at distance d from the front on its path: green, lighter
@@ -464,13 +471,21 @@
     }
     const hf = heaps.get(heapOf.get(S.front));
     if (hf.order[hf.order.length - 1] !== S.front) hf.order = hf.order.filter((x) => x !== S.front).concat([S.front]);
-    if (raisedFor !== S.front) { raise(hf); raisedFor = S.front; }
+    // The pile of a new front comes over the others; the trail, if it was over
+    // them all, stays there (one clicks it to move in time), until a press on a card.
+    if (raisedFor !== S.front) {
+      const up = onTop(trailBox);
+      raise(hf);
+      if (up) raise(trailBox);
+      raisedFor = S.front;
+    }
   }
   let raisedFor = null;            // the front whose pile was last brought over the others
   function raise(h) {
     h.z = Infinity;
-    [...heaps.values()].sort((a, b) => a.z - b.z).forEach((x, i) => { x.z = i; });
+    [...heaps.values(), trailBox].sort((a, b) => a.z - b.z).forEach((x, i) => { x.z = i; });
   }
+  const onTop = (h) => h.z === heaps.size;     // the z run from 0 to the number of piles, the trail counted
 
   function makeCard(f) {
     const c = { id: f.id, frame: null, el: el("div", { class: "card" }) };
@@ -583,6 +598,15 @@
         c.el.style.height = h.h !== null ? h.h + "px" : "";
       });
     }
+    placeTrail();
+  }
+  function placeTrail() {
+    const t = $("trail"), placed = trailBox.left !== null;
+    t.classList.toggle("placed", placed);
+    t.style.zIndex = String(Math.max(1, 10 + 1000 * trailBox.z));
+    t.style.left = placed ? trailBox.left + "px" : "";
+    t.style.top = placed ? trailBox.top + "px" : "";
+    t.style.width = placed && trailBox.w !== null ? trailBox.w + "px" : "";
   }
 
   // The top card of a pile apart resized by its corner: the whole pile takes that size.
@@ -606,6 +630,7 @@
     heapOf.clear();
     nextHeap = 1;
     raisedFor = null;
+    Object.assign(trailBox, { left: null, top: null, w: null });
     const h = firstHeap();
     h.order = S.frames.filter((f) => !on.has(f.id)).concat(path).map((f) => f.id);
     heaps.set(0, h);
@@ -1049,6 +1074,50 @@
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);
 
+  // A press on a card brings its pile over the others, and over the trail; a
+  // press on the trail brings it over the piles. Nothing else changes.
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const card = e.target.closest("#pile .card:not(.leaving)");
+    const entry = card && [...cards.values()].find((c) => c.el === card);
+    const h = entry ? heaps.get(heapOf.get(entry.id)) : e.target.closest("#trail") ? trailBox : null;
+    if (h && !onTop(h)) { raise(h); placeCards(); }
+  }, true);
+  // The trail dragged by its band: out of its place, where it is let go.
+  let trailDrag = null;
+  $("trail").addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !e.target.closest("#trail > .title")) return;
+    e.preventDefault();
+    trailDrag = { x: e.clientX, y: e.clientY, started: false };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!trailDrag) return;
+    if (e.buttons === 0) { endTrailDrag(); return; }
+    const t = $("trail"), m = document.querySelector("main").getBoundingClientRect();
+    if (!trailDrag.started) {
+      if (Math.hypot(e.clientX - trailDrag.x, e.clientY - trailDrag.y) < 6) return;
+      const r = t.getBoundingClientRect();
+      trailDrag.started = true;
+      trailDrag.grab = { x: trailDrag.x - r.left, y: trailDrag.y - r.top };
+      if (trailBox.left === null) trailBox.w = Math.round(r.width);
+      t.classList.add("moving");
+    }
+    trailBox.left = Math.round(Math.min(Math.max(0, e.clientX - trailDrag.grab.x - m.left), Math.max(0, m.width - t.offsetWidth)));
+    trailBox.top = Math.round(Math.max(0, e.clientY - trailDrag.grab.y - m.top));
+    placeTrail();
+  });
+  function endTrailDrag() {
+    if (trailDrag && trailDrag.started) $("trail").classList.remove("moving");
+    trailDrag = null;
+  }
+  document.addEventListener("pointerup", endTrailDrag);
+  document.addEventListener("pointercancel", endTrailDrag);
+  // Widened or narrowed by its right edge, once moved: the width kept.
+  new ResizeObserver(() => {
+    const t = $("trail");
+    if (trailBox.left !== null && t.style.width) trailBox.w = Math.round(parseFloat(t.style.width));
+  }).observe($("trail"));
+
   function toggleBubbles() {
     bubbles = !bubbles;
     for (const c of cards.values()) c.frame = null;     // every card drawn again, the other way
@@ -1207,8 +1276,9 @@
       reading = null;
       render();
     });
-    $("trail").replaceChildren(el("div", { class: "title" },
-      "Le parcours : le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
+    $("trail").replaceChildren(el("div", { class: "title", title: "glisser : déplacer le parcours ; son bord droit l'élargit, une fois déplacé ; R le remet à sa place" },
+      el("span", { class: "name" }, "Le parcours"),
+      "le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
   }
 
   // ---- the chooser of a virtual call ------------------------------------------------------------
@@ -1328,6 +1398,14 @@
     choose: (i) => { const k = choosingAt; closeChooser(); return enter(i, k); },
     time: () => ({ now, length: times.length }),
     tidy,
+    // The trail, a window of the table: moved or in its place, where it lies, its z-index and
+    // whether it is drawn over every card, or under every card of the pile on top.
+    trail: () => {
+      const t = $("trail"), r = t.getBoundingClientRect(), z = Number(t.style.zIndex);
+      const zs = [...document.querySelectorAll("#pile .card:not(.leaving)")].map((c) => Number(c.style.zIndex));
+      return { placed: trailBox.left !== null, left: trailBox.left, top: trailBox.top, w: trailBox.w, z,
+               over: zs.every((x) => z > x), under: zs.some((x) => x > z), rect: [r.left, r.top, r.width, r.height].map(Math.round) };
+    },
     // A card, by its rank on the table: brought to the front, or closed.
     focus: (i) => { const f = cur().frames[i]; return f ? focus(f.id) : false; },
     close: (i) => { const f = cur().frames[i]; return f ? close(f.id) : false; },
@@ -1387,6 +1465,7 @@
       order.forEach((x) => heapOf.set(x, id));
       nextHeap = Math.max(nextHeap, id + 1);
     }
+    if (Array.isArray(saved.table.trail)) [trailBox.left, trailBox.top, trailBox.w, trailBox.z] = saved.table.trail;
     raisedFor = S.front;
   }
   render();
