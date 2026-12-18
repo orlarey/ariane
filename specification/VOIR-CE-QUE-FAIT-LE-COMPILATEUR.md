@@ -655,6 +655,31 @@ une macro	3398	3398	0
 une variable locale ou un paramètre	110850	110850	142
 ```
 
+Le modèle du compilateur entier, depuis `main`, n'est guère plus grand. Mesuré le 18 décembre
+2026 sur faust `06377ae`, construit avec les dorsaux de la configuration `regular` (tous sauf FIR,
+interpreter, LLVM et template) :
+
+```tsv
+mesure	depuis compileOCPP	depuis main
+fonctions du modèle	7354	7979
+dont atteintes depuis l'entrée	3100	4494
+hors de la tranche, et de l'infrastructure	2893 et 1361	2067 et 1418
+classes, champs	605 et 2220	647 et 2371
+lignes, fichiers	126801 et 413	139740 et 468
+noms	226999	251338
+taille	11,2 Mo	12,4 Mo
+compressé (gzip)	2,2 Mo	2,5 Mo
+page prête dans Chromium	0,6 à 0,9 s	0,7 à 0,8 s
+tas JavaScript, page prête	21 Mo	21 Mo
+écart du juge des liens	0 sur 226805 noms	0 sur 251132 noms
+```
+
+Les 1 242 fonctions indexées qui n'y sont pas sont celles qu'aucun texte du modèle ne nomme :
+l'interface de bibliothèque `box_signal_api.cpp` (457), que le compilateur n'appelle pas, et du
+code mort ailleurs (11 434 lignes en tout). Le modèle depuis `main` contient tout celui de
+`compileOCPP`. Le chargement à la demande n'est donc pas nécessaire : la page charge le modèle
+entier en moins d'une seconde.
+
 ## Où l'on entre
 
 - Là où l'on s'était arrêté, comme à la sauvegarde d'un jeu : le navigateur garde la position.
@@ -844,10 +869,8 @@ Les étapes vont de la moins chère à la plus longue. Chacune donne déjà une 
 
 - La navigation : la largeur des pas par défaut, égale ou proportionnelle au temps ; ce qu'on
   voit des ancêtres et des voisins lointains ; l'affectation des boutons de la manette.
-- La taille du modèle fermé par les noms : pour la tranche de `compileOCPP`, 11,2 Mo (2,2 Mo
-  compressé), qui se chargent en entier. Pour le compilateur entier (l'entrée `main`), elle reste
-  à mesurer ; si elle est trop grande pour une page, les définitions seront chargées à la demande,
-  dans des fichiers statiques posés à côté de la page.
+- Les dorsaux absents de la construction indexée (FIR, interpreter, LLVM, template) : les indexer
+  demande leur configuration, et LLVM ses en-têtes.
 - Ce qui compte comme infrastructure : tlib, interval, la bibliothèque standard, sans doute ;
   les utilitaires d'impression et les tables de propriétés, à décider. La liste doit être
   explicite et versionnée.
