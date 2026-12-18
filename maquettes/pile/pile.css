@@ -21,7 +21,7 @@ header h1 .sub { font-weight: 400; color: var(--muted); font-size: 0.95rem; }
 
 /* a card brought in from the right, or taken away there, passes beyond the window:
    clipped there, with no scrolling (clip makes no scroll container) */
-main { overflow-x: clip; }
+main { overflow-x: clip; position: relative; --card-h: min(74vh, 780px); }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template-rows: auto auto;
        gap: 0.8rem; padding: 0.8rem 1rem; }
 #stage { grid-column: 1; grid-row: 1; min-width: 0; }
@@ -35,7 +35,6 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
    little right and down from the one below; the script sets left, top, z-index.
    Only the last five are shown: the deeper ones are hidden under the deepest card
    shown, which draws their paper edges (--edges) and says how many there are. */
-#stage { --card-h: min(74vh, 780px); }
 #pile { position: relative; transition: height 200ms; }
 .card { position: absolute; left: 0; top: 0; width: calc(100% - var(--shift, 0px)); height: var(--card-h);
         display: flex; flex-direction: column; background: var(--card); border: 1px solid #c9c9cf;
@@ -52,6 +51,19 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .card.on-hidden:hover { box-shadow: 0 0 0 2px var(--gold), var(--edges), 0 6px 20px rgba(0,0,0,0.18); }
 /* a card below comes up whole while the pointer rests on its top band */
 .card.under.peek { z-index: 1000 !important; }
+/* the table: copies pinned where one puts them, over the page */
+#table { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
+#table .card { pointer-events: auto; }
+.card.pinned { transition: box-shadow 200ms; resize: both; overflow: hidden; min-width: 320px; min-height: 200px;
+               box-shadow: 0 8px 26px rgba(0,0,0,0.20); border-color: #b9b9c2; }
+.card.pinned.dragging { box-shadow: 0 26px 60px rgba(0,0,0,0.30); }
+.card.pinned .title { background: #f4f1e6; cursor: grab; }
+.card.pinned.dragging .title { cursor: grabbing; }
+.card .title { user-select: none; touch-action: none; }
+.card .title .pin { flex: none; align-self: center; font-size: 0.7rem; color: #6b5400; background: #f6ecc5;
+                    border: 1px solid #e3d39b; border-radius: 9px; padding: 0 0.45rem; }
+#table .card .close { display: inline-block; }      /* a copy closes freely */
+#tablebar[hidden] { display: none; }
 .card.leaving { pointer-events: none; }
 .card .title { display: flex; gap: 0.7rem; align-items: baseline; margin: -0.4rem -0.7rem 0; padding: 0.35rem 0.7rem 0.25rem;
                border-radius: 8px 8px 0 0; min-height: 1.4rem; white-space: nowrap; overflow: hidden; }
@@ -76,6 +88,14 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .why { color: #333; font-family: Georgia, serif; font-size: 0.85rem; }
 .why.missing { color: var(--missing); font-style: italic; font-family: inherit; font-size: 0.8rem; }
 .card .why { white-space: pre-wrap; max-height: 5.5rem; overflow-y: auto; margin: 0.2rem 0; flex: none; }
+/* the pourquoi of a card: a post-it stuck at its top, like the bubbles of the lines */
+.postit { flex: none; align-self: flex-start; max-width: 86%; max-height: 6.2rem; overflow-y: auto; margin: 0.3rem 0 0.15rem;
+          box-sizing: border-box; padding: 0.3rem 0.6rem 0.4rem; white-space: pre-wrap;
+          font: 12.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #2b2b2b;
+          background: #fffdf4; border: 1px solid #e3d39b; border-radius: 8px; box-shadow: 0 3px 10px rgba(0,0,0,0.10); }
+.postit .head { font-size: 0.72rem; color: #8a7433; }
+.postit.missing { background: #fff6f6; border-color: #e7b9b9; color: #8b2f2f; }
+.postit.missing .head { color: var(--missing); font-style: italic; }
 .badges { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.2rem 0; flex: none; }
 .badge { font-size: 0.72rem; border-radius: 3px; padding: 0.05rem 0.35rem; background: #eef1f8; color: #334; }
 .badge.guess { background: #fdf0d5; color: #6b4e00; }
@@ -151,7 +171,7 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
   main { grid-template-columns: minmax(0, 1fr); }
   #sheet { grid-column: 1; grid-row: 3; position: static; max-height: none; }
   #trail { grid-row: 2; }
-  #stage { --card-h: 70vh; }
+  main { --card-h: 70vh; }
 }
 @media (prefers-reduced-motion: reduce) {
   .nudge { animation: none; }

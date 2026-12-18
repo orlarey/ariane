@@ -5,7 +5,10 @@
 // cards are shown and the deeper ones are counted, no comment is lost when the
 // comments are put apart in bubbles (every line marked that has some, the bubble
 // of the cursor shown when its line has one, and B gives all the lines back),
-// and a long automatic walk raises no error.
+// a card copied onto the table (its band dragged away, or P) leaves the walk
+// as it is, and so do a click on a call in a copy and closing copies, while a
+// click on the band of a card below still returns there, and a long automatic
+// walk raises no error.
 //
 //   node tests/pile.js pile.html
 //
@@ -124,6 +127,39 @@ const path = require("path");
   }
   const depth = (await ev(() => window.maquette.state())).length;
   await shownRight();
+  // The table: copies of cards, which leave the walk alone.
+  for (let k = 0; k < 400 && (await ev(() => window.maquette.state())).length < 3; k++) {
+    if (await ev(() => window.maquette.enter())) continue;
+    if (await ev(() => window.maquette.choosing())) { await ev(() => window.maquette.choose(0)); continue; }
+    if (!(await ev(() => window.maquette.next()))) break;
+  }
+  await page.waitForTimeout(900);
+  const sig0 = await sig();
+  const bands = await page.$$("#pile .card.under:not(.buried) .title .name");
+  const r0 = await bands[bands.length - 1].boundingBox();
+  await page.mouse.move(r0.x + 8, r0.y + r0.height / 2);
+  await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(r0.x + 8 + 40 * k, r0.y + r0.height / 2 + 8 * k);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  let copies = await ev(() => window.maquette.copies());
+  check(copies.length === 1 && (await sig()) === sig0, `a band dragged: ${copies.length} copy, the walk as it was`);
+  const inCopy = await page.$("#table .card a.call");
+  if (inCopy) { await inCopy.click(); await page.waitForTimeout(200); }
+  check((await sig()) === sig0, "a click on a call in a copy leaves the walk as it was");
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("p");
+  copies = await ev(() => window.maquette.copies());
+  const topFn = (await ev(() => window.maquette.state())).slice(-1)[0].fn;
+  check(copies.length === 2 && copies[1].fn === topFn, "P copies the card on top");
+  await page.click("#unpin");
+  check((await ev(() => window.maquette.copies())).length === 0 && (await sig()) === sig0,
+        "the copies taken away, the walk as it was");
+  const depth0 = (await ev(() => window.maquette.state())).length;
+  await page.click("#pile .card.under:not(.buried) .title .name");
+  check((await ev(() => window.maquette.state())).length === 1 + (depth0 > 5 ? depth0 - 5 : 0),
+        "a click on the band of a card below still returns there");
+
   // B: the comments in place again, every line of the body; and back.
   await page.keyboard.press("b");
   await ev(() => new Promise((r) => requestAnimationFrame(r)));

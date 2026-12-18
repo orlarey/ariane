@@ -29,7 +29,19 @@ au pas suivant et ↓ y entre de nouveau. Il n'y a pas d'état « fin de fonctio
 sans appel montre ses lignes sans curseur. La lecture automatique n'entre pas de nouveau dans un
 appel parcouru.
 
-**Les commentaires à part.** Par défaut, une carte montre le code seul : les lignes qui ne sont que
+**La table.** La pile est le parcours ; elle n'est qu'une manière de ranger les cartes sur la
+table. Glisser la bande d'une carte hors de la pile (celle du dessus ou une du dessous), ou presser
+P pour la carte du dessus, en pose une copie sur la table : elle reste où on la lâche, telle
+qu'était la carte à ce moment, comme une référence à lire à côté de la pile. Pour voir d'où l'on
+vient, on glisse la bande de l'appelante à droite : l'appelante et l'appelée se lisent côte à
+côte. Une copie se déplace par sa bande, se redimensionne par son coin, passe devant d'une touche
+et se ferme par sa croix ; l'en-tête les retire toutes. Rien de cela ne change le parcours : les
+appels d'une copie ne sont pas des liens, et fermer une copie n'est pas sortir d'une fonction. Un
+clic sans glisser sur la bande d'une carte du dessous y ramène, comme avant. Les copies sont
+gardées au rechargement.
+
+**Les commentaires à part.** Le pourquoi d'une fonction, le commentaire qui va avec elle, est un
+post-it collé en haut de sa carte, toujours visible (rose quand il manque). Par défaut, une carte montre le code seul : les lignes qui ne sont que
 commentaire et les commentaires de fin de ligne sont ôtés, et les lignes vides qu'ils laissent se
 réduisent à une. Les numéros restent ceux du fichier : un saut dit qu'un commentaire a été ôté. Un
 bloc de lignes de commentaire va avec la ligne de code qui le suit (ce dont il parle), un
@@ -63,6 +75,8 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
 | profondeur de la lecture automatique | + et − | gâchettes |
 | choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée | — |
 | commentaires en bulles ou dans le code | B | — |
+| copie d'une carte sur la table | glisser sa bande hors de la pile, ou P (carte du dessus) | — |
+| retirer une copie, toutes les copies | sa croix ×, « les retirer » dans l'en-tête | — |
 
 Un clic sur un nom souligné va à ce pas et y entre ; un clic sur une carte du dessous sort
 jusqu'à elle.
@@ -81,5 +95,7 @@ se rejoue au même endroit, que sortir d'une fonction (↑, la croix, ou → apr
 ramène l'appelante sur la ligne de l'appel, marqué parcouru, que cinq cartes au plus sont
 montrées et les autres comptées, qu'aucun commentaire n'est perdu quand on les met à part (chaque
 ligne de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée,
-la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et qu'une longue
-lecture automatique ne lève pas d'erreur.
+la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), qu'une copie
+posée sur la table (bande glissée, ou P) laisse le parcours tel qu'il était, comme un clic sur un
+appel d'une copie et le retrait des copies, qu'un clic sur la bande d'une carte du dessous y
+ramène toujours, et qu'une longue lecture automatique ne lève pas d'erreur.

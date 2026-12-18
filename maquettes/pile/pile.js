@@ -18,6 +18,10 @@
 // chosen for a virtual call, or of a constructor); otherwise the reader chooses.
 // Nothing is guessed.
 //
+// The pile is the walk; a card can also be copied onto the table beside it, by
+// dragging its top band away from the pile (P for the card on top): the copy
+// stays where it is put, as a reference, and closing it changes nothing.
+//
 // The comments are shown apart from the code by default: the code alone, each
 // comment in a bubble beside the line it goes with (B shows them in place again).
 //
@@ -133,7 +137,9 @@
     } catch (e) { /* a pile of another model: start afresh */ }
   }
   if (hot && hot.snapshot) {
-    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done]), bubbles }));
+    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done]), bubbles,
+      copies: pinned.map((c) => { const b = tableBox(c.el), f = c.frame;
+        return [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done, b.left, b.top, b.width, b.height]; }) }));
   }
   let now = 0;
   const pile = () => times[now];
@@ -257,6 +263,12 @@
   const why = (fn, full) => (F[fn].p
     ? el("div", { class: "why" }, full ? F[fn].c : firstSentence(F[fn].c))
     : el("div", { class: "why missing" }, "pourquoi manquant"));
+  // The pourquoi of a card, as a post-it stuck at its top, always in sight: the
+  // comment that goes with the function, or the note that it lacks one.
+  const whyNote = (fn) => (F[fn].p
+    ? el("div", { class: "postit" }, el("div", { class: "head" }, "pourquoi"), el("div", { class: "text" }, F[fn].c))
+    : el("div", { class: "postit missing" }, el("div", { class: "head" }, "pourquoi manquant"),
+        F[fn].c ? el("div", { class: "text" }, "trop court : « " + F[fn].c + " »") : null));
   const progress = (f) => {
     const n = steps(f.fn).length;
     return n ? (f.cursor + (f.done ? 1 : 0)) / n : 1;
@@ -315,6 +327,7 @@
         c = { frame: null, el: el("div", { class: "card" }) };
         let timer = null;
         c.el.addEventListener("click", (e) => {
+          if (dragged) { e.preventDefault(); e.stopPropagation(); return; }
           if (!c.el.classList.contains("under")) return;
           e.preventDefault();
           e.stopPropagation();
@@ -409,7 +422,7 @@
 
   // A card, whole: its title band (the function, the line where it stands, its
   // progress), the class of its object, its pourquoi, and all its lines.
-  function fill(card, f) {
+  function fill(card, f, copy) {
     const fn = f.fn, rec = F[fn], ss = steps(fn);
     const s = ss[f.cursor];
     const pre = card.querySelector("pre");
@@ -417,6 +430,7 @@
     card.replaceChildren();
     const where = s ? "l. " + s.l + " · " + s.n : "aucun appel";
     card.append(el("div", { class: "title" }, el("span", { class: "name" }, rec.q),
+      copy ? el("span", { class: "pin", title: "copie épinglée : elle reste telle qu'à sa copie et ne suit pas le parcours" }, "copie") : null,
       el("span", { class: "where" }, where),
       f.done ? el("span", { class: "walked", title: "appel déjà parcouru : ↓ y entre de nouveau" }, "✓ parcouru") : null,
       el("span", { class: "hidden-below" }),
@@ -435,7 +449,7 @@
       badges.append(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, g));
     }
     if (badges.childNodes.length) card.append(badges);
-    card.append(why(fn, true));
+    card.append(whyNote(fn));
     const lines = linesOf(f);
     card.append(lines.pre);
     requestAnimationFrame(() => {
@@ -641,9 +655,100 @@
     }
   }
 
+  // ---- the table: copies of cards, pinned where one puts them ----------------------------
+  // The pile is the walk. A card can also be copied onto the table: drag its top
+  // band away from the pile (the card on top or one below), or press P for the
+  // card on top. The copy stays where it is put, as the card was when copied: a
+  // reference, to read beside the pile. It is moved by its band, resized by its
+  // corner, brought to the front by a touch, and closed by its cross; none of
+  // this changes the walk, and the calls in it are not links.
+  const pinned = [];               // { frame, el }
+  let zTop = 1;
+  function pinCopy(f, box) {
+    const c = el("div", { class: "card pinned" });
+    c.style.left = Math.round(box.left) + "px";
+    c.style.top = Math.round(box.top) + "px";
+    c.style.width = Math.round(box.width) + "px";
+    c.style.height = Math.round(box.height) + "px";
+    c.style.zIndex = String(++zTop);
+    c.addEventListener("pointerdown", () => { c.style.zIndex = String(++zTop); });
+    c.addEventListener("click", (e) => {
+      if (e.target.closest(".close")) { e.preventDefault(); e.stopPropagation(); unpin(c); return; }
+      if (e.target.closest("a.call")) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    $("table").append(c);
+    const p = { frame: f, el: c };
+    pinned.push(p);
+    fill(c, f, true);
+    renderSheet();
+    return p;
+  }
+  function unpin(c) {
+    const k = pinned.findIndex((p) => p.el === c);
+    if (k >= 0) pinned.splice(k, 1);
+    c.remove();
+    renderSheet();
+  }
+  function unpinAll() { for (const p of pinned.slice()) unpin(p.el); }
+  // P: a copy of the card on top, laid at the right of the table, the next ones a
+  // little lower each time.
+  function pinTop() {
+    const t = $("table").getBoundingClientRect(), box = $("pile").getBoundingClientRect();
+    const w = Math.max(480, t.width * 0.5), k = pinned.length % 6;
+    const h = cards.get(top().id).el.offsetHeight;
+    pinCopy(top(), { left: Math.max(0, t.width - w - 16 - 24 * k), top: box.top - t.top + 24 * k, width: w, height: h });
+  }
+  const tableBox = (c) => ({ left: parseFloat(c.style.left), top: parseFloat(c.style.top),
+                             width: c.offsetWidth, height: c.offsetHeight });
+
+  // Dragging a band: out of the pile, it makes a copy that follows the pointer;
+  // on a copy, it moves the copy. Below 6 px it is a click, as before.
+  let drag = null, dragged = false;
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const band = e.target.closest(".card .title");
+    if (!band || e.target.closest(".close")) return;
+    const card = band.closest(".card");
+    if (card.classList.contains("leaving") || card.classList.contains("buried")) return;
+    drag = { card, x: e.clientX, y: e.clientY, copy: card.classList.contains("pinned") ? card : null, started: false };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.started) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      drag.started = true;
+      stop();
+      const t = $("table").getBoundingClientRect(), r = drag.card.getBoundingClientRect();
+      if (!drag.copy) {
+        const entry = [...cards.values()].find((c) => c.el === drag.card);
+        if (!entry) { drag = null; return; }
+        const w = Math.min(r.width, Math.max(480, t.width * 0.5));
+        const gx = Math.min(drag.x - r.left, w - 40);
+        drag.copy = pinCopy(entry.frame, { left: drag.x - gx - t.left, top: r.top - t.top, width: w, height: r.height }).el;
+        drag.grab = { x: gx, y: drag.y - r.top };
+        drag.card.classList.remove("peek");
+      } else drag.grab = { x: drag.x - r.left, y: drag.y - r.top };
+      drag.copy.classList.add("dragging");
+    }
+    const t = $("table").getBoundingClientRect();     // the copy stays whole on the table
+    const x = Math.min(Math.max(0, e.clientX - t.left - drag.grab.x), Math.max(0, t.width - drag.copy.offsetWidth));
+    drag.copy.style.left = Math.round(x) + "px";
+    drag.copy.style.top = Math.round(Math.max(0, e.clientY - t.top - drag.grab.y)) + "px";
+  });
+  document.addEventListener("pointerup", () => {
+    if (!drag) return;
+    if (drag.started) {
+      drag.copy.classList.remove("dragging");
+      dragged = true;                                // the click that follows is not one
+      setTimeout(() => { dragged = false; }, 0);
+    }
+    drag = null;
+  });
+
   function toggleBubbles() {
     bubbles = !bubbles;
     for (const c of cards.values()) c.frame = null;     // every card drawn again, the other way
+    for (const p of pinned) fill(p.el, p.frame, true);
     render();
   }
 
@@ -727,6 +832,13 @@
     parts.push(el("h3", {}, "La pile"));
     parts.push(el("p", {}, p.length + " fonction(s) ; parcours : " + (now + 1) + " état(s)"
       + (times.length > now + 1 ? ", " + (times.length - now - 1) + " défait(s)" : "") + "."));
+    parts.push(el("h3", {}, "La table"));
+    parts.push(pinned.length
+      ? el("p", {}, pinned.length + " copie(s) épinglée(s) ; l'en-tête les retire toutes.")
+      : el("p", { class: "absent" }, "Aucune copie : glisser la bande d'une carte hors de la pile en pose une, P aussi pour la carte du dessus."));
+    // In the header, which the table never covers: the copies, and taking them all away.
+    $("tablebar").hidden = !pinned.length;
+    $("tablecount").textContent = pinned.length + (pinned.length > 1 ? " copies sur la table" : " copie sur la table");
     parts.push(el("h3", {}, "La lecture automatique"));
     parts.push(el("p", { class: playing ? "play" : "" }, (playing ? "en cours" : "arrêtée") + " ; elle entre dans les appels jusqu'à la profondeur "
       + depthLimit + " (+ et − la changent), saute les fonctions sans pas et les récursions, et s'arrête devant un appel virtuel à choisir."));
@@ -802,6 +914,7 @@
 
   // ---- keys and gamepad ---------------------------------------------------------------------------
   $("bubbles").addEventListener("click", (e) => { e.currentTarget.blur(); toggleBubbles(); });
+  $("unpin").addEventListener("click", (e) => { e.currentTarget.blur(); unpinAll(); });
   document.addEventListener("keydown", (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey) return;
     if (choosing) {
@@ -827,6 +940,8 @@
       "-": () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
       b: toggleBubbles,
       B: toggleBubbles,
+      p: pinTop,
+      P: pinTop,
     };
     if (keys[e.key]) {
       e.preventDefault();
@@ -863,6 +978,9 @@
     choosing: () => (choosing ? choosing.map((a) => F[a].q) : null),
     choose: (i) => { closeChooser(); return enter(i); },
     time: () => ({ now, length: times.length }),
+    pinTop,
+    unpinAll,
+    copies: () => pinned.map((c) => Object.assign({ fn: F[c.frame.fn].q, cursor: c.frame.cursor }, tableBox(c.el))),
     bubbles: (on) => { if (on !== undefined && !!on !== bubbles) toggleBubbles(); return bubbles; },
     note: () => {
       const b = document.querySelector("#pile .card.top .bubble");
@@ -890,5 +1008,13 @@
   };
 
   render();
+  // The copies kept across a reload of the page.
+  if (saved && Array.isArray(saved.copies)) {
+    for (const [fn, cursor, dyn, sure, how, done, left, topAt, width, height] of saved.copies) {
+      if (F[fn] && cursor <= lastStep(fn)) {
+        pinCopy(frame(fn, { cursor, dyn, sure, how, done }), { left, top: topAt, width, height });
+      }
+    }
+  }
   }
 })();
