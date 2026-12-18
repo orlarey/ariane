@@ -1,7 +1,13 @@
 // Judge of the maquette of the pile of cards: every move is undone by going back
-// in time, the walk replays to the same place, leaving a function (up, the cross
-// of the top card, or right after its last step) returns to its caller on the
-// line of the call, the call marked as walked, no more than five
+// in time, the walk replays to the same place, leaving a function (Escape, the
+// cross of the top card, or the automatic walk after its last step) returns to
+// its caller on the line of the call, the call marked as walked; up and down go
+// from line to line among the lines shown (the comment lines skipped in bubbles),
+// the walk and the time as they were; right and left go from call to call in the
+// order of the text, on one line too, and stop at the first and the last; Enter
+// goes into the call of the line and does nothing on a line without one; Escape
+// closes the chooser of a method first; Ctrl+Z and Ctrl+Shift+Z undo and redo;
+// the gamepad does the same by its buttons; no more than five
 // cards are shown and the deeper ones are counted, no comment is lost when the
 // comments are put apart in bubbles (every line marked that has some, the bubble
 // of the cursor shown when its line has one, and B gives all the lines back),
@@ -163,10 +169,10 @@ const path = require("path");
       if (await ev(() => window.maquette.next())) {
         moves++;
         const after = await ev(() => window.maquette.state());
-        if (after.length < before.length) {          // right after the last step: out
+        if (after.length < before.length) {          // after the last step: out
           const caller = before[before.length - 2], now = after[after.length - 1];
           check(after.length === before.length - 1 && now.fn === caller.fn && now.cursor === caller.cursor && now.done,
-                "right after the last step returns to the line of the call");
+                "next after the last step (as the automatic walk does) returns to the line of the call");
           rights++;
         }
       }
@@ -256,22 +262,22 @@ const path = require("path");
   await layoutRight();
   // Back to the card it comes from: the pile emptied leaves its place.
   const at = { left: P[1].left, top: P[1].top };
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await settled();
   let pl = await place();
   check((await piles()).length === 1 && pl && pl.left === at.left && pl.top === at.top && pl.of === S0[3],
         "back to its card: an empty place where the pile was");
   await layoutRight();
   // Back in time: the piles as they were; and forward again.
-  await page.keyboard.press("ArrowLeft");
-  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
   await settled();
   P = await piles();
   check(P.length === 2 && P[1].fns.length === 2 && P[1].left === at.left, "back in time: the piles as they were");
   await layoutRight();
-  await page.keyboard.press("Shift+ArrowRight");
-  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Control+Shift+Z");
+  await page.keyboard.press("Control+Shift+Z");
   await settled();
   check(!!(await place()), "forward in time: the empty place again");
   // Into the call again: its card opens at the place.
@@ -333,6 +339,204 @@ const path = require("path");
           "a click on the band of a card below in the pile still returns there");
   }
 
+  // The keys, from the start of the walk. What is read after each key: the line
+  // read and its call, the time, the walk, the depth, the title of the sheet, the
+  // lines shown in the card at work.
+  for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
+  await rest();
+  await settled();
+  const R = () => ev(() => ({
+    rd: window.maquette.reading(), t: window.maquette.time().now, sig: window.maquette.signature(),
+    st: window.maquette.state(), choosing: window.maquette.choosing(),
+    h2: (document.querySelector("#sheet h2") || {}).textContent || "",
+    shown: [...document.querySelectorAll("#pile .card.top pre .ln")].map((x) => Number(x.dataset.i)),
+    progress: (document.querySelector("#pile .card.top .progress") || {}).textContent || "",
+  }));
+  const press = async (k) => { await page.keyboard.press(k); return R(); };
+  let lineMoves = 0, callMoves = 0, sameLine = 0, skipped = 0;
+  // Up or down to the end, one line shown at a time; the walk and the time stay.
+  const lineWalk = async (dir) => {
+    let a = await R();
+    for (let g = 0; g < 3000; g++) {
+      const b = await press(dir > 0 ? "ArrowDown" : "ArrowUp");
+      check(b.t === a.t && b.sig === a.sig, "up and down leave the walk and the time as they were");
+      check(b.rd.marked === b.rd.index, `the line marked is the line read (${b.rd.marked}, ${b.rd.index})`);
+      check(b.rd.here === null || b.rd.here === b.rd.step, "the call marked is the call of the line");
+      check(b.rd.step === null ? b.h2.startsWith("Ligne " + b.rd.line + " : aucun appel")
+                               : b.h2.startsWith("Au curseur, l. " + b.rd.line + " : " + b.rd.name), `the sheet says the line: ${b.h2}`);
+      if (b.rd.index === a.rd.index) {             // at the end, nothing moves
+        check(b.rd.index === (dir > 0 ? b.shown[b.shown.length - 1] : b.shown[0]), "up and down stop at the last line and the first");
+        return b;
+      }
+      const want = a.shown[a.shown.indexOf(a.rd.index) + dir];
+      check(b.rd.index === want, `one line ${dir > 0 ? "down" : "up"}: ${b.rd.index}, expected ${want}`);
+      if (Math.abs(b.rd.index - a.rd.index) > 1) skipped++;
+      lineMoves++;
+      a = b;
+    }
+    return a;
+  };
+  // Right or left to the end, one call at a time; each a move in time.
+  const callWalk = async (dir) => {
+    let a = await R();
+    for (let g = 0; g < 3000; g++) {
+      const b = await press(dir > 0 ? "ArrowRight" : "ArrowLeft");
+      if (b.rd.step === a.rd.step) {
+        check(b.t === a.t && b.sig === a.sig, "past the first call or the last, nothing moves");
+        return b;
+      }
+      check(b.rd.step === a.rd.step + dir && b.t === a.t + 1 && b.st.length === a.st.length,
+            `one call ${dir > 0 ? "on" : "back"}: ${a.rd.step} -> ${b.rd.step}, time ${a.t} -> ${b.t}`);
+      check(dir > 0 ? b.rd.line >= a.rd.line : b.rd.line <= a.rd.line, "right and left in the order of the text");
+      check(b.rd.marked === b.rd.index && (b.rd.here === null || b.rd.here === b.rd.step), "the line and the call marked");
+      check(b.st[b.st.length - 1].cursor === b.rd.step, "the cursor of the walk on the call");
+      if (b.rd.line === a.rd.line) sameLine++;
+      callMoves++;
+      a = b;
+    }
+    return a;
+  };
+  // Down to a line without a call, below the line read.
+  const toBare = async () => {
+    for (let g = 0; g < 400; g++) {
+      const b = await press("ArrowDown");
+      if (b.rd.step === null) return b;
+      if (g > 0 && b.rd.index === (await R()).shown.slice(-1)[0]) break;
+    }
+    return null;
+  };
+  // In bubbles, then with the comments in place: every line in turn.
+  let r0 = await lineWalk(1);
+  r0 = await lineWalk(-1);
+  check(r0.rd.index === r0.shown[0], "back up on the first line");
+  const commentSkips = skipped;
+  await page.keyboard.press("b");
+  await settled();
+  skipped = 0;
+  r0 = await lineWalk(1);
+  check(skipped === 0 && r0.shown.length === (await ev(() => window.maquette.noteInfo().lines)), "comments in place: every line in turn");
+  await lineWalk(-1);
+  await page.keyboard.press("b");
+  await settled();
+  // Enter on a line without a call: nothing; right: to the first call.
+  r0 = await R();
+  let r1 = r0.rd.step === null ? await press("Enter") : r0;
+  check(r1.sig === r0.sig && r1.t === r0.t && !r1.choosing, "Enter on a line without a call: nothing");
+  r1 = await press("ArrowRight");
+  check(r1.rd.step === 0, "right from the first line: the first call");
+  // Right to the last call of the entry (two of them on one line), left to the first.
+  const nRoot = Number((/sur (\d+)/.exec(r1.progress) || [0, 0])[1]);
+  r1 = await callWalk(1);
+  check(r1.rd.step === nRoot - 1, `right to the last call of the entry (${r1.rd.step + 1} of ${nRoot})`);
+  r1 = await callWalk(-1);
+  check(r1.rd.step === 0, "left to the first call of the entry");
+  // To the virtual call of the entry, into it by the chooser: Escape closes the
+  // chooser alone; down and Enter take the second method, Ctrl+Z undoes it, 1 the first.
+  for (let g = 0; g < 50 && r1.rd.name !== "compileMultiSignal"; g++) r1 = await press("ArrowRight");
+  let r2 = await press("Enter");
+  let forked = false;
+  if (r2.choosing) {
+    forked = true;
+    const methods = r2.choosing;
+    r2 = await press("Escape");
+    check(!r2.choosing && r2.sig === r1.sig && r2.st.length === 1, "Escape closes the chooser, and only it");
+    await press("Enter");
+    await press("ArrowDown");
+    r2 = await press("Enter");
+    check(r2.st.length === 2 && r2.st[1].fn === methods[1], `down and Enter: the second method (${r2.st[1] && r2.st[1].fn})`);
+    r2 = await press("Control+z");
+    check(r2.sig === r1.sig, "Ctrl+Z: back before the call");
+    await press("Enter");
+    r2 = await press("1");
+    check(r2.st.length === 2 && r2.st[1].fn === methods[0], "1: the first method");
+  }
+  check(forked, "a virtual call to choose on the way");
+  await settled();
+  // In the callee: right to the last call, left to the first.
+  r2 = await R();
+  const n = Number((/sur (\d+)/.exec(r2.progress) || [0, 0])[1]);
+  r2 = await callWalk(1);
+  check(r2.rd.step === n - 1, `right to the last call (${r2.rd.step + 1} of ${n})`);
+  r2 = await callWalk(-1);
+  check(r2.rd.step === 0, "left to the first call");
+  // From a line without a call: right to the first call after it, left to the last before.
+  const bare = await toBare();
+  if (bare) {
+    const l = bare.rd.line;
+    const a = await press("ArrowRight");
+    const b = await press("ArrowLeft");
+    check(a.rd.line > l && b.rd.line < l && b.rd.step === a.rd.step - 1, `right from line ${l}: the first call after it (${a.rd.line})`);
+    let c = await R();
+    for (let g = 0; g < 400 && c.rd.line !== l; g++) c = await press("ArrowDown");
+    const d = await press("ArrowLeft");
+    const e = await press("ArrowRight");
+    check(c.rd.line === l && d.rd.line < l && e.rd.line > l && e.rd.step === d.rd.step + 1, `left from line ${l}: the last call before it (${d.rd.line})`);
+    if (await toBare()) {
+      const f = await press("Enter");
+      check(f.sig === e.sig && !f.choosing, "Enter on a line without a call: nothing");
+    }
+  }
+  check(!!bare, "a line without a call in the callee");
+  // Enter on the line of a call: into it, the cursor of the caller on it; Escape
+  // back there, the call walked; a line moved, then Ctrl+Z: the line of the cursor again.
+  r2 = await press("ArrowLeft");                   // from the line without a call: the call before it
+  if (r2.rd.step === null) r2 = await press("ArrowRight");
+  const k = r2.rd.step;
+  let r3 = await press("Enter");
+  if (r3.choosing) r3 = await press("1");
+  check(r3.st.length === r2.st.length + 1 && r3.st[r3.st.length - 2].cursor === k, "Enter: into the call of the line");
+  await settled();
+  r3 = await press("Escape");
+  check(r3.st.length === r2.st.length && r3.st[r3.st.length - 1].cursor === k && r3.st[r3.st.length - 1].done && r3.rd.step === k,
+        "Escape: back on the line of the call, walked");
+  await settled();
+  await press("ArrowDown");
+  const moved = await press("ArrowDown");
+  let r4 = await press("Control+z");
+  check(r4.st.length === r3.st.length + 1, "Ctrl+Z: back in the call");
+  r4 = await press("Control+Shift+Z");
+  check(r4.sig === r3.sig && r4.rd.index === r3.rd.index && r4.rd.step === k,
+        `Ctrl+Shift+Z: the move replayed, the line of the call read again (not ${moved.rd.line})`);
+  check(sameLine > 0, `right and left on a line with several calls (${sameLine})`);
+  check(commentSkips > 0, `comment lines skipped in bubbles (${commentSkips})`);
+  // The gamepad, standard mapping: the cross as the arrows, A, B, X, Y.
+  await settled();
+  await ev(() => {
+    const pad = { buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+    window.__pad = pad;
+    Object.defineProperty(navigator, "getGamepads", { value: () => [pad], configurable: true });
+    window.dispatchEvent(new Event("gamepadconnected"));
+  });
+  const frames = () => ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const button = async (i) => {
+    await ev((j) => { window.__pad.buttons[j].pressed = true; }, i);
+    await frames();
+    await ev((j) => { window.__pad.buttons[j].pressed = false; }, i);
+    await frames();
+    return R();
+  };
+  const g0 = await R();
+  const g1 = await button(13);
+  check(g1.t === g0.t && g1.sig === g0.sig && g1.rd.index !== g0.rd.index, "gamepad, down: one line, not a move in time");
+  // Left, right, left: a call before, the next one (unless it was the last), the one before again.
+  const g2 = await button(14);
+  const last = g2.rd.step === Number((/sur (\d+)/.exec(g2.progress) || [0, 0])[1]) - 1;
+  const g2b = await button(15);
+  const g3 = await button(14);
+  check(g2.rd.step !== null && (last ? g2b.sig === g2.sig : g2b.rd.step === g2.rd.step + 1 && g2b.t === g2.t + 1)
+        && (g2b.rd.step === 0 ? g3.sig === g2b.sig : g3.rd.step === g2b.rd.step - 1 && g3.t === g2b.t + 1),
+        `gamepad, left and right: from call to call (${g2.rd.step}, ${g2b.rd.step}, ${g3.rd.step})`);
+  let g4 = await button(0);
+  if (g4.choosing) g4 = await button(0);
+  check(g4.st.length === g3.st.length + 1, "gamepad, A: into the call");
+  await settled();
+  const g5 = await button(1);
+  check(g5.st.length === g3.st.length && g5.st[g5.st.length - 1].done, "gamepad, B: out of it");
+  const g6 = await button(2);
+  const g7 = await button(3);
+  check(g6.t === g5.t - 1 && g7.sig === g5.sig, "gamepad, X and Y: back and forward in time");
+  console.log(`keys: ${lineMoves} lines, ${callMoves} calls (${sameLine} on the same line), ${commentSkips} skips of comment lines`);
+
   // B: the comments in place again, every line of the body; and back.
   await page.keyboard.press("b");
   await ev(() => new Promise((r) => requestAnimationFrame(r)));
@@ -347,7 +551,7 @@ const path = require("path");
   check(await ev(() => window.maquette.bubbles()), "B again: bubbles");
   console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
               `${bubbleChecks} cards checked for marks and bubbles`);
-  console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out by right), undone and replayed; ` +
+  console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step), undone and replayed; ` +
               `${drags} cards moved, ${merges} piles laid back, ${tidies} times one pile; ${ticks} automatic steps, ${forks} choices; ` +
               `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
   if (errors.length) console.error(errors.slice(0, 3));

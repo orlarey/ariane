@@ -20,14 +20,24 @@ laissée. La bande du haut de chaque carte
 reste visible : la fonction, la ligne où elle s'est arrêtée, sa progression. La pile dit d'où
 l'on vient, et la barre de chaque carte ce qui lui reste à faire. Une carte du dessous remonte
 entière tant que le pointeur reste sur sa bande du haut, et un clic y ramène ; la croix de la
-carte du dessus la ferme, comme ↑.
+carte du dessus la ferme, comme Échap.
 
-Sortir d'une fonction, par ↑, par la croix, par → après son dernier pas ou par un clic sur une
-carte du dessous, ramène toujours dans l'appelante telle qu'on l'a laissée, sur la ligne de
-l'appel, comme un débogueur qui finit une fonction : l'appel y est marqué « ✓ parcouru », → passe
-au pas suivant et ↓ y entre de nouveau. Il n'y a pas d'état « fin de fonction » ; une fonction
-sans appel montre ses lignes sans curseur. La lecture automatique n'entre pas de nouveau dans un
-appel parcouru.
+**Lire et avancer.** Le curseur de la carte du dessus est une ligne, surlignée en jaune, et l'appel
+qui est sur cette ligne (le premier de la ligne, ou celui où en est la fonction s'il y est). ↑ et ↓
+le mènent d'une ligne montrée à la suivante (en bulles, les lignes de commentaire sont sautées) :
+c'est une manière de lire, pas un pas du parcours ; le temps ne bouge pas, et le curseur revient
+sur l'appel en cours au prochain mouvement dans le temps. ← et → vont à l'appel précédent ou
+suivant à partir de la ligne du curseur, et d'un appel au suivant sur une ligne qui en a
+plusieurs : c'est un pas, gardé dans le temps. Au premier et au dernier appel, la carte tressaille
+et rien ne bouge. Entrée entre dans l'appel de la ligne ; sur une ligne sans appel, rien. ⌘Z
+(Ctrl+Z) remonte le temps d'un mouvement, ⌘⇧Z (Ctrl+Maj+Z) le rejoue.
+
+Sortir d'une fonction, par Échap, par la croix ou par un clic sur une carte du dessous, ramène
+toujours dans l'appelante telle qu'on l'a laissée, sur la ligne de l'appel, comme un débogueur
+qui finit une fonction : l'appel y est marqué « ✓ parcouru », → passe à l'appel suivant et Entrée
+y entre de nouveau. Il n'y a pas d'état « fin de fonction » ; une fonction sans appel n'a que des
+lignes à parcourir. La lecture automatique sort d'une fonction après son dernier appel, et n'entre
+pas de nouveau dans un appel parcouru.
 
 **La table : plusieurs piles.** Chaque fonction en cours a une carte, et une seule. Les cartes
 forment des piles sur la table, qui se déduisent de deux choses tenues à part :
@@ -45,8 +55,8 @@ fil d'Ariane) relie chaque pile à la ligne de l'appel, dans la carte d'où elle
 
 | Geste | Effet sur le parcours S | Effet sur la disposition L |
 | :--- | :--- | :--- |
-| ↓ entrer, depuis a | on ajoute l'appelée c | rien : c se pose sur a, ou à la place L(a) |
-| ↑ sortir de c, appelée par a | c est retirée | rien : si c était seule sur sa pile, il reste la place vide L(a) |
+| Entrée : entrer, depuis a | on ajoute l'appelée c | rien : c se pose sur a, ou à la place L(a) |
+| Échap : sortir de c, appelée par a | c est retirée | rien : si c était seule sur sa pile, il reste la place vide L(a) |
 | glisser la bande de c, appelée par a | rien | L(a) devient l'endroit où on la lâche : c part avec les cartes posées sur elle, comme au solitaire |
 | glisser la bande de f₀ | rien | la première pile se déplace |
 | lâcher une pile sur la bande de la carte d'où elle vient | rien | L(a) est retiré : la pile se remet sur a |
@@ -95,18 +105,19 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
 
 | Geste | Clavier | Manette |
 | :--- | :--- | :--- |
-| pas suivant ; après le dernier, retour dans l'appelante, sur la ligne de l'appel | → | croix à droite |
-| entrer dans l'appel du curseur | ↓ | croix en bas |
-| sortir de la fonction : retour sur la ligne de l'appel | ↑, ou la croix × de la carte | croix en haut |
-| revenir d'un pas dans le temps, rejouer | ← et Maj+→ | croix à gauche, bouton Y |
-| lecture automatique | Espace | bouton A |
-| profondeur de la lecture automatique | + et − | gâchettes |
-| choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée | — |
+| ligne précédente, ligne suivante (le temps ne bouge pas) | ↑ ↓ | croix en haut, en bas |
+| appel précédent, appel suivant (au premier et au dernier, rien ne bouge) | ← → | croix à gauche, à droite |
+| entrer dans l'appel de la ligne | Entrée | bouton A |
+| fermer la carte : retour dans l'appelante, sur la ligne de l'appel | Échap, ou la croix × de la carte | bouton B |
+| revenir d'un mouvement dans le temps, le rejouer | ⌘Z et ⌘⇧Z (Ctrl+Z et Ctrl+Maj+Z) | boutons X et Y |
+| lecture automatique | Espace | Start |
+| profondeur de la lecture automatique | + et − | LB et RB |
+| choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée ; Échap y renonce | croix en haut, en bas, et A ; B y renonce |
 | commentaires en bulles ou dans le code | B | — |
 | une pile à part, la déplacer, la remettre sur sa carte | glisser une bande (voir la table plus haut) | — |
 | une seule pile | R, « ranger » dans l'en-tête | — |
 
-Un clic sur un nom souligné va à ce pas et y entre ; un clic sur une carte du dessous sort
+Un clic sur un nom souligné entre dans cet appel ; un clic sur une carte du dessous sort
 jusqu'à elle.
 
 Construire la maquette sur le compilateur ocpp (l'index vient de `extract/codeindex.py`) :
@@ -119,8 +130,13 @@ La maquette peut aussi lire son modèle à côté d'elle : servir `maquettes/pil
 copié en `model.json` (c'est ainsi qu'elle tient dans un artefact de claude.ai).
 
 Son juge, `tests/pile.js`, vérifie qu'un parcours au hasard est défait en remontant le temps et
-se rejoue au même endroit, que sortir d'une fonction (↑, la croix, ou → après le dernier pas)
-ramène l'appelante sur la ligne de l'appel, marqué parcouru, que cinq cartes au plus sont
+se rejoue au même endroit, que sortir d'une fonction (Échap, la croix, ou la lecture automatique
+après le dernier appel) ramène l'appelante sur la ligne de l'appel, marqué parcouru, que ↑ ↓
+parcourent les lignes montrées, sans les lignes de commentaire en bulles, sans changer le parcours
+ni le temps, que ← → vont d'appel en appel dans l'ordre du texte, sur une même ligne aussi, et ne
+bougent pas au-delà du premier et du dernier, qu'Entrée entre dans l'appel de la ligne et ne fait
+rien sur une ligne sans appel, qu'Échap ferme d'abord le choix d'une méthode, que ⌘Z (Ctrl+Z) et
+⌘⇧Z (Ctrl+Maj+Z) défont et refont, que cinq cartes au plus sont
 montrées et les autres comptées, qu'aucun commentaire n'est perdu quand on les met à part (chaque
 ligne de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée,
 la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), qu'à

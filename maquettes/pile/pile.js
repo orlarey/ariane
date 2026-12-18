@@ -27,12 +27,17 @@
 // The comments are shown apart from the code by default: the code alone, each
 // comment in a bubble beside the line it goes with (B shows them in place again).
 //
-// Moves: right = next step (after the last one, out of the function); down =
-// into the call at the cursor; up = out of the function, back to the caller on
-// the line of the call, as it was left, the call marked as walked (right then
-// goes past it); left = back in time, one move (shift+right replays it). Space plays the walk
-// by itself, entering calls down to a depth limit. Every state is kept, so any
-// move is undone exactly, and the trail is a time line one can click.
+// Keys. Up and down move the reader from line to line in the card at work (the
+// lines shown: in bubbles, the comment lines are skipped); that is a view, not a
+// move of the walk, and it is forgotten at the next move in time. Right and left
+// go to the next and the previous call, from the line the reader is on, and on a
+// line with several calls from one to the next; at either end nothing moves.
+// Enter goes into the call on the line, Escape out of the function, back to the
+// caller on the line of the call, as it was left, the call marked as walked
+// (right then goes past it). Cmd+Z (Ctrl+Z) goes back in time one move, and
+// Cmd+Shift+Z (Ctrl+Shift+Z) replays it. Space plays the walk by itself, entering
+// calls down to a depth limit. Every state is kept, so any move is undone
+// exactly, and the trail is a time line one can click.
 //
 // The model is inlined by extract/codemodel.py --page, or read from model.json
 // beside the page.
@@ -147,6 +152,9 @@
       }) } }));
   }
   let now = 0;
+  // The line the reader is on in the card at work: a view, kept apart from the
+  // walk; it starts on the line of the cursor and is forgotten at every move in time.
+  let reading = null;              // { p: the state it belongs to, i: the index of the line in the body }
   const pile = () => times[now];
   const top = () => pile()[pile().length - 1];
   const signature = (p) => p.map((f) => f.fn + ":" + f.cursor + (f.done ? "+" : "")).join("/");
@@ -174,14 +182,45 @@
   function back() {
     if (now === 0) { nudge(); return false; }
     now--;
+    reading = null;
     render();
     return true;
   }
   function forward() {
     if (now + 1 >= times.length) { nudge(); return false; }
     now++;
+    reading = null;
     render();
     return true;
+  }
+
+  // The line the reader is on (its index in the body), and the call on it: the
+  // call at the cursor if it is there, else the first call of the line, if any.
+  function readingIndex(f) {
+    if (reading && reading.p === pile()) return reading.i;
+    const s = steps(f.fn)[f.cursor];
+    if (s) return s.l - F[f.fn].l;
+    return Math.max(0, split(f.fn).lines.findIndex((ln) => ln.code));
+  }
+  function selectedStep(f) {
+    const ss = steps(f.fn), no = F[f.fn].l + readingIndex(f);
+    if (ss[f.cursor] && ss[f.cursor].l === no) return f.cursor;
+    const k = ss.findIndex((s) => s.l === no);
+    return k < 0 ? null : k;
+  }
+  // To the next call (d = 1) or the previous one (d = -1), from the line the
+  // reader is on: a move of the walk, the cursor on that call. Past the first or
+  // the last call, nothing moves. Back to the call at the cursor, the walk stays.
+  function item(d) {
+    const p = pile(), f = top(), ss = steps(f.fn);
+    const no = F[f.fn].l + readingIndex(f), sel = selectedStep(f);
+    let k;
+    if (sel !== null) k = sel + d;
+    else if (d > 0) k = ss.findIndex((s) => s.l > no);
+    else { k = -1; ss.forEach((s, j) => { if (s.l < no) k = j; }); }
+    if (k < 0 || k >= ss.length) { nudge(); return false; }
+    if (k === f.cursor) { reading = null; markCursor(); return true; }
+    return commit([...p.slice(0, -1), at(f, k)]);
   }
 
   // What the call at the cursor runs: the callee, or for a virtual call the method
@@ -204,26 +243,32 @@
     return { choices: s.t, hint: s.s && f.dyn !== null ? C[f.dyn].q : null };
   }
 
-  function enter(choice) {
+  // Into the call k (the call at the cursor by default): the cursor of the caller
+  // moves to it, in the same move.
+  function enter(choice, k) {
     const p = pile(), f = top(), ss = steps(f.fn);
-    const s = ss[f.cursor];
+    if (k === undefined) k = f.cursor;
+    const s = ss[k];
     if (!s) { nudge(); return false; }
     let r = resolve(s, f);
     if (r.choices) {
-      if (choice === undefined) { openChooser(s, r); return false; }
+      if (choice === undefined) { openChooser(s, r, k); return false; }
       const a = r.choices[choice];
       if (a === undefined) return false;
       r = { fn: a, dyn: F[a].k === undefined ? null : F[a].k, sure: true,
             how: "méthode choisie par le lecteur, parmi " + r.choices.length };
     }
-    const caller = f.done ? at(f, f.cursor) : f;      // into it again: no longer walked
+    const caller = k !== f.cursor || f.done ? at(f, k) : f;      // into it again: no longer walked
     return commit([...p.slice(0, -1), caller, frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how })]);
   }
+  function openSelected() {        // Enter: into the call on the line the reader is on
+    const k = selectedStep(top());
+    if (k === null) { nudge(); return false; }
+    return enter(undefined, k);
+  }
 
-  function goToStep(i) {           // a name clicked in the lines: to that call, and into it
-    const p = pile(), f = top();
-    if (f.cursor !== i) commit([...p.slice(0, -1), at(f, i)]);
-    enter();
+  function goToStep(i) {           // a name clicked in the lines: into that call
+    enter(undefined, i);
   }
   function popTo(depth) {          // a card behind clicked: out, down to it
     while (pile().length - 1 > depth) out();
@@ -238,7 +283,7 @@
     const p = pile(), f = top(), s = steps(f.fn)[f.cursor];
     if (s && !f.done && p.length - 1 < depthLimit) {
       const r = resolve(s, f);
-      if (r.choices) { stop(); openChooser(s, r); return; }
+      if (r.choices) { stop(); openChooser(s, r, f.cursor); return; }
       if (!onPile(r.fn) && steps(r.fn).length) { enter(); return; }
     }
     if (p.length === 1 && f.cursor >= lastStep(f.fn)) { stop(); return; }
@@ -312,7 +357,7 @@
   // deepest card shown, whose paper edges and band say how many there are. A card
   // covered by another comes up whole while the pointer rests on its top band,
   // and a click on it returns there; on a card at the top of its pile, a click on
-  // its band does. The cross of the card at work closes it, as up does. The
+  // its band does. The cross of the card at work closes it, as Escape does. The
   // cards are kept from one move to the next, so a card is found again as it was
   // left. A new card is brought in from the right (BRING ms), a card closed taken
   // away there.
@@ -412,6 +457,7 @@
         let c = cards.get(f.id), isNew = false;
         if (!c) { c = makeCard(f); cards.set(f.id, c); box.append(c.el); isNew = true; }
         if (c.frame !== f) { fill(c.el, f); c.frame = f; }
+        markLines(c.el, f, i === n - 1);
         const cls = c.el.classList;
         c.el.dataset.pile = String(k);
         c.el.dataset.at = String(i);                  // its rank in the pile of calls
@@ -435,7 +481,7 @@
           : layout.has(p[i - 1].id) && i === q.from ? "glisser : déplacer cette pile ; la lâcher sur la bande de " + F[p[i - 1].fn].q + " la remet dessus"
           : "glisser : sortir cette carte" + (i < q.to ? ", et celles posées sur elle," : "") + " de la pile, en une pile à part";
         const close = c.el.querySelector(".close");
-        close.title = i > 0 ? "Fermer : revenir à " + F[p[i - 1].fn].q + ", sur la ligne de l'appel (↑)" : "";
+        close.title = i > 0 ? "Fermer : revenir à " + F[p[i - 1].fn].q + ", sur la ligne de l'appel (Échap)" : "";
         if (isNew && i === n - 1 && n > 1) arrived = c.el;
       }
     });
@@ -599,7 +645,7 @@
     const where = s ? "l. " + s.l + " · " + s.n : "aucun appel";
     card.append(el("div", { class: "title" }, el("span", { class: "name" }, rec.q),
       el("span", { class: "where" }, where),
-      f.done ? el("span", { class: "walked", title: "appel déjà parcouru : ↓ y entre de nouveau" }, "✓ parcouru") : null,
+      f.done ? el("span", { class: "walked", title: "appel déjà parcouru : Entrée y entre de nouveau" }, "✓ parcouru") : null,
       el("span", { class: "hidden-below" }),
       el("span", { class: "progress" }, progressText(f)),
       el("button", { class: "close", type: "button", "aria-label": "fermer la fonction",
@@ -618,17 +664,72 @@
     if (badges.childNodes.length) card.append(badges);
     card.append(whyNote(fn));
     const lines = linesOf(f);
-    card.append(lines.pre);
-    lines.pre.dataset.fn = fn;
-    resized.observe(lines.pre);
-    requestAnimationFrame(() => {
-      if (scroll !== null) lines.pre.scrollTop = scroll;
-      if (lines.cur) {                     // the pre holds its lines (position: relative)
-        const target = Math.max(0, lines.cur.offsetTop + lines.cur.offsetHeight / 2 - lines.pre.clientHeight / 2);
-        lines.pre.scrollTo({ top: target, behavior: scroll === null ? "auto" : "smooth" });
+    card.append(lines);
+    lines.dataset.fn = fn;
+    resized.observe(lines);
+    requestAnimationFrame(() => {        // marked by then (markLines)
+      const cur = lines.querySelector(".ln.cur");
+      if (scroll !== null) lines.scrollTop = scroll;
+      if (cur) {                           // the pre holds its lines (position: relative)
+        const target = Math.max(0, cur.offsetTop + cur.offsetHeight / 2 - lines.clientHeight / 2);
+        lines.scrollTo({ top: target, behavior: scroll === null ? "auto" : "smooth" });
       }
-      if (bubbles) showNote(lines.pre, f.fn, lines.cur);
+      if (bubbles) showNote(lines, f.fn, cur);
     });
+  }
+
+  // The marks of the lines of a card: its line (.cur) and its call (.here). On
+  // the card at work, the line the reader is on and the call on it; on a card
+  // below, the line of the call that opened the card above it. A line that is not
+  // shown (a comment line, in bubbles) gives way to the next line shown.
+  const lineAt = (pre, i) => {
+    let found = null;
+    for (const x of pre.querySelectorAll(".ln")) { found = x; if (Number(x.dataset.i) >= i) break; }
+    return found;
+  };
+  function markLines(cardEl, f, atWork) {
+    const pre = cardEl.querySelector("pre");
+    if (!pre) return null;
+    const ss = steps(f.fn);
+    const i = atWork ? readingIndex(f) : ss[f.cursor] ? ss[f.cursor].l - F[f.fn].l : -1;
+    const was = pre.querySelector(".ln.cur");
+    const line = i >= 0 ? lineAt(pre, i) : null;
+    if (atWork && line && reading && reading.p === pile()) reading.i = Number(line.dataset.i);
+    const k = atWork ? selectedStep(f) : ss.length ? f.cursor : null;
+    if (was && was !== line) was.classList.remove("cur");
+    if (line) line.classList.add("cur");
+    pre.querySelectorAll("a.call.here").forEach((x) => x.classList.remove("here"));
+    const a = k === null ? null : pre.querySelector(`a.call[data-k="${k}"]`);
+    if (a) a.classList.add("here");
+    if (bubbles && was && was !== line && pre.isConnected) showNote(pre, f.fn, line);
+    return line;
+  }
+
+  // Up and down: the line before or after, among those shown, in the card at work.
+  function moveLine(d) {
+    const f = top(), c = cards.get(f.id), pre = c && c.el.querySelector("pre");
+    if (!pre) return false;
+    const lines = [...pre.querySelectorAll(".ln")];
+    const j = lines.indexOf(lineAt(pre, readingIndex(f))) + d;
+    if (j < 0 || j >= lines.length) { nudge(); return false; }
+    reading = { p: pile(), i: Number(lines[j].dataset.i) };
+    markCursor();
+    return true;
+  }
+  // The card at work marked again, its line kept in sight, its bubble shown; the
+  // sheet and the threads follow.
+  function markCursor() {
+    const f = top(), c = cards.get(f.id);
+    if (!c) return;
+    const line = markLines(c.el, f, true), pre = c.el.querySelector("pre");
+    if (line && pre) {
+      const h = line.offsetHeight, m = 2 * h, y = line.offsetTop;
+      if (y - m < pre.scrollTop) pre.scrollTop = Math.max(0, y - m);
+      else if (y + h + m > pre.scrollTop + pre.clientHeight) pre.scrollTop = y + h + m - pre.clientHeight;
+      if (bubbles) showNote(pre, f.fn, line);
+    }
+    renderSheet();
+    drawThreads();
   }
 
   // ---- the lines of a body, and its comments -------------------------------------------
@@ -736,7 +837,6 @@
 
   function linesOf(f) {
     const rec = F[f.fn], ss = steps(f.fn);
-    const cur = ss[f.cursor];
     const index = new Map(ss.map((s, i) => [s, i]));
     const links = new Map();
     for (const s of ss) {
@@ -747,17 +847,16 @@
     const ph = phases(f.fn);
     const sp = split(f.fn);
     const pre = el("pre", { class: bubbles ? "bubbles" : "" });
-    let curLine = null, blank = false;
+    let blank = false;
     sp.lines.forEach((ln, i) => {
       if (bubbles && !ln.code) {
         if (ln.comment || blank) return;        // a comment line goes to a bubble; one blank line for many
         blank = true;
       } else blank = false;
       const no = rec.l + i;
-      const isCur = !!cur && no === cur.l;
       const inPhase = ph.find((q) => no >= q.from && no <= (q.to || q.from));
       const noted = bubbles && sp.notes.has(i);
-      const line = el("span", { class: "ln" + (isCur ? " cur" : "") + (inPhase ? " phase" : "") + (noted ? " noted" : ""),
+      const line = el("span", { class: "ln" + (inPhase ? " phase" : "") + (noted ? " noted" : ""),
         title: inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
       if (bubbles) line.append(el("span", { class: "mk" }, noted ? "❝" : ""));
       line.dataset.i = String(i);
@@ -765,7 +864,6 @@
       code(tx, bubbles ? ln.text.slice(0, ln.end) : ln.text, ln.kind, links.get(i) || [], f);
       line.append(tx);
       pre.append(line);
-      if (isCur) curLine = line;
     });
     if (bubbles) {
       pre.append(el("div", { class: "leader", hidden: "" }), el("div", { class: "bubble", hidden: "" }));
@@ -781,7 +879,7 @@
       });
       pre.addEventListener("mouseleave", () => showSoon(null));
     }
-    return { pre, cur: curLine };
+    return pre;
   }
 
   // The bubble of a line, at the right of the card, level with the line and tied
@@ -944,8 +1042,8 @@
     for (const [col, len, k] of links.sort((a, b) => a[0] - b[0])) {
       if (col < pos) continue;
       plain(pos, col);
-      const cls = "call" + (k === f.cursor ? " here" : "") + (k < f.cursor || (k === f.cursor && f.done) ? " done" : "");
-      line.append(el("a", { class: cls, href: "#", title: "aller à ce pas et y entrer",
+      const cls = "call" + (k < f.cursor || (k === f.cursor && f.done) ? " done" : "");
+      line.append(el("a", { class: cls, href: "#", "data-k": String(k), title: "entrer dans cet appel",
         onclick: (e) => { e.preventDefault(); goToStep(k); } }, text.slice(col, col + len)));
       pos = col + len;
     }
@@ -970,24 +1068,29 @@
     const sheet = $("sheet");
     const parts = [];
     const caller = p.length > 1 ? p[p.length - 2] : null;
-    const back = caller ? el("p", {}, "→ ou ↑ ramène dans ", el("b", {}, F[caller.fn].q),
+    const back = caller ? el("p", {}, "Échap ramène dans ", el("b", {}, F[caller.fn].q),
       ", sur la ligne de l'appel (l. " + steps(caller.fn)[caller.cursor].l + ").") : null;
+    const sel = selectedStep(f);
     if (!ss.length) {
       parts.push(el("h2", {}, "Aucun appel dans " + F[f.fn].q));
-      parts.push(el("p", {}, "Son corps n'appelle aucune fonction de la tranche."));
+      parts.push(el("p", {}, "Son corps n'appelle aucune fonction de la tranche ; ↑ ↓ en parcourent les lignes."));
+      if (back) parts.push(back);
+    } else if (sel === null) {
+      parts.push(el("h2", {}, "Ligne " + (F[f.fn].l + readingIndex(f)) + " : aucun appel"));
+      parts.push(el("p", {}, "→ va à l'appel suivant, ← au précédent ; Entrée n'ouvre rien sur cette ligne."));
       if (back) parts.push(back);
     } else {
-      const s = ss[f.cursor];
+      const s = ss[sel];
       const r = resolve(s, f);
-      parts.push(el("h2", {}, "Au curseur : " + s.n + (s.r ? " (passée comme valeur)" : "")));
+      parts.push(el("h2", {}, "Au curseur, l. " + s.l + " : " + s.n + (s.r ? " (passée comme valeur)" : "")));
       const dl = el("dl", {});
       const add = (t, ...d) => dl.append(el("dt", {}, t), el("dd", {}, ...d));
       if (r.choices) {
         add("Appel virtuel", r.choices.length + " méthodes possibles ; "
           + (r.hint ? "l'objet est au moins un " + r.hint + ", sans plus de certitude" : "la classe de l'objet n'est pas connue")
-          + ". ↓ ouvre le choix.");
+          + ". Entrée ouvre le choix.");
         const ul = el("ul", {});
-        r.choices.slice(0, 12).forEach((a, i) => ul.append(el("li", { class: "alt", onclick: () => enter(i) },
+        r.choices.slice(0, 12).forEach((a, i) => ul.append(el("li", { class: "alt", onclick: () => enter(i, sel) },
           (i < 9 ? (i + 1) + ". " : "") + F[a].q)));
         if (r.choices.length > 12) ul.append(el("li", {}, "… et " + (r.choices.length - 12) + " autres"));
         add("Méthodes", ul);
@@ -998,11 +1101,11 @@
       }
       if (s.g) add("Si", guardList(s.g), el("div", { class: "absent" }, "conditions du texte, non évaluées"));
       parts.push(dl);
-      if (f.done) parts.push(el("p", { class: "absent" }, "Appel déjà parcouru : "
-        + (f.cursor < ss.length - 1 ? "→ passe au pas suivant, " : "") + "↓ y entre de nouveau."));
-      if (f.cursor === ss.length - 1) {
-        if (back) parts.push(el("p", {}, "C'est le dernier pas. ", ...back.childNodes));
-        else parts.push(el("p", {}, "C'est le dernier pas de la fonction d'entrée : la simulation finit ici."));
+      if (sel === f.cursor && f.done) parts.push(el("p", { class: "absent" }, "Appel déjà parcouru : "
+        + (sel < ss.length - 1 ? "→ passe à l'appel suivant, " : "") + "Entrée y entre de nouveau."));
+      if (sel === ss.length - 1) {
+        if (back) parts.push(el("p", {}, "C'est le dernier appel de la fonction. ", ...back.childNodes));
+        else parts.push(el("p", {}, "C'est le dernier appel de la fonction d'entrée : la simulation finit ici."));
       }
     }
     parts.push(el("h3", {}, "La pile"));
@@ -1070,20 +1173,22 @@
       const t = Math.min(T - 1, Math.max(0, Math.floor((e.clientX - box.left) / box.width * T)));
       stop();
       now = t;
-        render();
+      reading = null;
+      render();
     });
     $("trail").replaceChildren(el("div", { class: "title" },
       "Le parcours : le temps de gauche à droite, la pile de haut en bas ; en jaune la pile actuelle, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
   }
 
   // ---- the chooser of a virtual call ------------------------------------------------------------
-  let choosing = null, chosen = 0;
-  function openChooser(s, r) {
+  let choosing = null, chosen = 0, choosingAt;     // the methods, the one selected, the call (its step)
+  function openChooser(s, r, k) {
     choosing = r.choices;
     chosen = 0;
+    choosingAt = k;
     const box = $("chooser");
     const ol = el("ol", {}, ...r.choices.map((a, i) => el("li", { class: i === 0 ? "selected" : "",
-      onclick: () => { closeChooser(); enter(i); } },
+      onclick: () => { closeChooser(); enter(i, k); } },
       el("b", {}, F[a].q), why(a, false))));
     box.replaceChildren(el("h2", {}, "Appel virtuel : " + s.n),
       el("p", { class: "note" }, (r.hint ? "L'objet est au moins un " + r.hint + ". " : "")
@@ -1095,53 +1200,63 @@
   // ---- keys and gamepad ---------------------------------------------------------------------------
   $("bubbles").addEventListener("click", (e) => { e.currentTarget.blur(); toggleBubbles(); });
   $("tidy").addEventListener("click", (e) => { e.currentTarget.blur(); tidy(); });
-  document.addEventListener("keydown", (e) => {
-    if (e.altKey || e.metaKey || e.ctrlKey) return;
+  // One command, from the keyboard or the gamepad. While a virtual call waits for
+  // its method, up and down go through the methods, open takes one, close gives
+  // up, back and forward in time give up too; the rest waits.
+  function command(name) {
     if (choosing) {
-      e.preventDefault();
       const items = [...$("chooser").querySelectorAll("li")];
-      if (e.key === "Escape") closeChooser();
-      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        chosen = (chosen + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+      if (name === "close") closeChooser();
+      else if (name === "up" || name === "down") {
+        chosen = (chosen + (name === "down" ? 1 : items.length - 1)) % items.length;
         items.forEach((li, i) => li.classList.toggle("selected", i === chosen));
         items[chosen].scrollIntoView({ block: "nearest" });
-      } else if (e.key === "Enter") { const i = chosen; closeChooser(); enter(i); }
-      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= choosing.length) { const i = Number(e.key) - 1; closeChooser(); enter(i); }
+      } else if (name === "open") { const i = chosen, k = choosingAt; closeChooser(); enter(i, k); }
+      else if (name === "undo" || name === "redo") { closeChooser(); stop(); (name === "undo" ? back : forward)(); }
       return;
     }
-    const keys = {
-      ArrowRight: () => (e.shiftKey ? forward() : next()),
-      ArrowLeft: back,
-      ArrowDown: () => enter(),
-      ArrowUp: out,
-      " ": toggle,
-      "+": () => { depthLimit++; render(); },
-      "=": () => { depthLimit++; render(); },
-      "-": () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
-      b: toggleBubbles,
-      B: toggleBubbles,
-      r: tidy,
-      R: tidy,
+    if (name !== "play") stop();
+    const moves = {
+      up: () => moveLine(-1), down: () => moveLine(1), left: () => item(-1), right: () => item(1),
+      open: openSelected, close: out, undo: back, redo: forward, play: toggle,
+      deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
+      bubbles: toggleBubbles, tidy,
     };
-    if (keys[e.key]) {
+    moves[name]();
+  }
+  const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
+                 " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy" };
+  document.addEventListener("keydown", (e) => {
+    // Cmd+Z, Ctrl+Z: back in time; with Shift, forward. By the letter, whatever the keyboard.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
-      if (e.key !== " ") stop();
-      keys[e.key]();
+      command(e.shiftKey ? "redo" : "undo");
+      return;
     }
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
+    if (choosing && /^[1-9]$/.test(e.key)) {
+      e.preventDefault();
+      if (Number(e.key) <= choosing.length) { const i = Number(e.key) - 1, k = choosingAt; closeChooser(); enter(i, k); }
+      return;
+    }
+    const name = KEYS[e.key];
+    if (name) { e.preventDefault(); command(name); }
+    else if (choosing) e.preventDefault();
   });
 
+  // The gamepad (standard mapping): the cross as the arrows, A opens, B closes,
+  // X and Y back and forward in time, Start plays, the bumpers set the depth.
+  const PAD = { 12: "up", 13: "down", 14: "left", 15: "right", 0: "open", 1: "close", 2: "undo", 3: "redo",
+                9: "play", 4: "shallower", 5: "deeper" };
   const pad = { running: false, prev: {} };
   function poll() {
     const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
     if (gp) {
-      const edge = (i, fn) => {
+      for (const [i, name] of Object.entries(PAD)) {
         const pressed = !!(gp.buttons[i] && gp.buttons[i].pressed);
-        if (pressed && !pad.prev[i]) fn();
+        if (pressed && !pad.prev[i]) command(name);
         pad.prev[i] = pressed;
-      };
-      edge(15, next); edge(14, back); edge(13, () => enter()); edge(12, out);
-      edge(0, toggle); edge(3, forward);
-      edge(5, () => { depthLimit++; render(); }); edge(4, () => { depthLimit = Math.max(1, depthLimit - 1); render(); });
+      }
     }
     requestAnimationFrame(poll);
   }
@@ -1151,12 +1266,20 @@
   window.maquette = {
     next, out, back, forward, enter, play, stop,
     tick,
+    line: moveLine, item, open: openSelected,
+    // The line the reader is on, and the call on it.
+    reading: () => {
+      const f = top(), i = readingIndex(f), k = selectedStep(f);
+      return { line: F[f.fn].l + i, index: i, step: k, name: k === null ? null : steps(f.fn)[k].n,
+               marked: (() => { const c = cards.get(f.id), x = c && c.el.querySelector(".ln.cur"); return x ? Number(x.dataset.i) : null; })(),
+               here: (() => { const c = cards.get(f.id), a = c && c.el.querySelector("a.call.here"); return a ? Number(a.dataset.k) : null; })() };
+    },
     state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, done: f.done, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure })),
     signature: () => signature(pile()),
     cursorStep: () => { const f = top(), s = steps(f.fn)[f.cursor]; return s ? s.n : null; },
     stepTo: (name) => { const f = top(), i = steps(f.fn).findIndex((s) => s.n === name); if (i >= 0) commit([...pile().slice(0, -1), at(f, i)]); return i; },
     choosing: () => (choosing ? choosing.map((a) => F[a].q) : null),
-    choose: (i) => { closeChooser(); return enter(i); },
+    choose: (i) => { const k = choosingAt; closeChooser(); return enter(i, k); },
     time: () => ({ now, length: times.length }),
     tidy,
     // The piles: the functions of each, where it lies, its mark of hidden cards.
