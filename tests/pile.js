@@ -5,12 +5,17 @@
 // cards are shown and the deeper ones are counted, no comment is lost when the
 // comments are put apart in bubbles (every line marked that has some, the bubble
 // of the cursor shown when its line has one, and B gives all the lines back),
-// a card moved by its band is the card itself, never a copy (one card for each
-// function at work, at every move), it leaves the walk as it is and goes on
-// following it, it stays on the table, visited, once its function is left,
-// until its cross or R takes it away, and is taken up again where it lies when
-// the walk goes into the same call, a click on the band of a card below
-// still returns there, and a long automatic walk raises no error.
+// there is one card for each function at work, and no other, at every move,
+// every card lies on its caller's card (shifted right and down) or starts the
+// next pile, the card at work on top of the last pile, the deeper cards of each
+// pile counted and a thread for each pile apart; moving cards never changes the
+// walk; a card dragged out of its pile takes the cards laid on it, a call made
+// from a card apart is laid on it, the pile emptied leaves its place, where the
+// next call of its card opens, going back in time finds the piles as they were,
+// a pile let go on the band of its card is laid on it again, a pile apart moves
+// whole by its first card, the cross of a place takes it away, R makes one pile;
+// a click on the band of a card below still returns there, and a long automatic
+// walk raises no error.
 //
 //   node tests/pile.js pile.html
 //
@@ -35,41 +40,78 @@ const path = require("path");
   const sig = () => ev(() => window.maquette.signature());
   let failures = 0;
   const check = (ok, what) => { if (!ok) { failures++; console.error("FAILED:", what); } };
-  // The cards shown: the last five of those in the pile (the others are on the
-  // table); the deepest one shown counts the others. One card for each function
-  // at work, and no other.
-  const shownRight = async () => {
+  // The layout, as drawn: one card for each function at work, and no other; every
+  // card on its caller's card, shifted (DX, DY), or the first of the next pile;
+  // the card at work on top of the last pile; in each pile the last five shown,
+  // the others counted; a thread for each pile apart and for the empty place.
+  const DX = 16, DY = 34;
+  const layoutRight = async () => {
+    await ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const r = await ev(() => ({
-      depth: window.maquette.state().length,
-      laid: window.maquette.table().filter((t) => !t.visited).length,
-      live: window.maquette.live(),
-      shown: document.querySelectorAll("#pile .card:not(.buried):not(.leaving):not(.placed)").length,
-      mark: [...document.querySelectorAll("#pile .card:not(.leaving) .hidden-below")].map((m) => m.textContent).join(""),
+      P: window.maquette.piles(), g: window.maquette.geometry(), live: window.maquette.live(),
+      place: window.maquette.place(), threads: window.maquette.threads(),
+      shown: document.querySelectorAll("#pile .card:not(.buried):not(.leaving)").length,
     }));
-    const kept = r.depth - r.laid, hidden = Math.max(0, kept - 5);
-    deepest = Math.max(deepest, r.depth);
-    check(r.shown === Math.min(kept, 5), `${r.shown} cards shown in the pile at depth ${r.depth}, ${r.laid} laid out`);
-    check(hidden ? r.mark.startsWith("+ " + hidden + " ") : r.mark === "", `"${r.mark}" for ${hidden} hidden`);
+    const n = r.g.length;
+    deepest = Math.max(deepest, n);
     check(r.live.cards === r.live.frames && r.live.each, `${r.live.cards} cards at work for ${r.live.frames} functions`);
+    for (let i = 1; i < n; i++) {
+      const a = r.g[i - 1], c = r.g[i];
+      if (c.pile === a.pile) {
+        if (a.shown && c.shown) check(c.left - a.left === DX && c.top - a.top === DY, `card ${i} laid on its caller's card`);
+      } else check(c.pile === a.pile + 1 && r.P[c.pile].from === i, `card ${i} starts the next pile`);
+    }
+    const last = r.g[n - 1];
+    check(last.pile === r.P.length - 1 && r.g.every((c) => c.pile !== last.pile || c === last || c.z < last.z),
+          "the card at work on top of the last pile");
+    let want = 0;
+    for (const q of r.P) {
+      const hidden = Math.max(0, q.fns.length - 5);
+      want += q.fns.length - hidden;
+      check(hidden ? q.mark.startsWith("+ " + hidden + " ") : q.mark === "", `"${q.mark}" for ${hidden} hidden`);
+    }
+    check(r.shown === want, `${r.shown} cards shown, ${want} expected`);
+    check(r.threads === r.P.length - 1 + (r.place ? 1 : 0), `${r.threads} threads for ${r.P.length} piles`);
   };
   // The cards at rest: none brought in or taken away (the mouse aims where they lie).
   const settled = () => ev(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
-  // A band dragged by the mouse, by (dx, dy), in ten moves.
-  const dragBand = async (selector, dx, dy) => {
+  // The mouse at rest on the header, the page at its top: no band under it, so no
+  // card comes up whole (peek) unasked.
+  const rest = async () => {
+    await ev(() => window.scrollTo(0, 0));
+    await page.mouse.move(2, 2);
+    await page.mouse.move(0, 0);
+  };
+  // A band dragged by the mouse, by (dx, dy), in ten moves; or onto another band.
+  const grab = async (selector) => {
     await settled();
     const band = await page.$(selector);
     await band.scrollIntoViewIfNeeded();
     const r = await band.boundingBox();
-    const x = r.x + Math.min(8, r.width / 2), y = r.y + r.height / 2;
+    return { x: r.x + Math.min(8, r.width / 2), y: r.y + r.height / 2 };
+  };
+  const dragBy = async (x, y, dx, dy) => {
+    const v = page.viewportSize();                 // let go within the window
+    dx = Math.min(Math.max(dx, 5 - x), v.width - 5 - x);
+    dy = Math.min(Math.max(dy, 5 - y), v.height - 5 - y);
     await page.mouse.move(x, y);
     await page.mouse.down();
     for (let k = 1; k <= 10; k++) await page.mouse.move(x + dx * k / 10, y + dy * k / 10);
     await page.mouse.up();
-    await page.mouse.move(0, 0);
+    await rest();
+    await settled();
   };
+  const dragBand = async (selector, dx, dy) => { const a = await grab(selector); await dragBy(a.x, a.y, dx, dy); };
+  const dragOnto = async (selector, target) => {
+    const a = await grab(selector);
+    const t = await (await page.$(target)).boundingBox();
+    await dragBy(a.x, a.y, t.x + 40 - a.x, t.y + t.height / 2 - a.y);
+  };
+  const band = (i) => `#pile .card:not(.leaving)[data-at="${i}"] .title .name`;
   // A cross clicked by the mouse where it is in sight; under a card laid over
   // it, by the button itself.
   const clickCross = async (selector) => {
+    await rest();
     await settled();
     const b = await (await page.$(selector)).boundingBox();
     const seen = await ev(([sel, x, y]) => {
@@ -79,8 +121,10 @@ const path = require("path");
     if (seen) await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     else await page.$eval(selector, (e) => e.click());
     await page.mouse.move(0, 0);
+    await rest();
+    return seen ? "the mouse" : "the button";
   };
-  let drags = 0, tidies = 0;
+  let drags = 0, tidies = 0, merges = 0;
   let closes = 0, deepest = 0, outs = 0, rights = 0;
   // The comments apart: none lost; on the top card, the lines marked, the bubble of the cursor.
   const all = await ev(() => window.maquette.comments());
@@ -127,33 +171,38 @@ const path = require("path");
         }
       }
     }
-    else if (r < 0.85) {
+    else if (r < 0.78) {
       if (await ev(() => window.maquette.enter())) moves++;
       else if (await ev(() => window.maquette.choosing())) { if (await ev(() => window.maquette.choose(0))) moves++; }
       else if (!(await ev(() => window.maquette.next()))) { await ev(() => window.maquette.back()); backs++; }
       else moves++;
-    } else if (r < 0.88) {                         // a card moved, or all put back: the walk as it was
-      const s0 = await sig();
-      if (r < 0.87) {
-        await dragBand("#pile .card.top .title .name", 600 * random() - 300, 300 * random() - 100);
-        await page.waitForTimeout(50);
-        check((await ev(() => document.querySelector("#pile .card.top").classList.contains("placed"))),
-              "the card on top, dragged, is laid on the table");
+    } else if (r < 0.9) {                          // cards moved, laid back, or one pile again: the walk as it was
+      const s0 = await sig(), u = random();
+      const P = await ev(() => window.maquette.piles());
+      if (u < 0.6) {                               // a band in sight, anywhere
+        const shown = await ev(() => [...document.querySelectorAll("#pile .card:not(.buried):not(.leaving)")].map((c) => c.dataset.at));
+        await dragBand(band(shown[Math.floor(random() * shown.length)]), 600 * random() - 300, 300 * random() - 100);
         drags++;
+      } else if (u < 0.95 && P.length > 1) {      // a pile laid back on the card it comes from
+        const q = P[1 + Math.floor(random() * (P.length - 1))];
+        const first = Math.max(q.from, q.from + q.fns.length - 5);
+        await dragOnto(band(first === q.from ? q.from : first), `#pile .card:not(.leaving)[data-at="${q.from - 1}"] .title`);
+        merges++;
       } else { await page.keyboard.press("r"); tidies++; }
       check((await sig()) === s0, "moving cards leaves the walk as it was");
     } else if (before.length > 1) {
-      if (random() < 0.5) { await clickCross("#pile .card.top .close"); closes++; }
+      let how = "out()";
+      if (random() < 0.5) { how = await clickCross("#pile .card.top .close"); closes++; }
       else await ev(() => window.maquette.out());
       moves++;
       const after = await ev(() => window.maquette.state());
       const caller = before[before.length - 2];
       const now = after[after.length - 1];
       check(after.length === before.length - 1 && now.fn === caller.fn && now.cursor === caller.cursor && now.done,
-            "out returns to the line of the call, the call walked");
+            `out returns to the line of the call, the call walked (by ${how}: ${before.length} -> ${after.length})`);
       outs++;
     }
-    await shownRight();
+    await layoutRight();
     if (i % 4 === 0) await bubblesRight();
   }
   const end = await sig();
@@ -172,93 +221,111 @@ const path = require("path");
     await ev(() => window.maquette.tick());
   }
   const depth = (await ev(() => window.maquette.state())).length;
-  await shownRight();
-  // The table: a card moved is the card itself. Down to depth 3 first.
+  await layoutRight();
+  // The table, several piles. One pile first; down to depth 6, then up once: the
+  // card on top on a walked call.
   await page.keyboard.press("r");
-  await page.waitForTimeout(500);
-  check((await ev(() => window.maquette.table())).length === 0, "R: no card left on the table");
-  for (let k = 0; k < 400 && (await ev(() => window.maquette.state())).length < 3; k++) {
-    if (await ev(() => window.maquette.enter())) continue;
+  await settled();
+  check((await ev(() => window.maquette.piles())).length === 1 && !(await ev(() => window.maquette.place())), "R: one pile");
+  for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
+  await ev(() => window.maquette.stepTo("compileMultiSignal"));
+  for (let k = 0; k < 400 && (await ev(() => window.maquette.state())).length < 6; k++) {
+    if (!(await ev(() => window.maquette.state().slice(-1)[0].done)) && await ev(() => window.maquette.enter())) continue;
     if (await ev(() => window.maquette.choosing())) { await ev(() => window.maquette.choose(0)); continue; }
     if (!(await ev(() => window.maquette.next()))) break;
   }
-  await page.waitForTimeout(900);
-  const sig0 = await sig(), state0 = await ev(() => window.maquette.state());
-  const n0 = state0.length, topFn = state0[n0 - 1].fn, callerFn = state0[n0 - 2].fn;
-  const count = (fn) => ev((q) => [...document.querySelectorAll("#pile .card:not(.leaving) .title .name")]
-    .filter((e) => e.textContent === q).length, fn);
-  const before0 = await count(topFn);
-  await dragBand("#pile .card.top .title .name", 380, 60);
-  await page.waitForTimeout(300);
-  let table = await ev(() => window.maquette.table());
-  check((await sig()) === sig0 && table.length === 1 && table[0].fn === topFn && !table[0].visited,
-        "the card on top dragged: laid on the table, the walk as it was");
-  check((await count(topFn)) === before0, `the card on top dragged: ${await count(topFn)} card(s) of ${topFn}, as before`);
-  await shownRight();
-  const below = await ev(() => { const c = [...document.querySelectorAll("#pile .card:not(.placed):not(.buried):not(.leaving)")];
-    return c.length ? c[c.length - 1].querySelector(".title .name").textContent : null; });
-  check(below === callerFn, `the pile shows the caller beside the card moved (${below})`);
-  await page.keyboard.press("ArrowRight");
-  let state = await ev(() => window.maquette.state());
-  table = await ev(() => window.maquette.table());
-  if (state.length === n0) {
-    check(table[0].cursor === state[n0 - 1].cursor && !table[0].visited &&
-          (await ev(() => document.querySelector("#pile .card.top").classList.contains("placed"))),
-          "→ moves the cursor in the card moved, where it lies");
-    await page.keyboard.press("ArrowUp");
-    state = await ev(() => window.maquette.state());
-    table = await ev(() => window.maquette.table());
-  }
-  await page.waitForTimeout(500);
-  check(state.length === n0 - 1 && table.length === 1 && table[0].visited && table[0].fn === topFn,
-        "out of the function of the card moved: the card stays on the table, visited");
-  await shownRight();
-  // Into the same call again: the card taken up where it lies, no second one.
-  const lay1 = table[0];
-  await ev(() => window.maquette.enter() || (window.maquette.choosing() && window.maquette.choose(0)));
-  await page.waitForTimeout(900);
-  table = await ev(() => window.maquette.table());
-  check(table.length === 1 && !table[0].visited && table[0].left === lay1.left && table[0].top === lay1.top &&
-        (await count(topFn)) === 1, `into the same call again: its card taken up where it lies (${await count(topFn)} card)`);
-  await shownRight();
+  await ev(() => window.maquette.out());
+  await settled();
+  const S0 = (await ev(() => window.maquette.state())).map((f) => f.fn);
+  const into = () => ev(() => window.maquette.enter() || (!!window.maquette.choosing() && window.maquette.choose(0)));
+  const piles = () => ev(() => window.maquette.piles());
+  const place = () => ev(() => window.maquette.place());
+  check(S0.length === 5, `down to depth 5 (${S0.length})`);
+  let sig0 = await sig(), P;
+  // The card on top dragged apart: a pile of its own.
+  await dragBand(band(4), 380, 60);
+  P = await piles();
+  check(P.length === 2 && P[1].from === 4 && P[1].fns.join() === S0[4] && (await sig()) === sig0,
+        "the card on top dragged: a pile of its own, the walk as it was");
+  await layoutRight();
+  // A call from it: laid on it, in its pile.
+  await into();
+  await settled();
+  P = await piles();
+  check(P.length === 2 && P[1].fns.length === 2 && P[1].fns[0] === S0[4], "a call from a card apart is laid on it");
+  await layoutRight();
+  // Back to the card it comes from: the pile emptied leaves its place.
+  const at = { left: P[1].left, top: P[1].top };
   await page.keyboard.press("ArrowUp");
-  await page.waitForTimeout(500);
-  const sig1 = await sig();
-  await clickCross("#pile .card.visited .close");
-  await page.waitForTimeout(500);
-  check((await ev(() => window.maquette.table())).length === 0 && (await sig()) === sig1 &&
-        (await ev(() => document.querySelectorAll("#pile .card.visited").length)) === 0,
-        "the cross of a visited card takes it away, the walk as it was");
-  // A card below moved, then its band clicked: back there, the card where it lies.
-  await ev(() => window.maquette.enter()) || (await ev(() => window.maquette.choosing())) && (await ev(() => window.maquette.choose(0)));
-  await page.waitForTimeout(900);
-  const sig2 = await sig(), n2 = (await ev(() => window.maquette.state())).length;
-  const under = "#pile .card.under:not(.buried):not(.placed)";
-  const name2 = await ev((sel) => { const c = [...document.querySelectorAll(sel)]; return c[c.length - 1].querySelector(".title .name").textContent; }, under);
-  await page.$$eval(under, (c) => c.forEach((e, k) => e.classList.toggle("drag-me", k === c.length - 1)));
-  await dragBand(".drag-me .title .name", 420, 140);
-  await page.waitForTimeout(300);
-  table = await ev(() => window.maquette.table());
-  check((await sig()) === sig2 && table.length === 1 && table[0].fn === name2 && !table[0].visited,
-        "a card below dragged: laid on the table, the walk as it was");
-  await shownRight();
-  await page.click("#pile .card.placed.under .title .name");
-  state = await ev(() => window.maquette.state());
-  check(state.length === n2 - 1 && state[state.length - 1].fn === name2 &&
-        (await ev(() => document.querySelector("#pile .card.top").classList.contains("placed"))),
-        "a click on the band of a card laid on the table returns there; the card stays where it lies");
-  await page.waitForTimeout(500);
-  await shownRight();
   await page.keyboard.press("ArrowUp");
-  await page.waitForTimeout(500);
-  check((await ev(() => window.maquette.table())).filter((t) => t.visited).length === 1, "up: the card stays, visited");
-  const sig3 = await sig();
+  await settled();
+  let pl = await place();
+  check((await piles()).length === 1 && pl && pl.left === at.left && pl.top === at.top && pl.of === S0[3],
+        "back to its card: an empty place where the pile was");
+  await layoutRight();
+  // Back in time: the piles as they were; and forward again.
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await settled();
+  P = await piles();
+  check(P.length === 2 && P[1].fns.length === 2 && P[1].left === at.left, "back in time: the piles as they were");
+  await layoutRight();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await settled();
+  check(!!(await place()), "forward in time: the empty place again");
+  // Into the call again: its card opens at the place.
+  await into();
+  await settled();
+  P = await piles();
+  check(P.length === 2 && P[1].left === at.left && P[1].top === at.top && P[1].fns.join() === S0[4] && !(await place()),
+        "into the call again: its card opens at the place");
+  await layoutRight();
+  // A card in the middle of the first pile dragged: it takes the cards laid on it.
+  sig0 = await sig();
+  await dragBand(band(2), 40, 420);
+  P = await piles();
+  check(P.length === 3 && P[0].fns.join() === S0.slice(0, 2).join() && P[1].fns.join() === S0.slice(2, 4).join()
+        && P[2].fns.join() === S0[4] && (await sig()) === sig0, "a card in the middle dragged: with the cards laid on it");
+  await layoutRight();
+  // Let go on the band of the card it comes from: laid on it again.
+  await dragOnto(band(2), `#pile .card:not(.leaving)[data-at="1"] .title`);
+  P = await piles();
+  check(P.length === 2 && P[0].fns.length === 4 && (await sig()) === sig0, "a pile let go on its card's band: laid on it again");
+  await layoutRight();
+  // A pile apart moved by its first card: the whole pile goes.
+  await into();
+  await settled();
+  const before = (await piles())[1];
+  await dragBand(band(4), -120, 90);
+  P = await piles();
+  check(P.length === 2 && P[1].fns.length === 2 && P[1].fns.join() === before.fns.join() && P[1].left !== before.left,
+        "a pile apart moved by its first card: the whole pile");
+  await layoutRight();
+  // A click on the band of the card at the top of the first pile returns there.
+  await page.click(band(3));
+  await settled();
+  check((await ev(() => window.maquette.state())).length === 4 && !!(await place()),
+        "a click on the band of the top card of a pile returns there, its place empty");
+  await layoutRight();
+  // The cross of the place: the next call opens on the card again.
+  await page.click("#pile .place .close");
+  check(!(await place()), "the cross of the place takes it away");
+  await into();
+  await settled();
+  check((await piles()).length === 1, "then a call opens on its card");
+  await layoutRight();
+  // R: one pile again.
+  await dragBand(band(4), 380, 60);
+  await dragBand(band(0), 30, 30);
+  check((await piles()).length === 2, "a pile apart, the first pile moved");
+  sig0 = await sig();
   await page.click("#tidy");
-  await page.waitForTimeout(500);
-  check((await ev(() => window.maquette.table())).length === 0 && (await sig()) === sig3 &&
-        (await ev(() => document.querySelectorAll("#pile .card.placed, #pile .card.visited").length)) === 0,
-        "ranger: the cards back in the pile, the visited ones taken away, the walk as it was");
-  await shownRight();
+  await settled();
+  P = await piles();
+  check(P.length === 1 && P[0].left === 12 && P[0].top === 12 && !(await place()) && (await sig()) === sig0,
+        "ranger: one pile, where it was, the walk as it was");
+  await layoutRight();
   const depth0 = (await ev(() => window.maquette.state())).length;
   if (depth0 > 1) {
     await page.click("#pile .card.under:not(.buried) .title .name");
@@ -281,7 +348,7 @@ const path = require("path");
   console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
               `${bubbleChecks} cards checked for marks and bubbles`);
   console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out by right), undone and replayed; ` +
-              `${drags} cards moved, ${tidies} times put back; ${ticks} automatic steps, ${forks} choices; ` +
+              `${drags} cards moved, ${merges} piles laid back, ${tidies} times one pile; ${ticks} automatic steps, ${forks} choices; ` +
               `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
   if (errors.length) console.error(errors.slice(0, 3));
   await browser.close();

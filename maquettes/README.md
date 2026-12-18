@@ -29,22 +29,44 @@ au pas suivant et ↓ y entre de nouveau. Il n'y a pas d'état « fin de fonctio
 sans appel montre ses lignes sans curseur. La lecture automatique n'entre pas de nouveau dans un
 appel parcouru.
 
-**La table.** Chaque fonction en cours a une carte, et une seule : la pile n'est que la manière
-de ranger les cartes par défaut, dans l'ordre des appels. Glisser la bande d'une carte (celle du
-dessus ou une du dessous) la sort de la pile : c'est la carte elle-même, jamais une copie ; elle
-reste où on la lâche, un peu rétrécie pour qu'on lise deux cartes côte à côte, et elle suit le
-parcours comme dans la pile. Pour lire l'appelée à côté de l'appelante, on glisse la carte du
-dessus à droite : la pile montre alors l'appelante. Une nouvelle carte se range sur la pile. Une
-carte posée se déplace par sa bande, se redimensionne par son coin et passe devant d'une touche ;
-un clic sans glisser sur sa bande, si elle est dessous, y ramène, comme pour une carte de la pile.
-Quand on sort de sa fonction, une carte posée reste où elle est, « visitée », telle qu'on l'a
-laissée, ses appels n'étant plus des liens, jusqu'à ce que sa croix la retire ; une carte de la
-pile s'en va avec sa fonction. Si l'on entre de nouveau dans le même appel (↓ sur un appel
-« ✓ parcouru », ou en remontant le temps), le parcours reprend cette carte là où elle est : il
-n'y en a jamais deux pour le même appel. La croix de la carte du dessus sort de la fonction et retire la
-carte, où qu'elle soit. R, ou « ranger » dans l'en-tête, remet les cartes du parcours dans la pile
-et retire les visitées. Rien de cela ne change le parcours. Les cartes posées sont gardées au
-rechargement.
+**La table : plusieurs piles.** Chaque fonction en cours a une carte, et une seule. Les cartes
+forment des piles sur la table, qui se déduisent de deux choses tenues à part :
+
+- le parcours S = f₀ … fₙ, la pile des appels, qui change dans le temps ;
+- la disposition L, ce que le lecteur a arrangé : pour certaines cartes a, une position L(a),
+  « les appels de a s'ouvrent ici ».
+
+En remontant S de f₀ à fₙ, une nouvelle pile commence après chaque carte qui a une position, et
+elle est posée à cette position. Si la carte courante fₙ en a une, c'est une place vide, dessinée en
+pointillés, qui attend son prochain appel. Une seule règle de pose en découle : la carte d'un appel
+se pose sur la carte qui l'appelle, ou à la place des appels de celle-ci. Il n'y a pas de cas
+particulier, et l'affichage ne dépend que de (S, L). Une pile est une suite d'appels ; un fil (le
+fil d'Ariane) relie chaque pile à la ligne de l'appel, dans la carte d'où elle vient.
+
+| Geste | Effet sur le parcours S | Effet sur la disposition L |
+| :--- | :--- | :--- |
+| ↓ entrer, depuis a | on ajoute l'appelée c | rien : c se pose sur a, ou à la place L(a) |
+| ↑ sortir de c, appelée par a | c est retirée | rien : si c était seule sur sa pile, il reste la place vide L(a) |
+| glisser la bande de c, appelée par a | rien | L(a) devient l'endroit où on la lâche : c part avec les cartes posées sur elle, comme au solitaire |
+| glisser la bande de f₀ | rien | la première pile se déplace |
+| lâcher une pile sur la bande de la carte d'où elle vient | rien | L(a) est retiré : la pile se remet sur a |
+| × d'une place vide | rien | L(a) est retiré |
+| R, « ranger » dans l'en-tête | rien | L est vidée : une seule pile, à sa place de départ |
+
+Il en découle que :
+- il y a exactement une carte par fonction en cours, et aucune autre ;
+- chaque carte est posée sur celle qui l'appelle, ou commence une pile ;
+- la carte courante est toujours la carte du dessus de la dernière pile ;
+- déplacer des cartes ne change jamais le parcours ;
+- L est indexée par l'identité des cartes : remonter le temps retrouve les piles telles qu'elles
+  étaient, et une position dont la carte n'est plus en cours est ignorée.
+
+Une pile à part prend, en sortant de la pile, une largeur d'au moins 480 px, pour qu'on lise deux
+cartes côte à côte. La carte du dessus d'une pile à part se redimensionne par son coin, et toute la
+pile prend sa taille. Comme dans la première pile, une pile montre ses cinq dernières cartes et
+compte les autres. Un clic sur la bande de la carte du dessus d'une pile qui n'est pas la
+dernière y ramène, et ses appels n'y sont pas des liens. Une pile touchée passe devant les autres.
+La disposition est gardée au rechargement.
 
 **Les commentaires à part.** Le pourquoi d'une fonction, le commentaire qui va avec elle, est un
 post-it collé en haut de sa carte, toujours visible (rose quand il manque). Par défaut, une carte montre le code seul : les lignes qui ne sont que
@@ -81,9 +103,8 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
 | profondeur de la lecture automatique | + et − | gâchettes |
 | choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée | — |
 | commentaires en bulles ou dans le code | B | — |
-| déplacer une carte, hors de la pile ou sur la table | glisser sa bande | — |
-| retirer une carte visitée | sa croix × | — |
-| ranger : les cartes du parcours dans la pile, les visitées retirées | R, « ranger » dans l'en-tête | — |
+| une pile à part, la déplacer, la remettre sur sa carte | glisser une bande (voir la table plus haut) | — |
+| une seule pile | R, « ranger » dans l'en-tête | — |
 
 Un clic sur un nom souligné va à ce pas et y entre ; un clic sur une carte du dessous sort
 jusqu'à elle.
@@ -102,9 +123,15 @@ se rejoue au même endroit, que sortir d'une fonction (↑, la croix, ou → apr
 ramène l'appelante sur la ligne de l'appel, marqué parcouru, que cinq cartes au plus sont
 montrées et les autres comptées, qu'aucun commentaire n'est perdu quand on les met à part (chaque
 ligne de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée,
-la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), qu'une carte
-déplacée par sa bande est la carte elle-même (une carte par fonction en cours, et une seule, à
-chaque pas), laisse le parcours tel qu'il était et continue de le suivre, reste sur la table,
-visitée, quand on sort de sa fonction, jusqu'à sa croix ou R, est reprise là où elle est quand
-on entre de nouveau dans le même appel, qu'un clic sur la bande d'une carte
-du dessous, dans la pile ou posée, y ramène toujours, et qu'une longue lecture automatique ne lève pas d'erreur.
+la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), qu'à
+chaque pas, sur ce qui est dessiné, il y a une carte par fonction en cours et aucune autre, que
+chaque carte est posée sur celle qui l'appelle (décalée de 16 px et 34 px) ou commence la pile
+suivante, que la carte courante est sur le dessus de la dernière pile, que chaque pile montre
+ses cinq dernières cartes et compte les autres, qu'il y a un fil par pile à part et pour la place
+vide, que déplacer des cartes ne change jamais le parcours (bandes glissées au hasard, piles
+remises sur leur carte, R), qu'une carte sortie du milieu d'une pile emmène celles posées sur
+elle, qu'un appel fait depuis une carte à part se pose sur elle, qu'une pile vidée laisse sa
+place, où s'ouvre l'appel suivant de sa carte, que remonter le temps retrouve les piles, qu'une
+pile lâchée sur la bande de sa carte s'y remet, qu'une pile à part se déplace entière par sa
+première carte, que la croix d'une place la retire, que R refait une seule pile, qu'un clic sur
+la bande d'une carte du dessous y ramène toujours, et qu'une longue lecture automatique ne lève pas d'erreur.
