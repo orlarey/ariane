@@ -39,6 +39,17 @@ plusieurs : c'est un pas, gardé dans le temps. Au premier et au dernier appel, 
 et rien ne bouge. Entrée entre dans l'appel de la ligne ; sur une ligne sans appel, rien. ⌘Z
 (Ctrl+Z) remonte le temps d'un mouvement, ⌘⇧Z (Ctrl+Maj+Z) le rejoue.
 
+**Tout ce qui concerne une carte est sur la carte.** Son pourquoi est un post-it collé en haut
+(voir plus bas). Un second post-it, dynamique, suit le curseur de la carte au front : accroché à la
+ligne lue, à droite de la carte (sous la ligne quand elle va trop loin), il dit l'appel de cette
+ligne : la fonction où il mène et comment elle a été trouvée, la première phrase de son pourquoi
+(ou « pourquoi manquant »), son nombre de pas, une récursion, les conditions qui le gardent dans le
+texte (non évaluées) ; pour un appel virtuel, les méthodes possibles, qu'un clic choisit ; « déjà
+parcouru » ou « dernier appel » quand c'est le cas. En bulles, il porte aussi les commentaires de la
+ligne. Sur une ligne sans appel ni commentaire, il n'y en a pas. Ce qui ne concerne aucune carte
+est dans l'en-tête (le nombre de piles et de cartes, l'état de la lecture automatique et sa
+profondeur) ou dans la bande du parcours (l'état du temps où l'on est).
+
 Fermer la carte au front, par Échap ou par sa croix, ferme aussi les cartes ouvertes depuis elle,
 et ramène dans la carte d'où on l'a ouverte, telle qu'on l'a laissée, sur la ligne de l'appel,
 comme un débogueur qui finit une fonction : l'appel y est marqué « ✓ parcouru », → passe à l'appel
@@ -96,8 +107,9 @@ réduisent à une. Les numéros restent ceux du fichier : un saut dit qu'un comm
 bloc de lignes de commentaire va avec la ligne de code qui le suit (ce dont il parle), un
 commentaire de fin de ligne avec sa ligne ; une ligne qui a des commentaires est marquée ❝ dans la
 marge. La bulle de la ligne du curseur s'affiche d'elle-même, à droite de la carte, reliée à la
-ligne par des pointillés (sous la ligne quand celle-ci est trop longue) ; le pointeur sur une autre
-ligne montre la sienne. Une ligne qui continue une instruction montre les commentaires du début de
+ligne par des pointillés (sous la ligne quand celle-ci est trop longue), dans le post-it de la ligne
+lue ; le pointeur sur une autre ligne qui a des commentaires montre les siens, et le post-it de la
+ligne lue revient quand il la quitte. Une ligne qui continue une instruction montre les commentaires du début de
 l'instruction. Dans la bulle, les lignes qui se suivent sont rejointes en paragraphes, et une ligne
 qui se lit comme du code (finie par `;`, `{` ou `}`) est gardée telle quelle. La touche B (ou le
 bouton de l'en-tête) remet les commentaires dans le code, pour comparer.
@@ -150,6 +162,8 @@ par sa croix ou après le dernier appel, amener une carte au front d'un clic, fe
 par sa croix, glisser des cartes et des piles, les poser sur une autre pile, R) et vérifie :
 
 - que le parcours est défait en remontant le temps et se rejoue au même endroit ;
+- que le post-it de la ligne lue dit l'appel de la ligne, ou rien sur une ligne sans appel, et
+  les méthodes d'un appel virtuel, avec les commentaires en bulles comme dans le code ;
 - que fermer le front ferme les cartes ouvertes depuis lui et ramène son parent sur la ligne de
   l'appel, marqué parcouru ; qu'un clic amène la carte au front sans rien fermer ; qu'Entrée ouvre
   une carte depuis le front sans fermer les autres chemins, ou ramène la carte de cet appel si elle

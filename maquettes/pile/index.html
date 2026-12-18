@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ariane — maquette : la pile de cartes</title>
-<meta name="claude:search" content="Une maquette d'Ariane : un parcours simulé, pas à pas, du compilateur Faust (générateur ocpp), comme dans un débogueur. Chaque fonction en cours est une carte ; la carte de la fonction appelée vient devant celle de l'appelante, et le parcours entier se dessine dans le temps comme un graphe de flammes. On avance aux flèches du clavier ou à la manette, et l'on revient en arrière dans le temps. Pile d'appels illustrée, lecteur de code, visite guidée d'un compilateur.">
+<meta name="claude:search" content="Une maquette d'Ariane : un parcours simulé, pas à pas, du compilateur Faust (générateur ocpp), comme dans un débogueur. Chaque fonction ouverte est une carte, posée sur une table où plusieurs chemins restent ouverts ; tout ce qui concerne une carte est sur la carte, et le parcours entier se dessine dans le temps comme un graphe de flammes. On avance aux flèches du clavier ou à la manette, et l'on revient en arrière dans le temps. Pile d'appels illustrée, lecteur de code, visite guidée d'un compilateur.">
 <link rel="stylesheet" href="pile.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
   <h1>Ariane <span class="sub">maquette : la table à cartes</span></h1>
   <p id="source"></p>
   <p class="keys">↑ ↓ ligne précédente, suivante · ← → appel précédent, suivant · Entrée entrer dans l'appel · Échap ou × fermer la carte ·
-    ⌘Z ou Ctrl+Z revenir en arrière (⌘⇧Z ou Ctrl+Maj+Z refaire) · Espace lecture automatique · + − profondeur de la lecture · 1–9 choisir une méthode ·
+    ⌘Z ou Ctrl+Z revenir en arrière (⌘⇧Z ou Ctrl+Maj+Z refaire) · Espace lecture automatique (<span id="playstate"></span>) · + − sa profondeur · 1–9 choisir une méthode ·
     clic sur une carte : au front · glisser une bande : déplacer la carte seule (Maj : toute sa pile), la lâcher sur une pile l'y pose · le parcours se glisse par sa bande · appuyer sur une pile ou le parcours : au premier plan · R une seule pile ·
     B <button id="bubbles" type="button" class="switch" title="les commentaires dans le code, ou à part, dans des bulles (B)"></button>
     <span id="tablebar" hidden>· <span id="tablecount"></span> <button id="tidy" type="button" class="switch" title="une seule pile de nouveau (R)">ranger</button></span></p>
@@ -21,7 +21,6 @@
 </header>
 <main>
   <section id="stage" aria-label="la pile des appels"><div id="pile"></div></section>
-  <aside id="sheet" aria-label="le pas au curseur"></aside>
   <section id="trail" aria-label="le parcours"></section>
 </main>
 <div id="chooser" class="overlay" hidden></div>

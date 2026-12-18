@@ -210,11 +210,11 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   };
 
   // What is read after a key: the line read and its call, the time, the walk,
-  // the depth, the title of the sheet, the lines shown in the card at the front.
+  // the depth, the call in the post-it of the line, the lines shown in the card at the front.
   const R = () => ev(() => ({
     rd: window.maquette.reading(), t: window.maquette.time().now, sig: window.maquette.signature(),
     st: window.maquette.state(), choosing: window.maquette.choosing(),
-    h2: (document.querySelector("#sheet h2") || {}).textContent || "",
+    pi: window.maquette.postit(),
     shown: [...document.querySelectorAll("#pile .card.top pre .ln")].map((x) => Number(x.dataset.i)),
     progress: (document.querySelector("#pile .card.top .progress") || {}).textContent || "",
   }));
@@ -558,8 +558,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
       check(b.t === a.t && b.sig === a.sig, "up and down leave the walk and the time as they were");
       check(b.rd.marked === b.rd.index, `the line marked is the line read (${b.rd.marked}, ${b.rd.index})`);
       check(b.rd.here === null || b.rd.here === b.rd.step, "the call marked is the call of the line");
-      check(b.rd.step === null ? b.h2.startsWith("Ligne " + b.rd.line + " : aucun appel")
-                               : b.h2.startsWith("Au curseur, l. " + b.rd.line + " : " + b.rd.name), `the sheet says the line: ${b.h2}`);
+      check(b.rd.step === null ? b.pi === null : !!b.pi && b.pi.k === b.rd.step && b.pi.head.startsWith("l. " + b.rd.line + " · "),
+            `the post-it of the line says its call, or nothing on a line without one: ${JSON.stringify(b.pi)}`);
       if (b.rd.index === a.rd.index) {             // at the end, nothing moves
         check(b.rd.index === (dir > 0 ? b.shown[b.shown.length - 1] : b.shown[0]), "up and down stop at the last line and the first");
         return b;
@@ -634,6 +634,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   if (r2.choosing) {
     forked = true;
     const methods = r2.choosing;
+    check(!!r1.pi && r1.pi.methods.join() === methods.slice(0, 9).join(), `the post-it of a virtual call lists its methods (${r1.pi && r1.pi.methods.length})`);
     r2 = await press("Escape");
     check(!r2.choosing && r2.sig === r1.sig && r2.st.length === 1, "Escape closes the chooser, and only it");
     await press("Enter");
@@ -739,10 +740,13 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   const inPlace = await ev(() => ({
     on: window.maquette.bubbles(), info: window.maquette.noteInfo(),
     shown: document.querySelectorAll("#pile .card.top pre .ln").length,
-    bubbles: document.querySelectorAll("#pile .card.top .bubble").length,
+    comments: document.querySelectorAll("#pile .card .bubble .comment").length,
+    pi: window.maquette.postit(), rd: window.maquette.reading(),
   }));
-  check(!inPlace.on && inPlace.shown === inPlace.info.lines && inPlace.bubbles === 0,
-        `B: comments in place, ${inPlace.shown} of ${inPlace.info.lines} lines`);
+  check(!inPlace.on && inPlace.shown === inPlace.info.lines && inPlace.comments === 0,
+        `B: comments in place, ${inPlace.shown} of ${inPlace.info.lines} lines, none in a post-it`);
+  check(inPlace.rd.step === null ? inPlace.pi === null : !!inPlace.pi && inPlace.pi.k === inPlace.rd.step,
+        "B: the post-it of the line read still says its call");
   await page.keyboard.press("b");
   check(await ev(() => window.maquette.bubbles()), "B again: bubbles");
   console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +

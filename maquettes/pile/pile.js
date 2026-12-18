@@ -29,8 +29,12 @@
 // A press on a card brings its pile over the others. R makes one pile again, and
 // puts the trail back in its place.
 //
-// The comments are shown apart from the code by default: the code alone, each
-// comment in a bubble beside the line it goes with (B shows them in place again).
+// Everything about a card is on the card: its pourquoi on a post-it at its top;
+// on the card at the front, a post-it at the line read says the call on it (where
+// it goes, why, its steps, its conditions; the methods of a virtual call). The
+// comments are shown apart from the code by default: the code alone, each
+// comment in that post-it, beside the line it goes with (B shows them in place
+// again). What concerns no card is in the header, and the time in the trail.
 //
 // Keys, on the card at the front. Up and down move the reader from line to line
 // (the lines shown: in bubbles, the comment lines are skipped); that is a view,
@@ -405,7 +409,7 @@
     $("bubbles").textContent = bubbles ? "Commentaires : en bulles" : "Commentaires : dans le code";
     $("bubbles").setAttribute("aria-pressed", bubbles ? "true" : "false");
     renderPile();
-    renderSheet();
+    renderState();
     renderTrail();
   }
 
@@ -550,6 +554,13 @@
         if (!c) { c = makeCard(f); cards.set(id, c); box.append(c.el); isNew = true; }
         if (c.frame !== f) { fill(c.el, f); c.frame = f; }
         markLines(c.el, f, id === S.front);
+        // The post-it of the line read, on the card at the front; on a card that
+        // was at the front, the comments of its line alone again.
+        if (id === S.front || c.atFront !== (id === S.front)) {
+          c.atFront = id === S.front;
+          const pre = c.el.querySelector("pre");
+          if (pre && pre.isConnected) showNote(pre, f.fn, pre.querySelector(".ln.cur"));
+        }
         const cls = c.el.classList, last = j === q.ids.length - 1;
         c.el.dataset.pile = String(k);
         c.el.dataset.at = String(rank.get(id));        // its rank on the table, in the order of opening
@@ -724,7 +735,7 @@
         const target = Math.max(0, cur.offsetTop + cur.offsetHeight / 2 - lines.clientHeight / 2);
         lines.scrollTo({ top: target, behavior: scroll === null ? "auto" : "smooth" });
       }
-      if (bubbles) showNote(lines, f.fn, cur);
+      showNote(lines, f.fn, cur);
     });
   }
 
@@ -751,7 +762,6 @@
     pre.querySelectorAll("a.call.here").forEach((x) => x.classList.remove("here"));
     const a = k === null ? null : pre.querySelector(`a.call[data-k="${k}"]`);
     if (a) a.classList.add("here");
-    if (bubbles && was && was !== line && pre.isConnected) showNote(pre, f.fn, line);
     return line;
   }
 
@@ -766,8 +776,7 @@
     markCursor();
     return true;
   }
-  // The card at work marked again, its line kept in sight, its bubble shown; the
-  // sheet and the threads follow.
+  // The card at work marked again, its line kept in sight, its post-it shown.
   function markCursor() {
     const f = top(), c = cards.get(f.id);
     if (!c) return;
@@ -776,9 +785,8 @@
       const h = line.offsetHeight, m = 2 * h, y = line.offsetTop;
       if (y - m < pre.scrollTop) pre.scrollTop = Math.max(0, y - m);
       else if (y + h + m > pre.scrollTop + pre.clientHeight) pre.scrollTop = y + h + m - pre.clientHeight;
-      if (bubbles) showNote(pre, f.fn, line);
+      showNote(pre, f.fn, line);
     }
-    renderSheet();
   }
 
   // ---- the lines of a body, and its comments -------------------------------------------
@@ -914,12 +922,12 @@
       line.append(tx);
       pre.append(line);
     });
+    pre.append(el("div", { class: "leader", hidden: "" }), el("div", { class: "bubble", hidden: "" }));
     if (bubbles) {
-      pre.append(el("div", { class: "leader", hidden: "" }), el("div", { class: "bubble", hidden: "" }));
       let timer = null;
       const showSoon = (line) => {
         clearTimeout(timer);
-        timer = setTimeout(() => showNote(pre, f.fn, line || pre.querySelector(".ln.cur")), 90);
+        timer = setTimeout(() => showNote(pre, f.fn, line || pre.querySelector(".ln.cur"), !!line), 90);
       };
       pre.addEventListener("mouseover", (e) => {
         if (e.target.closest(".bubble")) { clearTimeout(timer); return; }
@@ -931,33 +939,80 @@
     return pre;
   }
 
-  // The bubble of a line, at the right of the card, level with the line and tied
-  // to its end by a dotted leader; under the line when the line reaches it. None
-  // when the line has no comment.
-  // A card narrowed (laid out of the pile) or resized by its corner: its bubble
+  // The post-it of a line, at the right of the card, level with the line and
+  // tied to its end by a dotted leader; under the line when the line reaches it.
+  // On the card at the front, at the line the reader is on, it says the call on
+  // that line: the function it goes to, why (the first sentence of its
+  // pourquoi), how many steps it has, the conditions around it in the text; for
+  // a virtual call, the methods to choose from. In bubbles, it also carries the
+  // comments of the line. On the other cards it carries the comments of their
+  // line, and the pointer resting on a line with comments shows them; nothing on
+  // a line with neither.
+  // A card narrowed (laid out of the pile) or resized by its corner: its post-it
   // placed again, beside or under its line.
   const resized = new ResizeObserver((entries) => {
     for (const { target: pre } of entries) {
-      const line = pre.querySelector(".ln.shown");
-      if (bubbles && line && pre.isConnected) showNote(pre, Number(pre.dataset.fn), line);
+      const line = pre.querySelector(".ln.shown") || pre.querySelector(".ln.cur");
+      if (line && pre.isConnected) showNote(pre, Number(pre.dataset.fn), line, !line.classList.contains("cur"));
     }
   });
-  function showNote(pre, fn, line) {
+  // The call on the line the reader is on, in the card at the front: its part of the post-it.
+  function callNote(f) {
+    const k = selectedStep(f), ss = steps(f.fn);
+    if (k === null) return null;
+    const s = ss[k], r = resolve(s, f);
+    const box = el("div", { class: "call", "data-k": String(k) }, el("div", { class: "head" },
+      "l. " + s.l + " · " + (r.choices ? "appel virtuel de " + s.n : "appel") + (s.r ? " (passée comme valeur)" : "")));
+    if (r.choices) {
+      box.append(el("p", {}, "Appel virtuel : " + r.choices.length + " méthodes possibles ; "
+        + (r.hint ? "l'objet est au moins un " + r.hint + ", sans plus de certitude" : "la classe de l'objet n'est pas connue")
+        + ". Entrée ouvre le choix."));
+      const ol = el("ol", { class: "alts" });
+      r.choices.slice(0, 9).forEach((m, i) => ol.append(el("li", { class: "alt", onclick: (e) => { e.stopPropagation(); enter(i, k); } }, F[m].q)));
+      box.append(ol);
+      if (r.choices.length > 9) box.append(el("p", { class: "absent" }, "… et " + (r.choices.length - 9) + " autres, dans le choix"));
+    } else {
+      box.append(el("p", { class: "fn" }, el("b", {}, F[r.fn].q), r.how ? el("span", { class: "absent" }, " — " + r.how) : null));
+      box.append(why(r.fn, false));
+      const n = steps(r.fn).length;
+      box.append(el("p", { class: "steps" }, (n ? n + " pas" : "aucun pas") + (onPile(r.fn) ? " ; déjà sur le chemin : récursion" : "")));
+    }
+    if (s.g) box.append(el("div", { class: "if" }, "si, dans le texte (non évalué) :"), guardList(s.g));
+    if (k === f.cursor && f.done) box.append(el("p", { class: "absent" }, "déjà parcouru : Entrée y entre de nouveau"));
+    if (k === ss.length - 1) {
+      const p = pile(), caller = p.length > 1 ? p[p.length - 2] : null;
+      box.append(el("p", { class: "absent" }, caller
+        ? "dernier appel de la fonction ; Échap ramène dans " + F[caller.fn].q + ", sur la ligne de l'appel"
+        : "dernier appel de la fonction d'entrée : la simulation finit ici"));
+    }
+    return box;
+  }
+  function showNote(pre, fn, line, hover) {
     const bubble = pre.querySelector(".bubble"), leader = pre.querySelector(".leader");
     if (!bubble) return;
-    const sp = split(fn), rec = F[fn];
+    const sp = split(fn), rec = F[fn], f = top(), c = cards.get(f.id);
+    const atFront = !!c && c.el.contains(pre) && f.fn === fn;
+    const at = pre.querySelector(".ln.cur");
+    // A line without comments under the pointer: the post-it of the line read stays.
+    if (hover && line && (!bubbles || noteFor(sp, Number(line.dataset.i)) === null)) line = at;
     const i = line ? Number(line.dataset.i) : -1;
-    const j = i >= 0 ? noteFor(sp, i) : null;
+    const j = bubbles && i >= 0 ? noteFor(sp, i) : null;
+    const call = atFront && line && line === at ? callNote(f) : null;
     pre.querySelectorAll(".ln.shown").forEach((x) => x.classList.remove("shown"));
-    if (j === null) { bubble.hidden = true; leader.hidden = true; return; }
-    const at = sp.notes.get(j);
-    const from = rec.l + at[0], to = rec.l + at[at.length - 1];
-    const head = "commentaire" + (to > from ? "s des l. " + from + "–" + to : " de la l. " + from)
-      + (j !== i ? ", pour l'instruction de la l. " + (rec.l + j) : "");
-    bubble.replaceChildren(el("div", { class: "head" }, head),
-      ...paragraphs(sp, at).map((p) => el(p.code ? "code" : "p", {}, p.text)));
+    if (j === null && call === null) { bubble.hidden = true; leader.hidden = true; return; }
+    const parts = call ? [call] : [];
+    if (j !== null) {
+      const notes = sp.notes.get(j);
+      const from = rec.l + notes[0], to = rec.l + notes[notes.length - 1];
+      const head = "commentaire" + (to > from ? "s des l. " + from + "–" + to : " de la l. " + from)
+        + (j !== i ? ", pour l'instruction de la l. " + (rec.l + j) : "");
+      parts.push(el("div", { class: "comment" }, el("div", { class: "head" }, head),
+        ...paragraphs(sp, notes).map((q) => el(q.code ? "code" : "p", {}, q.text))));
+    }
+    bubble.replaceChildren(...parts);
+    bubble.classList.toggle("of-call", !!call);
     bubble.hidden = false;
-    line.classList.add("shown");
+    if (line !== at) line.classList.add("shown");
     const W = pre.clientWidth;
     const width = Math.round(Math.min(460, Math.max(240, W * 0.42)));
     bubble.style.width = width + "px";
@@ -1148,7 +1203,8 @@
     plain(pos, text.length);
   }
 
-  // ---- the sheet: the step at the cursor ------------------------------------------------------
+  // ---- the state of the table, in the header ------------------------------------------------
+  // The conditions around a call, in the text; a long chain of « else if » shortened.
   function guardList(g) {
     const texts = g.map((i) => M.guards[i]);
     const outList = [];
@@ -1161,69 +1217,17 @@
     return el("ul", { class: "guards" }, ...outList.map((t) => el("li", {}, t)));
   }
 
-  function renderSheet() {
-    const p = pile(), f = top(), ss = steps(f.fn);
-    const sheet = $("sheet");
-    const parts = [];
-    const caller = p.length > 1 ? p[p.length - 2] : null;
-    const back = caller ? el("p", {}, "Échap ramène dans ", el("b", {}, F[caller.fn].q),
-      ", sur la ligne de l'appel" + (f.via ? " (l. " + f.via.l + ")" : "") + ".") : null;
-    const sel = selectedStep(f);
-    if (!ss.length) {
-      parts.push(el("h2", {}, "Aucun appel dans " + F[f.fn].q));
-      parts.push(el("p", {}, "Son corps n'appelle aucune fonction de la tranche ; ↑ ↓ en parcourent les lignes."));
-      if (back) parts.push(back);
-    } else if (sel === null) {
-      parts.push(el("h2", {}, "Ligne " + (F[f.fn].l + readingIndex(f)) + " : aucun appel"));
-      parts.push(el("p", {}, "→ va à l'appel suivant, ← au précédent ; Entrée n'ouvre rien sur cette ligne."));
-      if (back) parts.push(back);
-    } else {
-      const s = ss[sel];
-      const r = resolve(s, f);
-      parts.push(el("h2", {}, "Au curseur, l. " + s.l + " : " + s.n + (s.r ? " (passée comme valeur)" : "")));
-      const dl = el("dl", {});
-      const add = (t, ...d) => dl.append(el("dt", {}, t), el("dd", {}, ...d));
-      if (r.choices) {
-        add("Appel virtuel", r.choices.length + " méthodes possibles ; "
-          + (r.hint ? "l'objet est au moins un " + r.hint + ", sans plus de certitude" : "la classe de l'objet n'est pas connue")
-          + ". Entrée ouvre le choix.");
-        const ul = el("ul", {});
-        r.choices.slice(0, 12).forEach((a, i) => ul.append(el("li", { class: "alt", onclick: () => enter(i, sel) },
-          (i < 9 ? (i + 1) + ". " : "") + F[a].q)));
-        if (r.choices.length > 12) ul.append(el("li", {}, "… et " + (r.choices.length - 12) + " autres"));
-        add("Méthodes", ul);
-      } else {
-        add("Fonction", el("b", {}, F[r.fn].q), r.how ? el("div", { class: "absent" }, r.how) : null);
-        add("Pourquoi", why(r.fn, false));
-        add("Ses pas", String(steps(r.fn).length) + (onPile(r.fn) ? " — déjà sur la pile : récursion" : ""));
-      }
-      if (s.g) add("Si", guardList(s.g), el("div", { class: "absent" }, "conditions du texte, non évaluées"));
-      parts.push(dl);
-      if (sel === f.cursor && f.done) parts.push(el("p", { class: "absent" }, "Appel déjà parcouru : "
-        + (sel < ss.length - 1 ? "→ passe à l'appel suivant, " : "") + "Entrée y entre de nouveau."));
-      if (sel === ss.length - 1) {
-        if (back) parts.push(el("p", {}, "C'est le dernier appel de la fonction. ", ...back.childNodes));
-        else parts.push(el("p", {}, "C'est le dernier appel de la fonction d'entrée : la simulation finit ici."));
-      }
-    }
-    parts.push(el("h3", {}, "Le chemin du front"));
-    parts.push(el("p", {}, p.length + (p.length > 1 ? " cartes" : " carte") + ", de l'entrée au front, au liseré vert de plus en plus clair ; parcours : "
-      + (now + 1) + " état(s)" + (times.length > now + 1 ? ", " + (times.length - now - 1) + " défait(s)" : "") + "."));
-    parts.push(el("h3", {}, "La table"));
-    const S = cur(), k = drawn.length, open = S.frames.length, others = open - p.length;
-    const arranged = k > 1 || others > 0 || heaps.get(0) === undefined || heaps.get(0).left !== MARGIN || heaps.get(0).top !== MARGIN;
-    parts.push(el("p", arranged ? {} : { class: "absent" }, open + (open > 1 ? " cartes ouvertes" : " carte ouverte") + " en " + k + (k > 1 ? " piles" : " pile")
-      + (others ? ", dont " + others + " sur d'autres chemins, sans liseré" : "") + ". "
-      + "Un clic sur une carte l'amène au front ; Entrée ouvre un appel depuis le front, sans fermer les autres chemins. "
-      + "Glisser la bande d'une carte la déplace seule (Maj : toute sa pile) ; la lâcher sur la bande d'une autre pile l'y pose. "
-      + "R, ou « ranger » dans l'en-tête, refait une seule pile."));
-    // In the header, which the cards never cover: how many piles, and making one again.
+  // In the header, which the cards never cover: the piles and the cards open, and
+  // making one pile again; the automatic walk, and its depth.
+  function renderState() {
+    const S = cur(), k = drawn.length, open = S.frames.length, others = open - pile().length;
+    const arranged = k > 1 || others > 0 || heaps.get(0) === undefined || heaps.get(0).left !== MARGIN
+      || heaps.get(0).top !== MARGIN || trailBox.left !== null;
     $("tablebar").hidden = !arranged;
-    $("tablecount").textContent = k + (k > 1 ? " piles" : " pile") + ", " + open + (open > 1 ? " cartes" : " carte");
-    parts.push(el("h3", {}, "La lecture automatique"));
-    parts.push(el("p", { class: playing ? "play" : "" }, (playing ? "en cours" : "arrêtée") + " ; elle entre dans les appels jusqu'à la profondeur "
-      + depthLimit + " (+ et − la changent), saute les fonctions sans pas et les récursions, et s'arrête devant un appel virtuel à choisir."));
-    sheet.replaceChildren(...parts);
+    $("tablecount").textContent = k + (k > 1 ? " piles" : " pile") + ", " + open + (open > 1 ? " cartes" : " carte")
+      + (others ? ", dont " + others + " sur d'autres chemins" : "");
+    $("playstate").textContent = (playing ? "en cours" : "arrêtée") + ", profondeur " + depthLimit;
+    $("playstate").classList.toggle("play", !!playing);
   }
 
   // ---- the trail: every state of the walk, over time -----------------------------------------
@@ -1278,6 +1282,7 @@
     });
     $("trail").replaceChildren(el("div", { class: "title", title: "glisser : déplacer le parcours ; son bord droit l'élargit, une fois déplacé ; R le remet à sa place" },
       el("span", { class: "name" }, "Le parcours"),
+      el("span", { class: "count" }, "état " + (now + 1) + " sur " + T + (T > now + 1 ? ", " + (T - now - 1) + " défait" + (T - now - 1 > 1 ? "s" : "") : "") + " · "),
       "le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
   }
 
@@ -1430,9 +1435,20 @@
       return { frames: S.frames.length, cards: els.length, each: S.frames.every((f) => cards.has(f.id) && els.includes(cards.get(f.id).el)) };
     },
     bubbles: (on) => { if (on !== undefined && !!on !== bubbles) toggleBubbles(); return bubbles; },
+    // The comments in the post-it of the card at the front, if it shows some.
     note: () => {
       const b = document.querySelector("#pile .card.top .bubble");
-      return b && !b.hidden ? b.textContent : null;
+      const c = b && !b.hidden && b.querySelector(".comment");
+      return c ? c.textContent : null;
+    },
+    // The call in the post-it of the card at the front: its line, its rank among the steps, its head and function.
+    postit: () => {
+      const b = document.querySelector("#pile .card.top .bubble");
+      const c = b && !b.hidden && b.querySelector(".call");
+      if (!c) return null;
+      const fn = c.querySelector(".fn b");
+      return { k: Number(c.dataset.k), head: c.querySelector(".head").textContent, fn: fn ? fn.textContent : null,
+               methods: [...c.querySelectorAll(".alts li")].map((x) => x.textContent), below: b.classList.contains("below") };
     },
     // The comments of the function on top: how many lines carry some, how many
     // lines it has, whether the line at the cursor has a bubble to show.

@@ -22,12 +22,9 @@ header h1 .sub { font-weight: 400; color: var(--muted); font-size: 0.95rem; }
 /* a card brought in from the right, or taken away there, passes beyond the window:
    clipped there, with no scrolling (clip makes no scroll container) */
 main { overflow-x: clip; position: relative; --card-h: min(74vh, 780px); }
-main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template-rows: auto auto;
+main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto;
        gap: 0.8rem; padding: 0.8rem 1rem; }
 #stage { grid-column: 1; grid-row: 1; min-width: 0; }
-#sheet { grid-column: 2; grid-row: 1 / span 2; background: #fff; border: 1px solid var(--line); border-radius: 6px;
-         padding: 0.6rem 0.8rem; font-size: 0.88rem; align-self: start; position: sticky; top: 0.5rem;
-         max-height: calc(100vh - 2rem); overflow-y: auto; }
 #trail { grid-column: 1; grid-row: 2; min-width: 0; background: #fff; border: 1px solid var(--line);
          border-radius: 6px; padding: 0.4rem 0.6rem; }
 
@@ -129,23 +126,27 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
                background: #f6f1df; border-radius: 3px; padding: 0.05rem 0.3rem; margin: 0.15rem 0; }
 .leader { position: absolute; z-index: 1; height: 0; border-top: 1px dotted #c9a73a; pointer-events: none; }
 .bubble[hidden], .leader[hidden] { display: none; }
+/* the post-it of the line read, on the card at the front: the call on the line
+   (where it goes, why, its steps, its conditions; the methods of a virtual call),
+   then the comments of the line */
+.bubble .call .head { color: #0b57d0; }
+.bubble .call .fn { margin: 0.1rem 0 0.15rem; }
+.bubble .call .why { font-size: 0.82rem; }
+.bubble .call .steps { margin: 0.15rem 0 0; font-size: 0.75rem; color: var(--muted); }
+.bubble .call .if { margin-top: 0.25rem; font-size: 0.72rem; color: #7a5c00; }
+.bubble .call .absent { margin: 0.2rem 0 0; font-size: 0.75rem; }
+.bubble .alts { margin: 0.2rem 0; padding-left: 1.4rem; }
+.bubble .alts li.alt { cursor: pointer; }
+.bubble .alts li.alt:hover { text-decoration: underline; }
+.bubble .call + .comment { border-top: 1px dashed #e3d39b; margin-top: 0.35rem; padding-top: 0.3rem; }
 header .switch { font: inherit; font-size: 0.78rem; padding: 0.05rem 0.45rem; border: 1px solid #c9b46a; border-radius: 10px;
                  background: #fffdf4; color: #6b5400; cursor: pointer; }
 header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9cf; color: #444; }
 
-/* the sheet */
-#sheet h2 { font-size: 0.95rem; margin: 0.1rem 0 0.4rem; }
-#sheet h3 { font-size: 0.85rem; margin: 0.8rem 0 0.2rem; color: var(--muted); font-weight: 600; }
-#sheet dl { margin: 0.3rem 0; }
-#sheet dt { font-weight: 600; margin-top: 0.35rem; }
-#sheet dd { margin: 0 0 0 0.7rem; }
-#sheet ul { margin: 0.2rem 0; padding-left: 1.1rem; }
-#sheet .guards { list-style: none; padding-left: 0.2rem; font-family: ui-monospace, Menlo, monospace; font-size: 0.76rem; }
-#sheet .absent { color: var(--muted); font-style: italic; }
-#sheet .play { font-weight: 600; color: #1a7f37; }
-#sheet a { color: #0b57d0; }
-#sheet .alt { cursor: pointer; }
-#sheet .alt:hover { text-decoration: underline; }
+/* what goes with no card: the state of the automatic walk, in the header */
+#playstate.play { font-weight: 600; color: #1a7f37; }
+.absent { color: var(--muted); font-style: italic; }
+.guards { list-style: none; padding-left: 0.2rem; margin: 0.1rem 0; font-family: ui-monospace, Menlo, monospace; font-size: 0.74rem; }
 
 /* the trail: the whole walk so far, as a flame chart over time. A window of the
    table: in its place below the pile until its band drags it, then where it was
@@ -157,6 +158,7 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 #trail > .title { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem;
                   cursor: grab; user-select: none; touch-action: none; }
 #trail > .title .name { font-weight: 600; color: var(--ink); margin-right: 0.4rem; }
+#trail > .title .count { color: #6b5400; }
 #trail.moving, #trail.moving > .title { cursor: grabbing; }
 #trail svg { width: 100%; height: auto; display: block; cursor: crosshair; }
 #trail rect { stroke: #fff; stroke-width: 0.6; }
@@ -175,11 +177,8 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 .nudge { animation: nudge 160ms; }
 @keyframes nudge { 33% { transform: translateX(4px); } 66% { transform: translateX(-4px); } }
 
-/* a narrow pane: the sheet goes below the pile */
+/* a narrow pane: shorter cards */
 @media (max-width: 900px) {
-  main { grid-template-columns: minmax(0, 1fr); }
-  #sheet { grid-column: 1; grid-row: 3; position: static; max-height: none; }
-  #trail { grid-row: 2; }
   main { --card-h: 70vh; }
 }
 @media (prefers-reduced-motion: reduce) {

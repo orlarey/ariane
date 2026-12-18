@@ -39,10 +39,11 @@ conditions, et ses lignes, où le nom de chaque fonction appelée mène au pas c
 marque « il manque un commentaire », avec une note ; L ouvre la liste, qu'on exporte en Markdown
 pour une session de Claude Code ou de VS Code.
 
-**Une maquette : la pile de cartes.** Sur le compilateur ocpp (entrée `compileOCPP`), un parcours
-simulé du texte, pas à pas comme dans un débogueur : chaque fonction en cours est une carte, la
-carte de l'appelée vient devant celle de l'appelante, et le parcours entier se dessine dans le
-temps. Voir [`maquettes/`](maquettes/).
+**Une maquette : la table à cartes.** Sur le compilateur ocpp (entrée `compileOCPP`), un parcours
+simulé du texte, pas à pas comme dans un débogueur : chaque fonction ouverte est une carte, posée
+sur celle d'où on l'a ouverte ; plusieurs chemins restent ouverts à la fois, un liseré vert marque
+celui de la carte au front, tout ce qui concerne une carte est sur la carte, et le parcours entier
+se dessine dans le temps. Voir [`maquettes/`](maquettes/).
 
 **Étape 1 : le haut du déroulé, tiré de la sortie de `faust -time`.** La page montre l'arbre des
 phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme.
