@@ -3,7 +3,7 @@ title: Voir ce que fait le compilateur
 subtitle: spécification v0, pour discussion, d'un outil qui montre dans un navigateur web la suite des traitements du compilateur Faust, chacun déroulé en ses propres traitements jusqu'aux fonctions et à leurs lignes, en disant à chaque niveau à quoi il sert et comment il est fait
 author: Yann Orlarey
 organization: EMERAUDE (GRAME/INRIA/INSA)
-date: 17 décembre 2026
+date: 17 décembre 2026, révisée le 18 décembre 2026
 document-style: note-a4
 language: fr
 ---
@@ -20,6 +20,7 @@ language: fr
   - **Le paysage** — les couches, le pas courant, ce qu'on voit autour.
   - **Les quatre déplacements** — avancer, reculer, descendre, remonter, et ce qui les défait.
   - **Les sauts** — un nom dans les lignes, la récursion, les autres appels, les marqueurs, la recherche.
+  - **Les noms et leurs définitions** — ce que chaque nom désigne, où il mène, appel ou référence.
   - **Où l'on entre** — la dernière position, le premier changement, un lien, la recherche.
   - **Les touches** — le clavier et la manette.
 - **Les commentaires à écrire** — l'outil sans IA, et la boucle qui fait écrire les commentaires manquants.
@@ -451,8 +452,9 @@ boutons précédent et suivant du navigateur le parcourent, et défont ou refont
 n'importe quel déplacement.
 
 Un nom dans les lignes
-:   dans les lignes d'une fonction, chaque nom est un lien : fonction, type, champ, variable,
-    macro. Au survol, il montre la première phrase de son pourquoi. Un appel de fonction écrit
+:   dans les lignes d'une fonction, et dans tout texte ouvert en suivant un nom, chaque nom est un
+    lien vers la définition de ce qu'il nomme : fonction, type, champ, variable, macro (voir « Les
+    noms et leurs définitions »). Au survol, il montre la première phrase de son pourquoi. Un appel de fonction écrit
     dans les lignes est un sous-pas du pas courant, sauf s'il appelle l'infrastructure : un clic
     y descend, et le paysage suit. Un clic sur tout autre nom (une fonction de l'infrastructure,
     un type, un champ) ouvre sa définition dans la fiche, avec ses commentaires, sans déplacer le
@@ -479,6 +481,135 @@ La recherche
 Le clic
 :   un clic sur un pas du paysage, du plan ou de la carte y saute.
 
+## Les noms et leurs définitions
+
+Une ligne de code nomme des choses du programme : des fonctions, des classes, des champs, des
+variables, des types. La navigation est systématique si chaque nom mène au même endroit, quel que
+soit le texte où il est écrit : à la définition de ce qu'il nomme. Il n'y a qu'une règle, et elle
+vaut dans le corps d'une fonction comme dans la déclaration d'une classe.
+
+::: definition [Entité]
+Une **entité** est une déclaration du projet que libclang résout. Les noms qu'il ne résout pas ne
+désignent pas d'entité : ceux de la bibliothèque standard et des autres bibliothèques, et tout
+nom d'une branche de `#if` que la compilation n'a pas retenue. Ils sont montrés tels quels.
+:::
+
+Les sortes d'entités et les textes sont les constructeurs suivants (des identificateurs, donc sans accents) :
+
+```adt
+Entite ::= Fonction(f)       (* avec un corps dans le projet *)
+         | Classe(c)         (* classe, structure, union *)
+         | Enumeration(t)
+         | Typedef(t)        (* typedef, using *)
+         | Globale(v)
+         | Macro(m)
+         | Champ(c, x)       (* membre donnée de c *)
+         | Methode(c, g)     (* déclarée dans c, sans corps *)
+         | Constante(t, k)   (* de l'énumération t *)
+         | Locale(f, v)      (* locale ou paramètre de f *)
+
+Texte  ::= Corps(f)          (* de la signature à l'accolade *)
+         | Declaration(e)    (* d'une entité qui a un texte *)
+```
+
+Les six premières sortes d'entités ont un texte à elles : on peut les ouvrir. Les quatre dernières
+sont définies dans le texte d'une autre : un champ dans sa classe, une locale dans sa fonction.
+
+::: definition [Définition d'une entité]
+La **définition** déf(e) d'une entité e est un couple (T, l) : le texte T qu'on montre, et la
+ligne l de ce texte où se porte la lecture. Un texte est montré avec le commentaire qui le
+précède.
+:::
+
+```tsv
+entité e	texte T de déf(e)	ligne l de déf(e)
+`Fonction(f)`	`Corps(f)`	la première
+`Classe(c)`, `Enumeration(t)`	`Declaration(c)`, `Declaration(t)`	la première
+`Typedef(t)`, `Globale(v)`, `Macro(m)`	leur déclaration ; pour une globale, celle qui porte son commentaire, sinon sa définition	la sienne
+`Champ(c, x)`, `Methode(c, g)`	`Declaration(c)`	celle de x, celle de g
+`Constante(t, k)`	`Declaration(t)`	celle de k
+`Locale(f, v)`	`Corps(f)`	celle de sa déclaration
+```
+
+Une méthode qui a un corps dans le projet est une `Fonction` : son nom, écrit dans la déclaration de
+sa classe, mène à son corps. Un nom écrit à sa propre définition (le nom d'un champ dans sa
+classe, celui d'une fonction dans sa signature) mène à la ligne où il est : il ne fait que poser
+la lecture.
+
+Soit noms(T) l'ensemble des noms écrits dans un texte T que libclang résout en une entité, et
+résout(n) cette entité. La règle des liens est la suivante :
+
+```inference (Lien)
+n ∈ noms(T)
+---
+lien(n) = \mathsf{déf}(\mathsf{résout}(n))
+```
+
+Tout nom de noms(T) est un lien, et aucun autre nom n'en est un. Un lien est de l'une de deux
+sortes. Soit I l'ensemble des fonctions de l'infrastructure (`extract/infrastructure.txt`), et
+appelé(n) le fait que n est le nom de la fonction appelée par un appel écrit dans un corps, ou
+d'une fonction passée comme valeur (voir « Le modèle »).
+
+```inference (Appel)
+\mathsf{résout}(n) = Fonction(f); \mathsf{appelé}(n); f ∉ I
+---
+sorte(n) = appel
+```
+
+```inference (Référence)
+n ∈ noms(T); ¬(sorte(n) = appel)
+---
+sorte(n) = \mathsf{référence}
+```
+
+Suivre un **appel**, c'est descendre dans le déroulé : un sous-pas dans la vue principale, une
+carte posée et un pas du parcours dans la table à cartes. Suivre une **référence**, c'est un
+détour : la définition s'ouvre, dans la fiche de la vue principale, ou sur une carte posée sur
+celle d'où l'on vient dans la table à cartes ; on en revient à la ligne du nom, par le précédent
+du navigateur ou par Échap. Le parcours automatique ne suit que les appels. La définition d'une
+locale est dans le texte même : la lecture se porte sur sa ligne, sans rien ouvrir.
+
+Quatre choix en découlent :
+
+Un objet
+:   une variable, un paramètre ou un champ mène à sa définition, et non à la classe de son type.
+    Son type est écrit dans sa définition, où il est un lien : la classe de l'objet est à un pas de
+    plus. `gGlobal` mène à `extern global* gGlobal;`, puis à `global`.
+
+Un typedef
+:   a sa propre définition. `Tree` mène à `typedef CTree* Tree;`, puis à `CTree`. Aller droit à
+    la classe obligerait à deviner dès que le typedef en nomme plusieurs : `typedef P<AudioType>
+    Type;` nomme `P` et `AudioType`.
+
+L'infrastructure
+:   le nom d'une fonction de l'infrastructure est une référence : sa définition s'ouvre, sans que
+    ce soit un pas. Le modèle est donc fermé par les noms : il contient la définition de toute
+    entité nommée dans un texte qu'il contient.
+
+Le clavier
+:   Entrée suit l'appel de la ligne lue. Maj+Entrée ouvre le choix parmi tous les liens de la
+    ligne lue, de 1 à 9 dans l'ordre du texte ; s'il n'y en a qu'un, il s'ouvre sans choix.
+
+La maquette de la table à cartes ne suivait pas encore cette règle. Ses liens venaient de trois
+mécanismes séparés (les appels, les références aux données dans les corps, les champs dans les
+déclarations de classe), et chacun n'en couvrait qu'une partie. Sur le texte montré de
+`compile_scal.cpp`, `compile_scal.hh` et `compile.hh`, le 18 décembre 2026, 3 820 noms sur 16 603
+étaient des liens :
+
+```tsv
+le nom désigne	dans les corps	dont liens	dans les classes	dont liens
+une fonction de la tranche (appel ou référence)	1679	1653	21	0
+une fonction de l'infrastructure, ou hors de la tranche	1687	18	23	0
+la déclaration d'une méthode	74	0	166	0
+un champ	1456	1397	208	129
+une variable globale	171	171	0	0
+une classe	470	452	98	0
+un typedef d'une classe (Tree → CTree)	748	0	249	0
+une énumération ou l'une de ses constantes	328	0	6	0
+une variable locale ou un paramètre	8986	0	177	0
+un typedef d'autre chose, ou une autre déclaration	50	0	6	0
+```
+
 ## Où l'on entre
 
 - Là où l'on s'était arrêté, comme à la sauvegarde d'un jeu : le navigateur garde la position.
@@ -502,6 +633,7 @@ reculer	←	croix ou levier à gauche	le pas précédent du rang
 descendre	↓	croix ou levier en bas	dans le pas courant ; au fond, ses lignes
 remonter	↑	croix ou levier en haut	au pas qui le contient
 voir les lignes	Entrée	bouton A	ouvre les lignes du pas courant, à tout niveau
+aller à une définition	Maj+Entrée	—	le choix parmi les liens de la ligne lue (1 à 9) ; un seul lien s'ouvre sans choix
 précédent et suivant du parcours	ceux du navigateur : Alt+← et Alt+→, ou ⌘[ et ⌘] sur Mac	boutons B et Y	défont ou refont le dernier déplacement, saut compris
 marqueur suivant et précédent	N et Maj+N	gâchettes droite et gauche	le prochain changement, pourquoi manquant ou pas non exécuté
 chercher	/	—	un nom ou un mot d'un pourquoi
@@ -605,7 +737,7 @@ de se déplacer dans tout cela.
 # Les juges de l'outil
 
 Un outil qui montre le compilateur à quelqu'un qui ne lit pas le code doit lui-même être jugé.
-Une carte fausse serait pire que pas de carte. Cinq juges, dans l'esprit de
+Une carte fausse serait pire que pas de carte. Six juges, dans l'esprit de
 [LA-CONFIANCE.md](https://github.com/orlarey/faust-migration/blob/main/LA-CONFIANCE.md) :
 
 La fermeture
@@ -628,6 +760,13 @@ Le détecteur étalonné
 
 La stabilité
 :   deux extractions de la même version donnent le même modèle, aux temps près.
+
+La systématicité des liens
+:   dans tout texte du modèle, chaque nom que libclang résout en une entité est un lien vers sa
+    définition, de la sorte que disent les règles (Appel) et (Référence), et aucun autre nom n'est
+    un lien. Un second parcours de l'arbre de libclang, indépendant de l'extraction, compte les
+    noms et leurs cibles ; l'écart doit être nul. Sur la maquette, le 18 décembre 2026, il était de
+    12 783 noms sur 16 603 (voir « Les noms et leurs définitions »).
 
 # Le plan
 
@@ -655,6 +794,9 @@ Les étapes vont de la moins chère à la plus longue. Chacune donne déjà une 
 
 - La navigation : la largeur des pas par défaut, égale ou proportionnelle au temps ; ce qu'on
   voit des ancêtres et des voisins lointains ; l'affectation des boutons de la manette.
+- La taille du modèle fermé par les noms, définitions de l'infrastructure comprises, est à
+  mesurer. Si elle est trop grande pour une page, les définitions seront chargées à la demande,
+  dans des fichiers statiques posés à côté de la page.
 - Ce qui compte comme infrastructure : tlib, interval, la bibliothèque standard, sans doute ;
   les utilitaires d'impression et les tables de propriétés, à décider. La liste doit être
   explicite et versionnée.
