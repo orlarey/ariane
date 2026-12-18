@@ -109,7 +109,7 @@ dans l'ordre où elles y ont été posées, la dernière dessus.
 | clic sur une carte b | b devient le front ; rien n'est fermé | b passe sur le dessus de sa pile, et sa pile devant les autres |
 | Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru (sur le champ, dans une carte de classe ; sur la ligne du nom, pour une carte ouverte par un nom) | les cartes fermées quittent la table |
 | la croix d'une autre carte | elle est fermée, avec les cartes ouvertes depuis elle | de même |
-| glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle ; les cartes posées sur elle restent et se resserrent |
+| glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle, de sa largeur ; les cartes posées sur elle restent et se resserrent |
 | Maj + glisser, ou glisser une carte seule dans sa pile | rien | toute la pile se déplace |
 | lâcher sur la bande de la carte du dessus d'une autre pile | rien | la carte, ou la pile, se pose dessus (sous le front, s'il est dans cette pile) |
 | appuyer sur une carte | rien | sa pile passe devant les autres piles, et devant le parcours |
@@ -126,11 +126,12 @@ Il en découle que :
 - la disposition est indexée par l'identité des cartes : remonter le temps retrouve les cartes là
   où elles étaient.
 
-Une carte sortie de sa pile prend la moitié de la table (au moins 480 px), sans dépasser sa
-largeur ; la pile qu'elle quitte, si elle n'a pas déjà une largeur à elle, prend la même, et les
-deux piles tiennent côte à côte, cinq cartes montrées dans chacune, sans se couvrir. R rend à la
-pile unique sa largeur de 120 colonnes, ou la table si elle est plus étroite. La carte du dessus d'une pile à part se redimensionne par son coin, et toute la pile prend sa
-taille. Chaque pile montre ses cinq dernières cartes et compte les autres. La pile du front passe
+Une carte sortie de sa pile garde sa largeur, et la pile qu'elle quitte garde la sienne : 120
+colonnes de code, ou la table si elle est plus étroite. Sur une table trop étroite pour deux piles
+côte à côte, elles se couvrent en partie, celle qu'on vient de glisser dessus. Seule une carte ou une
+pile posée sur une autre pile change de largeur : elle prend celle de cette pile. R rend la pile
+unique, de 120 colonnes. La carte du dessus d'une pile à part se redimensionne par son coin, et
+toute la pile prend sa taille. Chaque pile montre ses cinq dernières cartes et compte les autres. La pile du front passe
 devant les autres quand le front change ; une pile qu'on glisse aussi. La disposition est gardée au
 rechargement.
 
@@ -212,8 +213,9 @@ par sa croix, glisser des cartes et des piles, les poser sur une autre pile, R) 
   que le front est sur le dessus de sa pile, que seul le chemin du front a un liseré vert, plus
   clair à chaque pas vers l'entrée, et que rien n'est dessiné entre les cartes ;
 - que déplacer des cartes ne change jamais le parcours, qu'une carte glissée part seule (les
-  autres restent dans leur pile, dans leur ordre), avec Maj toute sa pile, et qu'une carte ou une
-  pile lâchée sur une autre pile s'y pose (sous le front, s'il y est) ;
+  autres restent dans leur pile, dans leur ordre), avec Maj toute sa pile, qu'une carte ou une
+  pile lâchée sur une autre pile s'y pose (sous le front, s'il y est), et qu'une carte ou une pile
+  glissée sans être posée sur une autre ne change la largeur d'aucune carte ;
 - que chaque nom de la carte au front est dessiné là où les faits le mettent, tel qu'il est écrit,
   de sa sorte, souligné s'il est affecté, et lien s'il mène quelque part (ou sous un appel au même
   endroit), et qu'aucun autre ne l'est ; qu'un nom suivi depuis le front donne la carte de sa

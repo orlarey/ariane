@@ -12,8 +12,9 @@
 // of the front only, lighter at each step back towards the entry; nothing drawn
 // between the cards. Moving cards never changes the walk: a card dragged moves
 // alone (the cards laid on it stay in their pile and keep their order), with
-// shift its whole pile; let go on another pile, it is laid on it; R makes one
-// pile, the front on top; going back in time finds the cards where they were.
+// shift its whole pile; let go on another pile, it is laid on it; not laid on
+// another pile, no card wider or narrower than it was; R makes one pile, the
+// front on top; going back in time finds the cards where they were.
 // The trail is a window of the table: a press brings it over the piles, its band
 // moves it, a click in it moves in time and leaves it there, a press on a card
 // brings its pile over it, R puts it back in its place.
@@ -174,6 +175,11 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     return true;
   };
   const band = (i) => `#pile .card:not(.leaving)[data-at="${i}"] .title .name`;
+  // The width of every card drawn, by its rank on the table; two of them alike, to the pixel.
+  const widths = () => ev(() => Object.fromEntries([...document.querySelectorAll("#pile .card:not(.leaving)")]
+    .map((c) => [c.dataset.at, c.offsetWidth])));
+  const sameWidths = (a, b) => Object.keys(a).every((k) => b[k] !== undefined && Math.abs(a[k] - b[k]) <= 1);
+  const showWidths = (a) => [...new Set(Object.values(a))].join(" ");
   const titleOf = (i) => `#pile .card:not(.leaving)[data-at="${i}"] .title`;
   // A card brought to the front by a click on its band, where the mouse reaches
   // it; else (hidden, or under another pile) by the page.
@@ -209,7 +215,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   };
   // A pile as it must be: the front, if it is in it, on top.
   const frontUp = (list, front) => (list.includes(front) ? list.filter((x) => x !== front).concat([front]) : list);
-  let drags = 0, tidies = 0, merges = 0, clicksByMouse = 0, clicksByPage = 0;
+  let drags = 0, tidies = 0, merges = 0, clicksByMouse = 0, clicksByPage = 0, widthChecks = 0;
   let closes = 0, deepest = 0, outs = 0, rights = 0;
   // The comments apart: none lost; on the top card, the lines marked, the bubble of the cursor.
   // The names of the card at the front: each drawn where the facts put it, the
@@ -422,11 +428,16 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
         const shown = await ev(() => [...document.querySelectorAll("#pile .card:not(.buried):not(.leaving)")].map((c) => Number(c.dataset.at)));
         const c = shown[Math.floor(random() * shown.length)], shift = random() < 0.3;
         what = `card ${c} dragged${shift ? " with shift" : ""}`;
+        const W0 = await widths();
         if (await dragBand(band(c), 600 * random() - 300, 300 * random() - 100, shift)) {
           drags++;
-          const P1 = await piles();
+          const P1 = await piles(), W1 = await widths();
           const q0 = P0.find((q) => q.cards.includes(c)), q1 = P1.find((q) => q.cards.includes(c));
           const t = P0.find((q) => q.id === q1.id);    // the pile it was let go on, if any
+          if (!t || t === q0) {                          // not laid on another pile: no card wider or narrower
+            check(sameWidths(W0, W1), `${what}: every card as wide as it was (${showWidths(W0)} -> ${showWidths(W1)})`);
+            widthChecks++;
+          }
           if (shift || q0.cards.length === 1) {          // the whole pile, where it is let go, or laid on another
             const want = t && t !== q0 ? frontUp(t.cards.concat(q0.cards), T0.front) : q0.cards;
             check(q1.cards.join() === want.join() && (t === q0 || !P1.some((q) => q.id === q0.id)),
@@ -550,12 +561,17 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     const threadOf = (G) => G.map((c) => (c.thread === null ? "-" : c.thread)).join("");
     check(S0.length === 5 && T.front === 4 && T.frames.every((f, i) => f.parent === (i ? i - 1 : null)), `down to five cards, one path (${S0.length})`);
     await layoutRight();
-    // Card 2 dragged: it goes alone, cards 3 and 4 stay in their pile, in their order.
+    // Card 2 dragged: it goes alone, cards 3 and 4 stay in their pile, in their
+    // order; every card as wide as it was, 120 columns of code.
     let sig0 = await sig();
+    const W0 = await widths();
     check(await dragBand(band(2), 2000, 0), "the band of card 2 in sight");          // to the right end of the table
     P = await piles();
     check(P.length === 2 && P[0].cards.join() === "0,1,3,4" && P[1].cards.join() === "2" && (await sig()) === sig0,
           `card 2 dragged: alone, the others in their pile (${P.map((q) => q.cards.join(" "))})`);
+    const W1 = await widths(), cols = (await ev(() => window.maquette.band())).columns;
+    check(sameWidths(W0, W1) && Object.values(W1).every((x) => Math.abs(x - cols) <= 1 || x < cols),
+          `card 2 dragged: every card as wide as it was, 120 columns at most (${showWidths(W0)} -> ${showWidths(W1)}, ${cols} px)`);
     await layoutRight();
     // A click on card 2: at the front, nothing closed; the thread from card 2 back to the entry.
     await clickCard(2);
@@ -1130,7 +1146,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step; ` +
               `${focuses} cards brought to the front (${clicksByMouse} clicks by the mouse, ${clicksByPage} by the page), ${branches} cards opened beside another path, ${closesOther} other cards closed), undone and replayed; ` +
               `${drags} cards moved (${singleMerges} laid alone on a pile, ${wholeMerges} piles on a pile), ${merges} let go on a pile, ` +
-              `${tidies} times one pile; ${ticks} automatic steps, ${forks} choices; ` +
+              `${tidies} times one pile; ${widthChecks} drags with every card as wide as it was; ${ticks} automatic steps, ${forks} choices; ` +
               `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
   if (errors.length) console.error(errors.slice(0, 3));
   await browser.close();

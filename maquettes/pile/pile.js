@@ -1333,11 +1333,10 @@
 
   // ---- moving cards ----------------------------------------------------------------------------
   // Dragging the band of a card moves that card alone: it leaves its pile (the
-  // cards above it close up) for a pile of its own, half as wide as the table; a
-  // pile of the whole width that it leaves takes that width too, so that two
-  // piles are read side by side. With shift, or when the card lies alone, its
+  // cards above it close up) for a pile of its own, as wide as the card was; the
+  // pile it leaves keeps its width. With shift, or when the card lies alone, its
   // whole pile moves. Let go on the band of the top card of another pile, it is
-  // laid on top of that pile. Below 6 px it is a click.
+  // laid on top of that pile, at its width. Below 6 px it is a click.
   let drag = null, dragged = false;
   document.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target.closest(".close")) return;
@@ -1367,10 +1366,10 @@
         drag.heap = heapOf.get(drag.id);
         drag.rank = q ? Math.max(0, q.ids.indexOf(drag.id) - q.first) : 0;
       } else {                                       // this card alone, in a pile of its own
-        // Half the table, so that the pile it leaves, narrowed as well, and its own
-        // lie side by side, five cards shown in each, without covering each other.
-        const half = Math.round((m.width - 2 * (pr.left - m.left) - 3 * MARGIN - 2 * (VISIBLE - 1) * DX) / 2);
-        const w = from.w !== null ? from.w : Math.round(Math.min(r.width, Math.max(480, half)));
+        // As wide and high as the card was (its pile, resized by its corner, or 120
+        // columns of code); the pile it leaves keeps that size too, a pile apart
+        // from now on (resized by its corner).
+        const w = from.w !== null ? from.w : Math.round(r.width);
         const h = from.h !== null ? from.h : Math.round(r.height);
         if (from.w === null) { from.w = w; from.h = h; }
         const gx = Math.min(drag.grab.x, w - 40);
