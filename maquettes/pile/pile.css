@@ -19,6 +19,9 @@ header h1 .sub { font-weight: 400; color: var(--muted); font-size: 0.95rem; }
 .keys { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.78rem; }
 .warning { margin: 0.2rem 0 0; color: #7a5c00; font-size: 0.76rem; }
 
+/* a card brought in from the right, or taken away there, passes beyond the window:
+   clipped there, with no scrolling (clip makes no scroll container) */
+main { overflow-x: clip; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template-rows: auto auto;
        gap: 0.8rem; padding: 0.8rem 1rem; }
 #stage { grid-column: 1; grid-row: 1; min-width: 0; }
@@ -49,8 +52,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .card.on-hidden:hover { box-shadow: 0 0 0 2px var(--gold), var(--edges), 0 6px 20px rgba(0,0,0,0.18); }
 /* a card below comes up whole while the pointer rests on its top band */
 .card.under.peek { z-index: 1000 !important; }
-.card.leaving { animation: leaving 200ms ease-in forwards; pointer-events: none; }
-@keyframes leaving { to { transform: translate(26px, 30px); opacity: 0; } }
+.card.leaving { pointer-events: none; }
 .card .title { display: flex; gap: 0.7rem; align-items: baseline; margin: -0.4rem -0.7rem 0; padding: 0.35rem 0.7rem 0.25rem;
                border-radius: 8px 8px 0 0; min-height: 1.4rem; white-space: nowrap; overflow: hidden; }
 .card .title .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
@@ -132,6 +134,6 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
   #stage { --card-h: 70vh; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card.leaving, .nudge { animation: none; }
+  .nudge { animation: none; }
   .card, .card.buried, #pile { transition: none; }
 }

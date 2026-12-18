@@ -3,10 +3,10 @@
 // A simulated walk through the text of the compiler, as in a debugger that keeps
 // the whole picture. Each function at work is a card. When the current function
 // calls another, the callee's card is laid over the caller's, like a printed
-// page on another, shifted a little; it comes transparent and turns opaque
-// slowly, so that one sees a while where one comes from. The caller's card stays
-// whole underneath, and the top bands of the cards below say where one comes
-// from. Five cards are shown; the deeper ones are kept under
+// page on another, shifted a little; it is brought in from the right, lifted,
+// and put down on the pile, and a card closed is taken away to the right. The
+// caller's card stays whole underneath, and the top bands of the cards below say
+// where one comes from. Five cards are shown; the deeper ones are kept under
 // them, counted. The cross of the top card closes it, back to the caller.
 // Below, the trail draws the whole walk so far over time, as a flame chart: it
 // says what has been done; the progress of each card says what remains.
@@ -271,12 +271,12 @@
   // its top band, and a click on it returns there; the cross of the top card
   // closes it, as up does. The cards are kept from one move to the next: a card
   // below is not redrawn, so it is found again as it was left. A new card on top
-  // comes in its place transparent and turns opaque over FADE ms.
+  // is brought in from the right (BRING ms) and a card closed taken away there.
   const DX = 16, DY = 34;          // the shift of a card on the one below
   const VISIBLE = 5;               // the cards shown, the top one included
   const EDGE = 4, EDGES = 3;       // the paper edges of the hidden cards: step and most drawn
   const MARGIN = EDGE * EDGES;     // room kept up and left for those edges
-  const FADE = 1200;               // ms for a new card on top to turn opaque
+  const BRING = 650, TAKE = 380;   // ms to bring a card in from the right, to take one away
   const cards = new Map();         // frame id -> { frame, el }
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -287,8 +287,7 @@
     for (const [id, c] of cards) {
       if (ids.has(id)) continue;
       cards.delete(id);
-      c.el.classList.add("leaving");
-      setTimeout(() => c.el.remove(), 200);
+      takeAway(c.el);
     }
     const first = Math.max(0, n - VISIBLE);          // the deepest card shown
     const shown = n - first;
@@ -360,12 +359,31 @@
     return out.length ? out.join(", ") : "0 0 transparent";
   }
 
-  // A new card on top comes in its place transparent and turns opaque slowly, slow
-  // at first: the caller's card, the line of the call marked, is seen through it
-  // a while.
+  // A new card on top is brought in from the right, as by a hand: from beyond the
+  // right edge of the window, lifted (a little larger, tilted, its shadow wide),
+  // it slides over the pile, slowing down, and is put down in its place.
+  const LIFTED = "0 26px 60px rgba(0,0,0,0.30)", LAID = "0 10px 30px rgba(0,0,0,0.22)";
   function arrive(card) {
     if (reduced()) return;
-    card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE, easing: "ease-in" });
+    const dx = window.innerWidth - card.getBoundingClientRect().left + 40;
+    card.animate([
+      { transform: `translateX(${dx}px) rotate(2.5deg) scale(1.03)`, boxShadow: LIFTED,
+        easing: "cubic-bezier(0.25, 0.7, 0.3, 1)" },
+      { offset: 0.8, transform: "translateX(0) rotate(0deg) scale(1.015)", boxShadow: LIFTED, easing: "ease-in" },
+      { transform: "none", boxShadow: LAID },
+    ], { duration: BRING });
+  }
+
+  // A card closed is taken away to the right, lifted first, then gone.
+  function takeAway(card) {
+    card.classList.add("leaving");
+    if (reduced()) { card.remove(); return; }
+    const dx = window.innerWidth - card.getBoundingClientRect().left + 40;
+    card.animate([
+      { transform: "none", boxShadow: LAID, easing: "ease-out" },
+      { offset: 0.2, transform: "scale(1.015)", boxShadow: LIFTED, easing: "cubic-bezier(0.6, 0, 0.8, 0.4)" },
+      { transform: `translateX(${dx}px) rotate(2.5deg) scale(1.03)`, boxShadow: LIFTED },
+    ], { duration: TAKE, fill: "forwards" }).finished.then(() => card.remove(), () => card.remove());
   }
 
   function barFill(x) {

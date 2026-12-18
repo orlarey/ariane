@@ -13,9 +13,10 @@ autonome par `--page`.
 
 Chaque fonction en cours est une carte, avec toutes ses lignes. Quand la fonction courante en
 appelle une autre, la carte de l'appelée se pose sur celle de l'appelante, comme une page imprimée
-sur une autre, un peu décalée vers la droite et vers le bas ; elle arrive transparente et devient
-opaque lentement (1,2 s), de sorte qu'on voit un moment, à travers elle, d'où l'on vient.
-L'appelante reste entière dessous, telle qu'on l'a laissée. La bande du haut de chaque carte
+sur une autre, un peu décalée vers la droite et vers le bas ; elle arrive par la droite, comme
+apportée à la main : soulevée, elle glisse au-dessus de la pile, ralentit et se pose (0,65 s). Une
+carte fermée repart de même vers la droite. L'appelante reste entière dessous, telle qu'on l'a
+laissée. La bande du haut de chaque carte
 reste visible : la fonction, la ligne où elle s'est arrêtée, sa progression. La pile dit d'où
 l'on vient, et la barre de chaque carte ce qui lui reste à faire. Une carte du dessous remonte
 entière tant que le pointeur reste sur sa bande du haut, et un clic y ramène ; la croix de la
