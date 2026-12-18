@@ -22,6 +22,16 @@ on the object itself (`f()` or `this->f()`) is marked `self`, and the index
 lists the classes with their bases: with them, a virtual call on the object
 itself is resolved once the class of the object is known.
 
+The data, too: each class of the project with its place, its comment, its
+bases and its fields (name, type as written, line; the class of the type when
+it is one of the project); the global variables of the project (`gGlobal`);
+and in each body the references to them, in the order of the text: a field
+(`gGlobal->gNormalForms`, `fClass`), a global variable, a class named in a
+type. A reference is marked `write` when the text assigns it: the left of an
+`=` or of a compound assignment, the operand of `++` or `--`, or the base of a
+`[]` assigned so. A method called on a field is a use, not a write: the text
+does not say what the method changes.
+
   codeindex.py --compile-commands build/compile_commands.json --root FAUST_ROOT \
                --project compiler/ --out index.json [--jobs 4]
 
@@ -159,12 +169,86 @@ def marker_literal(call):
     return None
 
 
-def calls_of(body, path, local_classes):
+def type_class(t):
+    """The class of the project a type is or points to (through pointers,
+    references, typedefs), as its USR; None for any other type."""
+    t = t.get_canonical()
+    while t.kind in (ci.TypeKind.POINTER, ci.TypeKind.LVALUEREFERENCE, ci.TypeKind.RVALUEREFERENCE):
+        t = t.get_pointee().get_canonical()
+    d = t.get_declaration()
+    if d is None or d.kind not in CLASS_KINDS or not in_project(d):
+        return None
+    d = d.get_definition() or d
+    return d.get_usr()
+
+
+def unwrap(c):
+    while c is not None and c.kind in (K.UNEXPOSED_EXPR, K.PAREN_EXPR):
+        c = next(iter(c.get_children()), None)
+    return c
+
+
+def written_by(node, path):
+    """The reference a node assigns, as its position, or None: the left of `=` or
+    of a compound assignment, the operand of `++`/`--`; through `[]`, its base."""
+    children = list(node.get_children())
+    if node.kind == K.COMPOUND_ASSIGNMENT_OPERATOR and children:
+        target = children[0]
+    elif node.kind == K.BINARY_OPERATOR and len(children) == 2:
+        a, b = children[0].extent, children[1].extent
+        if a.end.file is None or a.end.file.name != path or b.start.file is None or b.start.file.name != path:
+            return None
+        if text(a.end.offset, b.start.offset, path) != "=":
+            return None
+        target = children[0]
+    elif node.kind == K.UNARY_OPERATOR and len(children) == 1:
+        e, o = node.extent, children[0].extent
+        if e.start.file is None or e.start.file.name != path:
+            return None
+        op = text(e.start.offset, o.start.offset, path) + text(o.end.offset, e.end.offset, path)
+        if op not in ("++", "--"):
+            return None
+        target = children[0]
+    else:
+        return None
+    target = unwrap(target)
+    if target is not None and (target.kind == K.ARRAY_SUBSCRIPT_EXPR
+                               or (target.kind == K.CALL_EXPR and target.spelling == "operator[]")):
+        target = unwrap(next(iter(target.get_children()), None))
+    if target is not None and target.kind in (K.MEMBER_REF_EXPR, K.DECL_REF_EXPR):
+        return (target.location.line, target.location.column)
+    return None
+
+
+def data_ref(c):
+    """A reference to data of the project, as (kind, target, name), or None."""
+    r = c.referenced
+    if r is None or not in_project(r):
+        return None
+    parent = r.semantic_parent
+    in_class = parent is not None and parent.kind in CLASS_KINDS
+    if c.kind == K.MEMBER_REF_EXPR and r.kind in (K.FIELD_DECL, K.VAR_DECL):
+        return "field", r.get_usr(), r.spelling
+    if c.kind == K.DECL_REF_EXPR and r.kind == K.VAR_DECL:
+        if in_class:
+            return "field", r.get_usr(), r.spelling
+        if parent is not None and parent.kind in (K.NAMESPACE, K.TRANSLATION_UNIT):
+            return "var", r.get_usr(), r.spelling
+        return None
+    if c.kind == K.TYPE_REF and r.kind in CLASS_KINDS:
+        d = r.get_definition() or r
+        return "class", d.get_usr(), r.spelling
+    return None
+
+
+def calls_of(body, path, local_classes, refs=None):
     """The calls of a function body, in the order of the text, with their guards.
     A class defined in the body is not part of it: its methods are functions of
-    their own, run when the body calls them. It goes to `local_classes`."""
+    their own, run when the body calls them. It goes to `local_classes`.
+    With `refs`, the references of the body to data of the project go there."""
     steps = []
     callees = set()     # the name expressions of the calls: references that are calls
+    written = set()     # the positions of the references the body assigns
 
     def mark_callee(call):
         """Find the expression that names the function of a call: record it, so it
@@ -199,6 +283,18 @@ def calls_of(body, path, local_classes):
                 continue
             g = guard_texts(node, i, children, path)
             inner = guards + [g] if g else guards
+            if refs is not None:
+                w = written_by(child, path)
+                if w:
+                    written.add(w)
+                d = data_ref(child) if child.kind in (K.MEMBER_REF_EXPR, K.DECL_REF_EXPR, K.TYPE_REF) else None
+                if d and child.location.file is not None and child.location.file.name == path:
+                    kind, target, name = d
+                    ref = {"kind": kind, "target": target, "name": name,
+                           "line": child.location.line, "col": child.location.column}
+                    if (ref["line"], ref["col"]) in written:
+                        ref["write"] = True
+                    refs.append(ref)
             callee = mark_callee(child) if child.kind == K.CALL_EXPR else None
             at, self_call = callee if callee else (None, False)
             if (child.kind == K.DECL_REF_EXPR
@@ -236,12 +332,15 @@ def calls_of(body, path, local_classes):
 
     walk(body, [])
     steps.sort(key=lambda s: (s["line"], s["col"]))
+    if refs is not None:
+        refs.sort(key=lambda r: (r["line"], r["col"]))
     return steps
 
 
 def function_record(cursor, local_classes):
     path = cursor.location.file.name
     body = next((c for c in cursor.get_children() if c.kind == K.COMPOUND_STMT), None)
+    refs = []
     rec = {
         "usr": cursor.get_usr(),
         "name": cursor.spelling,
@@ -250,8 +349,19 @@ def function_record(cursor, local_classes):
         "file": rel(path),
         "line": cursor.extent.start.line,
         "end": cursor.extent.end.line,
-        "steps": calls_of(body, path, local_classes) if body is not None else [],
+        "steps": calls_of(body, path, local_classes, refs) if body is not None else [],
     }
+    # The types named in the signature (parameters, result) are data of the function too.
+    for c in cursor.get_children():
+        if c.kind == K.COMPOUND_STMT:
+            break
+        for d in c.walk_preorder():
+            r = data_ref(d) if d.kind == K.TYPE_REF else None
+            if r and d.location.file is not None and d.location.file.name == path:
+                refs.append({"kind": r[0], "target": r[1], "name": r[2], "line": d.location.line, "col": d.location.column})
+    if refs:
+        refs.sort(key=lambda r: (r["line"], r["col"]))
+        rec["refs"] = refs
     c = comment_of(cursor)
     if c:
         rec["comment"] = c
@@ -268,20 +378,54 @@ def function_record(cursor, local_classes):
 
 
 def record_class(c, classes):
-    """A class and its direct bases: what a virtual call needs to be resolved
-    once the class of the object is known."""
+    """A class: its direct bases (what a virtual call needs to be resolved once
+    the class of the object is known), its place, its comment and its fields."""
     if c.is_definition() and c.get_usr() not in classes:
-        bases = [b.referenced.get_usr() for b in c.get_children()
+        bases = [(b.referenced.get_definition() or b.referenced).get_usr() for b in c.get_children()
                  if b.kind == K.CXX_BASE_SPECIFIER and b.referenced is not None]
-        classes[c.get_usr()] = {"qname": qualified(c), "bases": bases}
+        rec = {"qname": qualified(c), "bases": bases, "kind": c.kind.name.lower(),
+               "file": rel(c.location.file.name), "line": c.extent.start.line, "end": c.extent.end.line,
+               "fields": []}
+        com = comment_of(c)
+        if com:
+            rec["comment"] = com
+        for f in c.get_children():
+            if f.kind not in (K.FIELD_DECL, K.VAR_DECL):
+                continue
+            fd = {"usr": f.get_usr(), "name": f.spelling, "type": f.type.spelling,
+                  "line": f.location.line, "col": f.location.column}
+            if f.kind == K.VAR_DECL:
+                fd["static"] = True
+            tc = type_class(f.type)
+            if tc:
+                fd["class"] = tc
+            rec["fields"].append(fd)
+        classes[c.get_usr()] = rec
 
 
-def visit(cursor, functions, decl_comments, classes):
+def record_var(c, variables):
+    """A global variable of the project: its place, its type, the class of its type."""
+    usr, com = c.get_usr(), comment_of(c)
+    if usr in variables and (not com or "comment" in variables[usr]):
+        return                      # the first place seen, unless a later one has a comment
+    rec = {"name": c.spelling, "qname": qualified(c), "type": c.type.spelling,
+           "file": rel(c.location.file.name), "line": c.location.line}
+    tc = type_class(c.type)
+    if tc:
+        rec["class"] = tc
+    if com:
+        rec["comment"] = com
+    variables[usr] = rec
+
+
+def visit(cursor, functions, decl_comments, classes, variables):
     for c in cursor.get_children():
         if not in_project(c):
             continue
         if c.kind in CLASS_KINDS:
             record_class(c, classes)
+        if c.kind == K.VAR_DECL and cursor.kind in (K.NAMESPACE, K.TRANSLATION_UNIT, K.LINKAGE_SPEC, K.UNEXPOSED_DECL):
+            record_var(c, variables)
         if c.kind in FUNCTION_KINDS:
             usr = c.get_usr()
             if c.is_definition():
@@ -290,14 +434,14 @@ def visit(cursor, functions, decl_comments, classes):
                     functions[usr] = function_record(c, local_classes)
                     for lc in local_classes:
                         record_class(lc, classes)
-                        visit(lc, functions, decl_comments, classes)
+                        visit(lc, functions, decl_comments, classes, variables)
             else:
                 com = comment_of(c)
                 if com and usr not in decl_comments:
                     decl_comments[usr] = {"comment": com, "file": rel(c.location.file.name),
                                           "line": c.extent.start.line}
         elif c.kind in CONTAINER_KINDS:
-            visit(c, functions, decl_comments, classes)
+            visit(c, functions, decl_comments, classes, variables)
 
 
 def compile_args(entry):
@@ -352,11 +496,11 @@ def parse_unit(entry):
     try:
         tu = index.parse(path, args=compile_args(entry))
     except ci.TranslationUnitLoadError as e:
-        return rel(path), {}, {}, {}, str(e), time.time() - t0
-    functions, decl_comments, classes = {}, {}, {}
-    visit(tu.cursor, functions, decl_comments, classes)
+        return rel(path), {}, {}, {}, {}, str(e), time.time() - t0
+    functions, decl_comments, classes, variables = {}, {}, {}, {}
+    visit(tu.cursor, functions, decl_comments, classes, variables)
     errors = sum(1 for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error)
-    return rel(path), functions, decl_comments, classes, errors, time.time() - t0
+    return rel(path), functions, decl_comments, classes, variables, errors, time.time() - t0
 
 
 def main():
@@ -379,9 +523,9 @@ def main():
     if args.limit:
         entries = entries[:args.limit]
 
-    functions, decl_comments, classes, units = {}, {}, {}, []
+    functions, decl_comments, classes, variables, units = {}, {}, {}, {}, []
     with multiprocessing.Pool(args.jobs, initializer=init_worker, initargs=(root, project)) as pool:
-        for n, (unit, fns, decls, cls, errors, secs) in enumerate(pool.imap_unordered(parse_unit, entries), 1):
+        for n, (unit, fns, decls, cls, vs, errors, secs) in enumerate(pool.imap_unordered(parse_unit, entries), 1):
             units.append({"file": unit, "errors": errors, "seconds": round(secs, 2)})
             for usr, rec in fns.items():
                 functions.setdefault(usr, rec)
@@ -389,6 +533,9 @@ def main():
                 decl_comments.setdefault(usr, d)
             for usr, d in cls.items():
                 classes.setdefault(usr, d)
+            for usr, d in vs.items():
+                if usr not in variables or ("comment" in d and "comment" not in variables[usr]):
+                    variables[usr] = d
             print(f"\r{n}/{len(entries)} units, {len(functions)} functions", end="", file=sys.stderr)
     print(file=sys.stderr)
 
@@ -399,12 +546,13 @@ def main():
             rec["comment_at"] = decl_comments[usr]["file"] + ":" + str(decl_comments[usr]["line"])
 
     index = {
-        "format": "ariane-code/0",
+        "format": "ariane-code/1",
         "source": {"describe": args.describe, "project": args.project, "units": len(units),
                    "units_with_errors": sum(1 for u in units if u["errors"])},
         "units": sorted(units, key=lambda u: u["file"]),
         "functions": functions,
         "classes": classes,
+        "variables": variables,
     }
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False)

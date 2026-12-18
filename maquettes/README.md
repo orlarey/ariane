@@ -1,13 +1,13 @@
 # Les maquettes
 
 Une maquette essaie une manière de voir et de parcourir le code sur un bout du compilateur, avant
-d'en faire une vue d'Ariane. Chacune lit le même modèle du code (`ariane-model/1`, écrit par
-`extract/codemodel.py`), souvent restreint à une tranche par `--entry`, et en fait une page
-autonome par `--page`.
+d'en faire une vue d'Ariane. Chacune lit le même modèle du code (`ariane-model/2`, écrit par
+`extract/codemodel.py` ; `ariane-model/1`, sans les données, se lit encore), souvent restreint à
+une tranche par `--entry`, et en fait une page autonome par `--page`.
 
 | Maquette | Ce qu'elle essaie |
 | :--- | :--- |
-| [`pile/`](pile/) | la table à cartes : un parcours simulé, pas à pas, comme dans un débogueur, avec la vue d'ensemble que le débogueur n'a pas, et plusieurs chemins ouverts à la fois |
+| [`pile/`](pile/) | la table à cartes : un parcours simulé, pas à pas, comme dans un débogueur, avec la vue d'ensemble que le débogueur n'a pas, plusieurs chemins ouverts à la fois, et les données en cartes elles aussi |
 
 ## La table à cartes
 
@@ -59,6 +59,25 @@ la carte d'où elle avait été ouverte. Il n'y a pas d'état « fin de fonction
 appel n'a que des lignes à parcourir. La lecture automatique part du front, sort d'une fonction
 après son dernier appel, et n'entre pas de nouveau dans un appel parcouru.
 
+**Les données aussi sont des cartes.** Dans une carte de fonction, les noms des champs, des
+variables globales (`gGlobal`) et des classes du modèle sont des liens violets ; un champ affecté
+sur la ligne (à gauche d'un `=` ou d'une affectation composée, sous `++` ou `--`) est souligné
+d'un trait plein. Le post-it de la ligne lue les énumère : le nom, ce que c'est (champ de telle
+classe, variable globale, classe), son type tel qu'il est écrit, écrit ou lu ici. Un clic sur l'un
+d'eux, ou Maj+Entrée (avec un choix de 1 à 9 quand la ligne en nomme plusieurs), ouvre la carte de
+sa classe, posée sur la carte d'où on l'ouvre, dans le même arbre : un champ ouvre sa classe, une
+variable globale la classe de son type (`gGlobal` ouvre `global`), une classe elle-même. Une carte
+de données porte la marque « données » ; ses lignes sont la déclaration de la classe (754 lignes
+pour `global`), son curseur est sur un champ : celui qu'on a nommé, ou le premier. ↑ ↓ vont de
+ligne en ligne, ← → de champ en champ, Entrée ouvre la classe du type du champ quand le modèle
+l'a. Le post-it de la ligne lue dit le champ : son type, la classe de ce type, les fonctions de la
+tranche qui l'écrivent et celles qui le lisent (le nomment sans l'affecter) ; un clic sur l'une
+ouvre sa carte, posée sur la carte de données, lue à la première ligne où elle l'écrit, ou le lit.
+Échap ramène sur le champ, puis, depuis la carte de données, sur la ligne de la fonction qui la
+nommait, l'appel du curseur intact. La lecture automatique n'entre jamais dans une donnée, et
+s'arrête sur une carte de données. Écrit et lu sont des faits du texte, pas de l'exécution :
+un champ passé par référence ou modifié par une de ses méthodes est compté comme lu.
+
 **La table : plusieurs chemins, plusieurs piles.** L'état du parcours est un arbre de cartes et un
 front, et il change dans le temps :
 
@@ -73,8 +92,9 @@ dans l'ordre où elles y ont été posées, la dernière dessus.
 | Geste | Arbre et front | Disposition |
 | :--- | :--- | :--- |
 | Entrée, depuis le front a | on ouvre c depuis a, et c devient le front ; si la carte de cet appel est déjà ouverte depuis a, sur un autre chemin, c'est elle qui revient au front | c se pose sur a, dans la pile de a |
+| Maj+Entrée, ou un clic sur une donnée, depuis le front a | on ouvre depuis a la carte d de sa classe, et d devient le front ; de même, depuis une carte de données, une fonction qui écrit ou lit le champ | d se pose sur a |
 | clic sur une carte b | b devient le front ; rien n'est fermé | b passe sur le dessus de sa pile, et sa pile devant les autres |
-| Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru | les cartes fermées quittent la table |
+| Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru (sur le champ, dans une carte de données ; sur la ligne de la référence, pour une carte de données) | les cartes fermées quittent la table |
 | la croix d'une autre carte | elle est fermée, avec les cartes ouvertes depuis elle | de même |
 | glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle ; les cartes posées sur elle restent et se resserrent |
 | Maj + glisser, ou glisser une carte seule dans sa pile | rien | toute la pile se déplace |
@@ -133,11 +153,13 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | ligne précédente, ligne suivante (le temps ne bouge pas) | ↑ ↓ | croix en haut, en bas |
 | appel précédent, appel suivant (au premier et au dernier, rien ne bouge) | ← → | croix à gauche, à droite |
 | entrer dans l'appel de la ligne | Entrée | bouton A |
+| ouvrir une donnée de la ligne (champ, variable globale, classe) | Maj+Entrée, ou un clic sur son nom | gâchette droite |
+| dans une carte de données : champ précédent, suivant ; la classe du type du champ | ← → ; Entrée | croix ; bouton A |
 | fermer la carte au front, avec les cartes ouvertes depuis elle : retour sur la ligne de l'appel | Échap, ou la croix × de la carte | bouton B |
 | revenir d'un mouvement dans le temps, le rejouer | ⌘Z et ⌘⇧Z (Ctrl+Z et Ctrl+Maj+Z) | boutons X et Y |
 | lecture automatique | Espace | Start |
 | profondeur de la lecture automatique | + et − | LB et RB |
-| choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée ; Échap y renonce | croix en haut, en bas, et A ; B y renonce |
+| choisir la méthode d'un appel virtuel, ou la donnée d'une ligne | 1 à 9, ou ↑ ↓ et Entrée ; Échap y renonce | croix en haut, en bas, et A ; B y renonce |
 | commentaires en bulles ou dans le code | B | — |
 | amener une carte au front | un clic sur la carte | — |
 | mettre une pile, ou le parcours, au premier plan | appuyer dessus | — |
@@ -145,8 +167,8 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | déplacer une carte seule, ou toute sa pile ; la poser sur une autre pile | glisser une bande, Maj + glisser (voir la table plus haut) | — |
 | une seule pile, le parcours à sa place | R, « ranger » dans l'en-tête | — |
 
-Un clic sur un nom souligné entre dans cet appel ; dans une autre carte que le front, celle-ci
-passe d'abord au front.
+Un clic sur un nom souligné entre dans cet appel, ou ouvre cette donnée ; dans une autre carte que
+le front, celle-ci passe d'abord au front.
 
 Construire la maquette sur le compilateur ocpp (l'index vient de `extract/codeindex.py`) :
 
@@ -175,7 +197,13 @@ par sa croix, glisser des cartes et des piles, les poser sur une autre pile, R) 
   clair à chaque pas vers l'entrée, et que rien n'est dessiné entre les cartes ;
 - que déplacer des cartes ne change jamais le parcours, qu'une carte glissée part seule (les
   autres restent dans leur pile, dans leur ordre), avec Maj toute sa pile, et qu'une carte ou une
-  pile lâchée sur une autre pile s'y pose (sous le front, s'il y est).
+  pile lâchée sur une autre pile s'y pose (sous le front, s'il y est) ;
+- avec un modèle `ariane-model/2`, que chaque référence à une donnée d'un corps est dessinée là où
+  les faits la mettent, son nom tel qu'il est écrit (ou sous un appel au même endroit, le
+  constructeur nommé par sa classe) ; qu'une donnée ouverte depuis le front donne la carte de sa
+  classe, posée sur lui, le curseur sur le champ nommé ; qu'une fonction ouverte depuis un champ
+  est lue à une ligne où elle l'écrit ou le nomme ; que fermer une carte de données ramène sur la
+  ligne de la référence, le curseur intact, et fermer une carte ouverte depuis un champ sur ce champ.
 
 Un scénario fixe vérifie ensuite plusieurs chemins à la fois : une carte sortie de sa pile, amenée
 au front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
@@ -184,7 +212,11 @@ front sans toucher l'autre chemin, la croix d'une carte de l'autre chemin, une p
 l'autre, R, et Entrée sur l'appel d'une carte déjà ouverte ; puis le parcours : appuyer dessus le
 met devant les piles, sa bande le déplace, sans changer l'arbre, le front ni le temps, un clic dedans
 remonte le temps et le laisse devant, appuyer sur une carte remet sa pile devant lui, et R le
-remet à sa place. Puis les touches : ↑ ↓ parcourent les
+remet à sa place. Puis les données : la première ligne de l'entrée qui nomme un champ, son
+post-it, Maj+Entrée et le choix, la carte de la classe, le post-it du champ (type, écrivains,
+lecteurs, comme les faits les donnent), ← →, une fonction ouverte depuis le post-it, Échap deux
+fois, Espace sur une carte de données qui ne lance rien, ⌘Z jusqu'avant les données et ⌘⇧Z. Puis
+les touches : ↑ ↓ parcourent les
 lignes montrées, sans les lignes de commentaire en bulles, sans changer le parcours ni le temps ;
 ← → vont d'appel en appel dans l'ordre du texte, sur une même ligne aussi, et ne bougent pas
 au-delà du premier et du dernier ; Entrée entre dans l'appel de la ligne et ne fait rien sur une

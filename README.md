@@ -43,7 +43,9 @@ pour une session de Claude Code ou de VS Code.
 simulé du texte, pas à pas comme dans un débogueur : chaque fonction ouverte est une carte, posée
 sur celle d'où on l'a ouverte ; plusieurs chemins restent ouverts à la fois, un liseré vert marque
 celui de la carte au front, tout ce qui concerne une carte est sur la carte, et le parcours entier
-se dessine dans le temps. Voir [`maquettes/`](maquettes/).
+se dessine dans le temps. Les données aussi sont des cartes : un champ, `gGlobal` ou une classe
+nommés dans une fonction ouvrent la carte de leur classe, qui dit, pour chaque champ, les
+fonctions de la tranche qui l'écrivent et celles qui le lisent. Voir [`maquettes/`](maquettes/).
 
 **Étape 1 : le haut du déroulé, tiré de la sortie de `faust -time`.** La page montre l'arbre des
 phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme.
@@ -62,7 +64,8 @@ construire :
 cmake -S FAUST/build -B /tmp/faust-cc -C FAUST/build/backends/regular.cmake -C extract/faust-targets.cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang
 ```
 
-Indexer le code (une minute et demie sur quatre cœurs), puis construire le modèle et la page :
+Indexer le code (un peu plus de deux minutes sur quatre cœurs), puis construire le modèle et la
+page :
 
 ```bash
 python3 extract/codeindex.py --compile-commands /tmp/faust-cc/compile_commands.json --root FAUST --jobs 4 --out index.json
@@ -71,6 +74,15 @@ python3 extract/codeindex.py --compile-commands /tmp/faust-cc/compile_commands.j
 ```bash
 python3 extract/codemodel.py --index index.json --root FAUST --link https://github.com/grame-cncm/faust/blob/COMMIT/ --describe "faust BRANCHE COMMIT" --out code.json --html ariane-code.html
 ```
+
+L'index (`ariane-code/1`) garde, pour chaque fonction du projet, ses appels dans l'ordre du texte,
+leurs gardes et son commentaire ; pour chaque classe, sa place, son commentaire, ses bases et ses
+champs (nom, type tel qu'il est écrit, ligne) ; les variables globales (`gGlobal`) ; et, dans chaque
+corps, les références aux champs, aux variables globales et aux classes, marquées écrites quand le
+texte les affecte (`=`, affectation composée, `++`, `--`). Rien n'y est déduit. Le modèle
+(`ariane-model/2`) en garde la tranche : les fonctions atteintes depuis l'entrée, les classes
+qu'elles nomment ou dont elles touchent un champ, avec leurs bases, et pour chaque champ les
+fonctions de la tranche qui l'écrivent et celles qui le lisent.
 
 `--link` fait des emplacements des liens vers les lignes sur GitHub. `--entry` choisit une autre
 fonction de départ que `main`. `extract/infrastructure.txt` dit ce qui n'est pas un pas : les
@@ -127,7 +139,7 @@ extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
                  codeindex.py indexe le code avec libclang, codemodel.py en tire le modèle (étape 2) ;
                  infrastructure.txt, faust-targets.cmake
 web/             la page statique : index.html, ariane.css, ariane.js
-maquettes/       des manières de voir essayées sur un bout du compilateur : pile/ (la pile de cartes)
+maquettes/       des manières de voir essayées sur un bout du compilateur : pile/ (la table à cartes)
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
                  navigation.js (la navigation), pile.js (la maquette de la pile)

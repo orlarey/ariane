@@ -11,13 +11,14 @@
 <header>
   <h1>Ariane <span class="sub">maquette : la table à cartes</span></h1>
   <p id="source"></p>
-  <p class="keys">↑ ↓ ligne précédente, suivante · ← → appel précédent, suivant · Entrée entrer dans l'appel · Échap ou × fermer la carte ·
-    ⌘Z ou Ctrl+Z revenir en arrière (⌘⇧Z ou Ctrl+Maj+Z refaire) · Espace lecture automatique (<span id="playstate"></span>) · + − sa profondeur · 1–9 choisir une méthode ·
+  <p class="keys">↑ ↓ ligne précédente, suivante · ← → appel précédent, suivant · Entrée entrer dans l'appel · Maj+Entrée ou clic ouvrir une donnée de la ligne (champ, gGlobal, classe : en violet) · Échap ou × fermer la carte ·
+    ⌘Z ou Ctrl+Z revenir en arrière (⌘⇧Z ou Ctrl+Maj+Z refaire) · Espace lecture automatique (<span id="playstate"></span>) · + − sa profondeur · 1–9 choisir une méthode ou une donnée · dans une carte de données, ← → champ précédent, suivant, Entrée la classe de son type ·
     clic sur une carte : au front · glisser une bande : déplacer la carte seule (Maj : toute sa pile), la lâcher sur une pile l'y pose · le parcours se glisse par sa bande · appuyer sur une pile ou le parcours : au premier plan · R une seule pile ·
     B <button id="bubbles" type="button" class="switch" title="les commentaires dans le code, ou à part, dans des bulles (B)"></button>
     <span id="tablebar" hidden>· <span id="tablecount"></span> <button id="tidy" type="button" class="switch" title="une seule pile de nouveau (R)">ranger</button></span></p>
   <p class="warning">Simulation sur le texte : les conditions ne sont pas évaluées, et un appel virtuel n'est résolu que si
-    la classe de l'objet est connue ; sinon c'est au lecteur de choisir. L'exécution réelle viendra de l'instrumentation.</p>
+    la classe de l'objet est connue ; sinon c'est au lecteur de choisir. Un champ est dit écrit là où le texte l'affecte (=, +=…, ++, --),
+    lu là où il le nomme sans l'affecter. L'exécution réelle viendra de l'instrumentation.</p>
 </header>
 <main>
   <section id="stage" aria-label="la pile des appels"><div id="pile"></div></section>

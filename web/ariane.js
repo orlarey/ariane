@@ -15,7 +15,7 @@
 //
 // The page reads two models. The phase model (ariane-model/0, extract/timetree.py)
 // is the tree of the -time markers, written out. The code model (ariane-model/1,
-// extract/codemodel.py) holds the functions reachable from the entry point; the
+// or /2 which adds the data and which this page reads as /1; extract/codemodel.py) holds the functions reachable from the entry point; the
 // tree of the text is too wide to be written out (every call unfolds the body of
 // its callee), so the page builds it on demand. Both are offered to the rest of
 // the page as the same lazy tree: a root, and children(n), computed once and kept.
@@ -896,13 +896,14 @@
 
   // ---- loading -------------------------------------------------------------------------------
   function start(m) {
-    if (!m || (m.format !== "ariane-model/0" && m.format !== "ariane-model/1")) {
-      showLoader("Ce fichier n'est pas un modèle Ariane (format ariane-model/0 ou ariane-model/1).");
+    const code = m && (m.format === "ariane-model/1" || m.format === "ariane-model/2");
+    if (!m || (m.format !== "ariane-model/0" && !code)) {
+      showLoader("Ce fichier n'est pas un modèle Ariane (format ariane-model/0, /1 ou /2).");
       return;
     }
     $("loader").hidden = true;
     model = m;
-    tree = m.format === "ariane-model/1" ? codeTree(m) : timeTree(m);
+    tree = code ? codeTree(m) : timeTree(m);
     memory.clear();
     $("keys").textContent = keysText();
     let id = positionFromHash();

@@ -14,6 +14,17 @@ and its guards by their numbers in a table: an `else if` chain repeats them.
 A method names its class (`k`), and the classes their bases, so that a page
 can resolve a virtual call on the object itself (`s`) once it knows the class
 of the object.
+
+The data of the slice (ariane-model/2): the classes its bodies name, whose
+fields they touch, or of the global variables they use (`gGlobal`), with their
+bases; each with its lines
+(its declaration), its comment, its fields. A field (`fields`) has its class,
+its type as written, its line, the place of its name in the lines of its
+class, the class of its type when the model has it, the functions of the
+slice that assign it (`w`) and those that use it without assigning it (`r`): a
+function that does both is in both lists. Each function lists its
+references to data (`d`): where the name is written in its lines, and what it
+names (a field, a global variable, a class), assigned or not.
 For each kept function the model holds what the page shows: its name, its
 place, its comment and whether it says what the function is for (its pourquoi),
 its steps in the order of the text with their guards, and its lines, with the
@@ -177,10 +188,30 @@ def build(index, root, entry_name, infra, link, describe):
         return guard_index[text]
 
     # The classes of the kept methods, with their ancestors: a virtual call on the
-    # object itself is resolved by walking up from the class of the object.
+    # object itself is resolved by walking up from the class of the object. And
+    # the data of the slice: the classes its bodies name, whose fields they touch,
+    # or of the global variables they use; with their bases.
     index_classes = index.get("classes", {})
+    index_vars = index.get("variables", {})
+    field_owner, field_rec = {}, {}
+    for c, rec in index_classes.items():
+        for fd in rec.get("fields", []):
+            field_owner[fd["usr"]] = c
+            field_rec[fd["usr"]] = fd
+    used_vars = set()
+    start = {functions[u]["class"] for u in kept if functions[u].get("class") in index_classes}
+    for u in kept:
+        for r in functions[u].get("refs", []):
+            if r["kind"] == "field" and r["target"] in field_owner:
+                start.add(field_owner[r["target"]])
+            elif r["kind"] == "class" and r["target"] in index_classes:
+                start.add(r["target"])
+            elif r["kind"] == "var" and r["target"] in index_vars:
+                used_vars.add(r["target"])
+                if index_vars[r["target"]].get("class") in index_classes:
+                    start.add(index_vars[r["target"]]["class"])
     class_order, seen_classes = [], set()
-    stack = sorted({functions[u]["class"] for u in kept if functions[u].get("class") in index_classes})
+    stack = sorted(start)
     while stack:
         c = stack.pop()
         if c in seen_classes or c not in index_classes:
@@ -188,11 +219,70 @@ def build(index, root, entry_name, infra, link, describe):
         seen_classes.add(c)
         class_order.append(c)
         stack.extend(index_classes[c]["bases"])
-    class_order.sort(key=lambda c: index_classes[c]["qname"])
+    class_order.sort(key=lambda c: (index_classes[c]["qname"], c))
     class_number = {c: i for i, c in enumerate(class_order)}
-    classes = [{"q": index_classes[c]["qname"],
-                "b": [class_number[b] for b in index_classes[c]["bases"] if b in class_number]}
-               for c in class_order]
+    var_order = sorted(used_vars, key=lambda v: (index_vars[v]["qname"], v))
+    var_number = {v: i for i, v in enumerate(var_order)}
+    field_order = [fd["usr"] for c in class_order for fd in index_classes[c].get("fields", [])]
+    field_number = {fu: i for i, fu in enumerate(field_order)}
+    readers, writers = defaultdict(set), defaultdict(set)
+    for u in kept:
+        for r in functions[u].get("refs", []):
+            if r["kind"] == "field" and r["target"] in field_number:
+                (writers if r.get("write") else readers)[r["target"]].add(number[u])
+    classes = []
+    for c in class_order:
+        ic = index_classes[c]
+        rec = {"q": ic["qname"], "b": [class_number[b] for b in ic["bases"] if b in class_number]}
+        if "file" in ic:
+            if ic["file"] not in file_index:
+                file_index[ic["file"]] = len(files)
+                files.append(ic["file"])
+            raw_lines = sources.lines(ic["file"])[ic["line"] - 1:ic["end"]]
+            rec["f"] = file_index[ic["file"]]
+            rec["l"] = ic["line"]
+            rec["x"] = [ln.decode("utf-8", errors="replace") for ln in raw_lines]
+            comment = clean_comment(ic.get("comment") or "")
+            if comment:
+                rec["c"] = comment
+            rec["p"] = 1 if has_pourquoi(comment) else 0
+            rec["d"] = [field_number[fd["usr"]] for fd in ic.get("fields", [])]
+            rec["m"] = sorted(number[u] for u in kept if functions[u].get("class") == c)
+        classes.append(rec)
+    fields = []
+    for fu in field_order:
+        fd, c = field_rec[fu], field_owner[fu]
+        ic = index_classes[c]
+        rec = {"n": fd["name"], "k": class_number[c], "t": fd["type"], "l": fd["line"]}
+        if "line" in ic:
+            raw_lines = sources.lines(ic["file"])[ic["line"] - 1:ic["end"]]
+            at = name_position({"name": fd["name"], "line": fd["line"], "col": fd["col"]}, raw_lines, ic["line"])
+            if at:
+                rec["a"] = at
+        if fd.get("class") in class_number:
+            rec["y"] = class_number[fd["class"]]
+        if fd.get("static"):
+            rec["s"] = 1
+        if writers.get(fu):
+            rec["w"] = sorted(writers[fu])
+        if readers.get(fu):
+            rec["r"] = sorted(readers[fu])
+        fields.append(rec)
+    variables = []
+    for v in var_order:
+        iv = index_vars[v]
+        rec = {"n": iv["name"], "q": iv["qname"], "t": iv["type"], "l": iv["line"]}
+        if iv["file"] not in file_index:
+            file_index[iv["file"]] = len(files)
+            files.append(iv["file"])
+        rec["f"] = file_index[iv["file"]]
+        if iv.get("class") in class_number:
+            rec["k"] = class_number[iv["class"]]
+        comment = clean_comment(iv.get("comment") or "")
+        if comment:
+            rec["c"] = comment
+        variables.append(rec)
+    KIND = {"field": 0, "var": 1, "class": 2}
 
     out = []
     for usr in order:
@@ -239,11 +329,23 @@ def build(index, root, entry_name, infra, link, describe):
                 step["me"] = s["marker_end"]
             steps.append(step)
         rec["s"] = steps
+        data = []
+        for r in f.get("refs", []):
+            target = (field_number.get(r["target"]) if r["kind"] == "field"
+                      else var_number.get(r["target"]) if r["kind"] == "var" else class_number.get(r["target"]))
+            if target is None:
+                continue
+            at = name_position(r, raw_lines, f["line"])
+            if at is None:
+                continue
+            data.append(at + [KIND[r["kind"]], target] + ([1] if r.get("write") else []))
+        if data:
+            rec["d"] = data
         out.append(rec)
 
     commented = sum(r["p"] for r in out)
     return {
-        "format": "ariane-model/1",
+        "format": "ariane-model/2",
         "kind": "code",
         "source": {
             "describe": describe,
@@ -257,6 +359,8 @@ def build(index, root, entry_name, infra, link, describe):
         "files": files,
         "guards": guards,
         "classes": classes,
+        "fields": fields,
+        "variables": variables,
         "functions": out,
     }
 

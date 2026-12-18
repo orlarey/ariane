@@ -110,6 +110,20 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .ln a.call.done { color: #8a8a8f; border-bottom-color: #c7c7cc; }
 .ln a.call.here { font-weight: 700; background: #ffe17a; }
 .ln a.call:hover { background: #e8f0fe; }
+/* the data named in a body (fields, global variables, classes), in their own colour;
+   a name assigned there underlined in full. A link opens the card of its class. */
+.ln .data { color: #7b3fa0; }
+.ln a.data { text-decoration: none; border-bottom: 1px dotted #7b3fa0; cursor: pointer; }
+.ln a.data.write { border-bottom: 2px solid #7b3fa0; }
+.ln a.data:hover { background: #f3e8fa; }
+/* a data card: the declaration of a class, its fields for steps */
+.card.data { background: #fcf9fe; border-color: #cdb8dc; }
+.card.data.under .title { background: #f2ebf8; }
+.card.data pre { background: #fdfbfe; }
+.card .title .kind { flex: none; align-self: center; font-size: 0.68rem; color: #fff; background: #7b3fa0;
+                     border-radius: 3px; padding: 0.02rem 0.35rem; }
+.ln a.call.field { color: #7b3fa0; border-bottom-color: #7b3fa0; }
+.ln a.call.field.here { background: #ead7f5; }
 
 /* the comments apart: a line with comments is marked in the margin; its bubble
    stands at the right of the card, tied to the line by a dotted leader */
@@ -138,7 +152,23 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .bubble .alts { margin: 0.2rem 0; padding-left: 1.4rem; }
 .bubble .alts li.alt { cursor: pointer; }
 .bubble .alts li.alt:hover { text-decoration: underline; }
-.bubble .call + .comment { border-top: 1px dashed #e3d39b; margin-top: 0.35rem; padding-top: 0.3rem; }
+.bubble .call + .comment, .bubble .call + .data, .bubble .data + .comment, .bubble .field + .comment {
+  border-top: 1px dashed #e3d39b; margin-top: 0.35rem; padding-top: 0.3rem; }
+/* the data of the line read, in the post-it; the field of a data card, with the
+   functions that assign it and those that read it */
+.bubble .data .head, .bubble .field .head { color: #7b3fa0; }
+.bubble .field .fn { margin: 0.1rem 0 0.15rem; }
+.bubble .field .type { margin: 0.1rem 0; font-size: 0.78rem; color: var(--muted); }
+.bubble .field .if { margin-top: 0.25rem; font-size: 0.72rem; color: #5d3478; }
+.bubble .field .absent, .bubble .data .absent { margin: 0.2rem 0 0; font-size: 0.75rem; }
+.bubble code { display: inline; }
+.bubble .comment code { display: block; }
+.bubble .refs, .bubble .uses { margin: 0.15rem 0; padding-left: 1.4rem; }
+.bubble .refs li:not(.still), .bubble .uses li { cursor: pointer; }
+.bubble .refs li:not(.still):hover, .bubble .uses li:hover { text-decoration: underline; }
+.bubble .uses { max-height: 8.6rem; overflow-y: auto; font-size: 0.8rem; }
+.bubble .refs code, .bubble .field code { font: 11.5px ui-monospace, Menlo, Consolas, monospace; background: #f6f1df;
+                                         border-radius: 3px; padding: 0 0.2rem; }
 header .switch { font: inherit; font-size: 0.78rem; padding: 0.05rem 0.45rem; border: 1px solid #c9b46a; border-radius: 10px;
                  background: #fffdf4; color: #6b5400; cursor: pointer; }
 header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9cf; color: #444; }

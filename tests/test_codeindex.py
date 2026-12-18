@@ -46,6 +46,30 @@ static void* threaded(void* arg) { return arg; }
 // The end of every path: does nothing, on purpose.
 void leaf() {}
 
+// The state shared by the whole compilation.
+struct State {
+    int count;                 // how many times touch ran
+    int table[4];
+    std::string name;
+    Derived* owner;
+    static int instances;
+};
+int State::instances = 0;
+
+// The one state of the program.
+State* gState = nullptr;
+
+void touch(State& local)
+{
+    gState->count = 3;
+    gState->count++;
+    gState->table[1] = 2;
+    local.count += gState->count;
+    int n = gState->name.size();
+    State::instances = n;
+    Derived* d = gState->owner;
+}
+
 void entry(Base* b, bool flag, int n)
 {
     startTiming("phase one");
@@ -59,6 +83,7 @@ void entry(Base* b, bool flag, int n)
     for (int i = 0; i < n; i++) leaf();
     endTiming("phase one");
     runLater(threaded, nullptr);
+    touch(*gState);
     struct Local {
         void go() { leaf(); }
     };
@@ -145,6 +170,46 @@ class CodeIndexTest(unittest.TestCase):
         line = SAMPLE.split("\n")[work["at"][0] - 1]
         self.assertEqual(line[work["at"][1] - 1:].split("(")[0], "work")
 
+    # ---- the data ----
+
+    def test_class_fields(self):
+        C = {c["qname"]: c for c in self.index["classes"].values()}
+        state = C["State"]
+        self.assertEqual([f["name"] for f in state["fields"]], ["count", "table", "name", "owner", "instances"])
+        F = {f["name"]: f for f in state["fields"]}
+        self.assertTrue(F["instances"].get("static"))
+        self.assertEqual(F["count"]["type"], "int")
+        derived = [u for u, c in self.index["classes"].items() if c["qname"] == "Derived"][0]
+        self.assertEqual(F["owner"]["class"], derived)
+        self.assertIn("shared by the whole compilation", state["comment"])
+        self.assertEqual(SAMPLE.split("\n")[state["line"] - 1].strip(), "struct State {")
+        self.assertEqual(SAMPLE.split("\n")[F["count"]["line"] - 1].strip().split()[1], "count;")
+
+    def test_global_variable(self):
+        V = {v["qname"]: v for v in self.index["variables"].values()}
+        state = [u for u, c in self.index["classes"].items() if c["qname"] == "State"][0]
+        self.assertEqual(V["gState"]["class"], state)
+        self.assertIn("The one state", V["gState"]["comment"])
+
+    def test_data_references_and_writes(self):
+        refs = [(r["name"], r["kind"], bool(r.get("write"))) for r in self.byname["touch"]["refs"]
+                if r["kind"] != "class"]
+        self.assertEqual(refs, [
+            ("gState", "var", False), ("count", "field", True),       # gState->count = 3
+            ("gState", "var", False), ("count", "field", True),       # gState->count++
+            ("gState", "var", False), ("table", "field", True),       # gState->table[1] = 2
+            ("count", "field", True), ("gState", "var", False), ("count", "field", False),  # local.count += gState->count
+            ("gState", "var", False), ("name", "field", False),       # gState->name.size()
+            ("instances", "field", True),                              # State::instances = n
+            ("gState", "var", False), ("owner", "field", False),      # Derived* d = gState->owner
+        ])
+        classes = [r["name"] for r in self.byname["touch"]["refs"] if r["kind"] == "class"]
+        self.assertIn("State", classes)       # the parameter, and the qualifier
+        self.assertIn("Derived", classes)     # a local variable
+        for r in self.byname["touch"]["refs"]:   # each reference where its name is written
+            line = SAMPLE.split("\n")[r["line"] - 1]
+            self.assertEqual(line[r["col"] - 1:r["col"] - 1 + len(r["name"])], r["name"])
+
     # ---- the model ----
 
     def test_model_reaches_through_pure_virtual_and_pointer(self):
@@ -167,6 +232,41 @@ class CodeIndexTest(unittest.TestCase):
             if "a" in s:
                 off, col, n = s["a"]
                 self.assertEqual(entry["x"][off][col:col + n], s["n"])
+
+    def test_model_data(self):
+        m = self.model
+        self.assertEqual(m["format"], "ariane-model/2")
+        C = {c["q"]: i for i, c in enumerate(m["classes"])}
+        for q in ("State", "Derived", "Base"):   # named by touch, or the base of one
+            self.assertIn(q, C)
+        state = m["classes"][C["State"]]
+        self.assertEqual(state["x"][0].strip(), "struct State {")
+        self.assertIn("shared by the whole compilation", state["c"])
+        fields = [m["fields"][i] for i in state["d"]]
+        self.assertEqual([f["n"] for f in fields], ["count", "table", "name", "owner", "instances"])
+        for f in fields:                          # each field where its name is written
+            off, col, n = f["a"]
+            self.assertEqual(state["x"][off][col:col + n], f["n"])
+            self.assertEqual(f["k"], C["State"])
+        F = {f["n"]: f for f in fields}
+        self.assertEqual(F["owner"]["y"], C["Derived"])
+        self.assertEqual(F["instances"]["s"], 1)
+        V = {v["n"]: v for v in m["variables"]}
+        self.assertEqual(V["gState"]["k"], C["State"])
+        self.assertIn("The one state", V["gState"]["c"])
+        touch = [i for i, f in enumerate(m["functions"]) if f["q"] == "touch"][0]
+        self.assertEqual(F["count"]["w"], [touch])          # assigned by touch
+        self.assertEqual(F["count"]["r"], [touch])          # and read: local.count += gState->count
+        self.assertEqual(F["name"]["r"], [touch])
+        self.assertNotIn("w", F["name"])
+        self.assertNotIn("r", F["table"])                  # its base assigned: a write only
+        body = m["functions"][touch]
+        names = {0: lambda t: m["fields"][t]["n"], 1: lambda t: m["variables"][t]["n"],
+                 2: lambda t: m["classes"][t]["q"]}
+        for off, col, n, kind, target, *write in body["d"]:
+            self.assertEqual(body["x"][off][col:col + n], names[kind](target))
+        writes = [m["fields"][t]["n"] for off, col, n, kind, t, *w in body["d"] if w]
+        self.assertEqual(writes, ["count", "count", "table", "count", "instances"])
 
 
 if __name__ == "__main__":

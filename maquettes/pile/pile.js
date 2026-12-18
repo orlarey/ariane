@@ -49,6 +49,19 @@
 // calls down to a depth limit. Every state is kept, so any move is undone
 // exactly, and the trail is a time line one can click.
 //
+// The data too are cards (with a model ariane-model/2). In a function card, the
+// names of the fields, of the global variables (gGlobal) and of the classes of the
+// model are links of their own colour (a field assigned there underlined in full);
+// the post-it of the line read lists them. A click on one, or Shift+Enter (with a
+// choice when the line names several), opens the card of its class, laid on the
+// card it is opened from, in the same tree: its lines are the declaration of the
+// class, its cursor is on a field (the one named). In a data card, up and down
+// move from line to line, right and left from field to field; the post-it of the
+// line read says the field: its type, and the functions of the slice that assign
+// it and that read it; a click on one opens it, laid on the data card, read at
+// the line where it uses the field. Enter opens the class of the type of the
+// field. The automatic walk never enters a data card, and stops on one.
+//
 // The model is inlined by extract/codemodel.py --page, or read from model.json
 // beside the page.
 "use strict";
@@ -84,20 +97,59 @@
   else boot((hot && hot.data) || {});
 
   function start(M, saved) {
-  if (!M || M.format !== "ariane-model/1") {
-    $("pile").textContent = "Cette maquette lit un modèle du code (ariane-model/1), inclus par extract/codemodel.py --page ou posé à côté d'elle (model.json).";
+  if (!M || (M.format !== "ariane-model/1" && M.format !== "ariane-model/2")) {
+    $("pile").textContent = "Cette maquette lit un modèle du code (ariane-model/1 ou /2), inclus par extract/codemodel.py --page ou posé à côté d'elle (model.json).";
     return;
   }
   const F = M.functions;
   const C = M.classes || [];
+  const FD = M.fields || [], V = M.variables || [];     // ariane-model/2: the data of the slice
+  // A card shows a unit: a function (its rank in F), or a class, its data
+  // (F.length + its rank in C), whose lines are its declaration and whose steps
+  // are its fields.
+  const NF = F.length;
+  const isData = (u) => u >= NF;
+  const U = (u) => (u >= NF ? C[u - NF] : F[u]);
+  const shortName = (u) => (isData(u) ? C[u - NF].q.split("::").pop() : F[u].n);
 
   // ---- the facts --------------------------------------------------------------------
   const stepCache = new Map();
-  function steps(fn) {           // the steps of a body: its calls to functions of the model
-    if (!stepCache.has(fn)) stepCache.set(fn, F[fn].s.filter((s) => s.t !== undefined));
+  // The steps of a body: its calls to functions of the model. The steps of a
+  // class: its fields, where their names are written in its declaration (d: the field).
+  function steps(fn) {
+    if (!stepCache.has(fn)) {
+      const rec = U(fn);
+      stepCache.set(fn, isData(fn)
+        ? (rec.d || []).filter((i) => FD[i].a).map((i) => ({ n: FD[i].n, l: rec.l + FD[i].a[0], a: FD[i].a, d: i }))
+        : rec.s.filter((s) => s.t !== undefined));
+    }
     return stepCache.get(fn);
   }
+  // The references of a body to the data of the model, in the order of the text:
+  // the line (off: in the body; l: in the file), where the name is written (col,
+  // len), what it names (kind: 0 a field, 1 a global variable, 2 a class; target)
+  // and whether the text assigns it there (write).
+  const refCache = new Map();
+  function drefs(fn) {
+    if (!refCache.has(fn)) {
+      refCache.set(fn, isData(fn) ? [] : (F[fn].d || []).map(([off, col, len, kind, target, w], i) =>
+        Object.freeze({ i, off, l: F[fn].l + off, col, len, kind, target, write: !!w })));
+    }
+    return refCache.get(fn);
+  }
+  const isRef = (via) => !!via && via.kind !== undefined;
+  // The class card a reference opens, and the field its cursor goes to: a field,
+  // in its class; a class; a global variable, in the class of its type. None for
+  // a variable whose type is not a class of the model.
+  function dataTarget(r) {
+    const t = r.kind === 0 ? { k: FD[r.target].k, field: r.target }
+      : r.kind === 2 ? { k: r.target, field: null }
+      : V[r.target].k === undefined ? null : { k: V[r.target].k, field: null };
+    return t && C[t.k] && C[t.k].x ? t : null;
+  }
+  const refName = (r) => (r.kind === 0 ? FD[r.target].n : r.kind === 1 ? V[r.target].n : C[r.target].q);
   function phases(fn) {          // the -time phases of a body, as line ranges
+    if (isData(fn)) return [];
     const out = [], open = [];
     for (const s of F[fn].s) {
       if (s.m !== undefined) open.push({ label: s.m, from: s.l, to: null });
@@ -130,13 +182,21 @@
   // 0 when it has none), whether the call at the cursor has been walked (done: one
   // came back from it), the class of its object when known (dyn, with sure), how it
   // was reached, the card it was opened from (parent, by id) and the call that
-  // opened it (via, a step of the parent). A state: the frames open, each after
-  // its parent, and the front, the card the reader is on. The path of the front,
-  // from the entry, is the pile of calls of a debugger.
+  // opened it (via: a step of the parent, a field of a data card, or a reference
+  // to data), and the line where it is read when it is not that of the cursor
+  // (line, an index in its body: opened at a use of a field, or come back to from
+  // a data card). A state: the frames open, each after its parent, and the front,
+  // the card the reader is on. The path of the front, from the entry, is the pile
+  // of calls of a debugger.
   let nextId = 1;
   const frame = (fn, extra) => Object.freeze(Object.assign(
-    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "", parent: null }, extra));
-  const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor, done: false }));
+    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "", parent: null, line: null }, extra));
+  const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor, done: false, line: null }));
+  const with_ = (f, extra) => Object.freeze(Object.assign({}, f, extra));
+  // The rank of what opened a card among the steps of its parent ("d" and the
+  // rank for a reference to data), and back.
+  const viaRank = (fn, via) => (isRef(via) ? "d" + via.i : steps(fn).indexOf(via));
+  const viaAt = (fn, k) => (typeof k === "string" && k[0] === "d" ? drefs(fn)[Number(k.slice(1))] : steps(fn)[k]) || null;
   const lastStep = (fn) => Math.max(0, steps(fn).length - 1);
   const state = (frames, front) => Object.freeze({ frames: Object.freeze(frames), front });
 
@@ -163,8 +223,8 @@
   // its cursor and whether walked; then the rank of the front.
   const signature = (S) => {
     const rank = new Map(S.frames.map((f, i) => [f.id, i]));
-    return S.frames.map((f) => (f.parent === null ? "" : rank.get(f.parent) + ">") + f.fn + ":" + f.cursor + (f.done ? "+" : ""))
-      .join("/") + "@" + rank.get(S.front);
+    return S.frames.map((f) => (f.parent === null ? "" : rank.get(f.parent) + ">") + f.fn + ":" + f.cursor + (f.done ? "+" : "")
+      + (f.line !== null ? "~" + f.line : "")).join("/") + "@" + rank.get(S.front);
   };
   // The cards opened from a card, it included (the frames come after their parent).
   const subtree = (S, id) => {
@@ -176,16 +236,18 @@
 
   // The comments: in the code as written, or apart, in bubbles (the default).
   let bubbles = saved && saved.bubbles !== undefined ? !!saved.bubbles : true;
-  // The cards kept across a reload of the page: for each, its function, cursor,
-  // class, how it was reached, the rank of its parent and the call that opened it.
+  // The cards kept across a reload of the page: for each, its function (or class),
+  // cursor, class, how it was reached, the rank of its parent, what opened it and
+  // the line read.
   function restore(rows, frontAt) {
     const fs = [];
-    for (const [fn, savedCursor, dyn, sure, how, done, parentAt, viaAt] of rows) {
+    for (const [fn, savedCursor, dyn, sure, how, done, parentAt, viaK, line] of rows) {
       const parent = parentAt === null || parentAt === undefined ? null : fs[parentAt];
-      if (!F[fn] || (parentAt !== null && parentAt !== undefined && !parent)) throw new Error("absent");
+      if (!U(fn) || !U(fn).x || (parentAt !== null && parentAt !== undefined && !parent)) throw new Error("absent");
       const cursor = Math.min(savedCursor, lastStep(fn));
       fs.push(frame(fn, { cursor, done: !!done && cursor === savedCursor, dyn, sure, how,
-                          parent: parent ? parent.id : null, via: parent ? steps(parent.fn)[viaAt] || null : null }));
+                          parent: parent ? parent.id : null, via: parent ? viaAt(parent.fn, viaK) : null,
+                          line: typeof line === "number" && line >= 0 && line < U(fn).x.length ? line : null }));
     }
     if (!fs[frontAt]) throw new Error("absent");
     return state(fs, fs[frontAt].id);
@@ -205,7 +267,7 @@
       const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
       return {
         tree: { front: rank.get(S.front), frames: S.frames.map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done,
-          f.parent === null ? null : rank.get(f.parent), f.parent === null ? null : steps(get(f.parent).fn).indexOf(f.via)]) },
+          f.parent === null ? null : rank.get(f.parent), f.parent === null ? null : viaRank(get(f.parent).fn, f.via), f.line]) },
         bubbles,
         // The piles of the table: where each lies, and its cards by their rank, from the bottom.
         table: { heaps: [...heaps].map(([id, h]) => [id, h.left, h.top, h.w, h.h, h.z,
@@ -234,8 +296,9 @@
   // Escape: the card at the front closed.
   function out() { return close(cur().front); }
   // A card closed, with the cards opened from it. If the front was among them, the
-  // front goes back to the card it was opened from, on the line of the call, the
-  // call marked as walked.
+  // front goes back to the card it was opened from: on the line of the call, the
+  // call marked as walked; on the field it was opened from, in a data card; on the
+  // line of the reference, for a data card opened from a body.
   function close(id) {
     const S = cur(), f = get(id);
     if (!f || f.parent === null) { nudge(); return false; }
@@ -243,7 +306,8 @@
     const frames = S.frames.filter((g) => !gone.has(g.id));
     if (!gone.has(S.front)) return commit(state(frames, S.front));
     const p = get(f.parent), k = steps(p.fn).indexOf(f.via);
-    const back = Object.freeze(Object.assign({}, p, { cursor: k < 0 ? p.cursor : k, done: true }));
+    const back = isRef(f.via) ? with_(p, { line: f.via.off })
+      : with_(p, { cursor: k < 0 ? p.cursor : k, done: !isData(p.fn), line: null });
     return commit(state(frames.map((g) => (g.id === p.id ? back : g)), p.id));
   }
   // A card brought to the front: nothing closed.
@@ -271,12 +335,17 @@
   // call at the cursor if it is there, else the first call of the line, if any.
   function readingIndex(f) {
     if (reading && reading.p === cur()) return reading.i;
+    const i = lineOf(f);
+    return i >= 0 ? i : Math.max(0, split(f.fn).lines.findIndex((ln) => ln.code));
+  }
+  // The line of a card: where it is read, or the line of its cursor (-1: none).
+  function lineOf(f) {
+    if (f.line !== null) return f.line;
     const s = steps(f.fn)[f.cursor];
-    if (s) return s.l - F[f.fn].l;
-    return Math.max(0, split(f.fn).lines.findIndex((ln) => ln.code));
+    return s ? s.l - U(f.fn).l : -1;
   }
   function selectedStep(f) {
-    const ss = steps(f.fn), no = F[f.fn].l + readingIndex(f);
+    const ss = steps(f.fn), no = U(f.fn).l + readingIndex(f);
     if (ss[f.cursor] && ss[f.cursor].l === no) return f.cursor;
     const k = ss.findIndex((s) => s.l === no);
     return k < 0 ? null : k;
@@ -286,13 +355,13 @@
   // the last call, nothing moves. Back to the call at the cursor, the walk stays.
   function item(d) {
     const f = top(), ss = steps(f.fn);
-    const no = F[f.fn].l + readingIndex(f), sel = selectedStep(f);
+    const no = U(f.fn).l + readingIndex(f), sel = selectedStep(f);
     let k;
     if (sel !== null) k = sel + d;
     else if (d > 0) k = ss.findIndex((s) => s.l > no);
     else { k = -1; ss.forEach((s, j) => { if (s.l < no) k = j; }); }
     if (k < 0 || k >= ss.length) { nudge(); return false; }
-    if (k === f.cursor) { reading = null; markCursor(); return true; }
+    if (k === f.cursor && f.line === null) { reading = null; markCursor(); return true; }
     return commit(change(cur(), at(f, k)));
   }
 
@@ -324,6 +393,7 @@
     if (k === undefined) k = f.cursor;
     const s = ss[k];
     if (!s) { nudge(); return false; }
+    if (isData(f.fn)) return openType(f, k);
     let r = resolve(s, f);
     if (r.choices) {
       if (choice === undefined) { openChooser(s, r, k); return false; }
@@ -332,7 +402,7 @@
       r = { fn: a, dyn: F[a].k === undefined ? null : F[a].k, sure: true,
             how: "méthode choisie par le lecteur, parmi " + r.choices.length };
     }
-    const caller = k !== f.cursor || f.done ? at(f, k) : f;      // into it again: no longer walked
+    const caller = k !== f.cursor || f.done || f.line !== null ? at(f, k) : f;   // into it again: no longer walked
     const frames = S.frames.map((g) => (g.id === f.id ? caller : g));
     const open = S.frames.find((g) => g.parent === f.id && g.via === s && g.fn === r.fn);
     if (open) return commit(state(frames, open.id));
@@ -345,8 +415,82 @@
     return enter(undefined, k);
   }
 
-  function goToStep(i) {           // a name clicked in the lines: into that call
-    enter(undefined, i);
+  function goToStep(i) {           // a name clicked in the lines: into that call; in a data card, to that field
+    const f = top();
+    if (!isData(f.fn)) { enter(undefined, i); return; }
+    if (i !== f.cursor || f.line !== null) commit(change(cur(), at(f, i)));
+    else { reading = null; markCursor(); }
+  }
+
+  // ---- the data ----------------------------------------------------------------------------
+  // A card opened from the card at the front f, by via (a step, a field of a data
+  // card, a reference to data), its caller written as caller; if it is open from
+  // there already, it comes to the front, read at the line asked.
+  function openCard(f, caller, via, u, extra) {
+    const S = cur();
+    const frames = S.frames.map((g) => (g.id === f.id ? caller : g));
+    const open = S.frames.find((g) => g.parent === f.id && g.via === via && g.fn === u);
+    if (open) {
+      const again = extra.line !== undefined && extra.line !== open.line ? with_(open, { line: extra.line }) : open;
+      return commit(state(frames.map((g) => (g.id === open.id ? again : g)), open.id));
+    }
+    const c = frame(u, Object.assign({ via, parent: f.id }, extra));
+    return commit(state(frames.concat([c]), c.id));
+  }
+  // A reference to data in the function card at the front: the card of its
+  // class, the cursor on the field named (the first field for a class or a
+  // variable); the caller read at the line of the reference.
+  function openData(r) {
+    const f = top(), t = r && dataTarget(r);
+    if (!t || isData(f.fn)) { nudge(); return false; }
+    const u = NF + t.k, ss = steps(u);
+    const cursor = t.field === null ? 0 : Math.max(0, ss.findIndex((s) => s.d === t.field));
+    const where = ", l. " + r.l + " de " + F[f.fn].q;
+    const how = r.kind === 0 ? (r.write ? "champ écrit" : "champ lu") + where
+      : r.kind === 1 ? "par " + V[r.target].n + " (" + V[r.target].t + ")" + where : "classe nommée" + where;
+    return openCard(f, with_(f, { line: r.off }), r, u, { cursor, how });
+  }
+  // In a data card, Enter on a field whose type is a class of the model: its card.
+  function openType(f, k) {
+    const s = steps(f.fn)[k], fd = FD[s.d];
+    if (fd.y === undefined || !C[fd.y].x) { nudge(); return false; }
+    return openCard(f, k === f.cursor && f.line === null ? f : at(f, k), s, NF + fd.y, { how: "type du champ " + fd.n + " : " + fd.t });
+  }
+  // From the data card at the front, a function of the slice that assigns
+  // (write) or reads its field k: its card, laid on the data card, read at the
+  // first line where it does so, its cursor on the first call from there on.
+  function openUse(u, k, write) {
+    const f = top(), s = steps(f.fn)[k];
+    if (!isData(f.fn) || !s || !F[u]) { nudge(); return false; }
+    const uses = drefs(u).filter((r) => r.kind === 0 && r.target === s.d);
+    const r = uses.find((x) => x.write === write) || uses[0];
+    const ss = steps(u);
+    let cursor = r ? ss.findIndex((x) => x.l >= r.l) : 0;
+    if (cursor < 0) cursor = lastStep(u);
+    return openCard(f, k === f.cursor && f.line === null ? f : at(f, k), s, u,
+      { cursor, line: r ? r.off : null, dyn: F[u].k === undefined ? null : F[u].k, sure: false,
+        how: (write ? "écrit " : "lit ") + s.n + (r ? ", l. " + r.l : "") });
+  }
+  // The data named on the line read of a function card, once each, in the order
+  // of the text (a name assigned anywhere on the line counted as written).
+  function lineRefs(f) {
+    const i = readingIndex(f), byKey = new Map();
+    for (const r of drefs(f.fn)) {
+      if (r.off !== i) continue;
+      const key = r.kind + ":" + r.target, was = byKey.get(key);
+      if (!was || (r.write && !was.write)) byKey.set(key, r);
+    }
+    return [...byKey.values()];
+  }
+  // Shift+Enter: the data named on the line read; with several, a choice.
+  function openLineData() {
+    const f = top();
+    const rs = isData(f.fn) ? [] : lineRefs(f).filter((r) => dataTarget(r));
+    if (!rs.length) { nudge(); return false; }
+    if (rs.length === 1) return openData(rs[0]);
+    offer("Données de la ligne " + rs[0].l, "Choisir la donnée dont ouvrir la carte (1–9, ↑ ↓ et Entrée ; Échap annule).",
+      rs.map((r) => [refLabel(r)]), rs.map(refName), (i) => openData(rs[i]));
+    return false;
   }
 
   // ---- playing the walk by itself ----------------------------------------------------------
@@ -355,6 +499,7 @@
   const SPEED = 450;
   function onPile(fn) { return pile().some((f) => f.fn === fn); }
   function tick() {
+    if (isData(top().fn)) { stop(); return; }        // the walk never enters the data, and stops on them
     const p = pile(), f = top(), s = steps(f.fn)[f.cursor];
     if (s && !f.done && p.length - 1 < depthLimit) {
       const r = resolve(s, f);
@@ -385,27 +530,29 @@
     void s.offsetWidth;
     s.classList.add("nudge");
   }
-  const why = (fn, full) => (F[fn].p
-    ? el("div", { class: "why" }, full ? F[fn].c : firstSentence(F[fn].c))
+  const why = (fn, full) => (U(fn).p
+    ? el("div", { class: "why" }, full ? U(fn).c : firstSentence(U(fn).c))
     : el("div", { class: "why missing" }, "pourquoi manquant"));
   // The pourquoi of a card, as a post-it stuck at its top, always in sight: the
   // comment that goes with the function, or the note that it lacks one.
-  const whyNote = (fn) => (F[fn].p
-    ? el("div", { class: "postit" }, el("div", { class: "head" }, "pourquoi"), el("div", { class: "text" }, F[fn].c))
+  const whyNote = (fn) => (U(fn).p
+    ? el("div", { class: "postit" }, el("div", { class: "head" }, "pourquoi"), el("div", { class: "text" }, U(fn).c))
     : el("div", { class: "postit missing" }, el("div", { class: "head" }, "pourquoi manquant"),
-        F[fn].c ? el("div", { class: "text" }, "trop court : « " + F[fn].c + " »") : null));
+        U(fn).c ? el("div", { class: "text" }, "trop court : « " + U(fn).c + " »") : null));
   const progress = (f) => {
     const n = steps(f.fn).length;
     return n ? (f.cursor + (f.done ? 1 : 0)) / n : 1;
   };
   const progressText = (f) => {
     const n = steps(f.fn).length;
+    if (isData(f.fn)) return n === 0 ? "aucun champ" : "champ " + (f.cursor + 1) + " sur " + n;
     return n === 0 ? "aucun pas" : "pas " + (f.cursor + 1) + " sur " + n;
   };
 
   function render() {
     $("source").textContent = [M.source.describe, "entrée : " + F[M.source.entry].q,
-      M.source.functions + " fonctions dans la tranche, " + M.source.with_pourquoi + " avec un pourquoi"].join(" · ");
+      M.source.functions + " fonctions dans la tranche, " + M.source.with_pourquoi + " avec un pourquoi"
+      + (M.fields ? ", " + C.length + " classes, " + FD.length + " champs" : "")].join(" · ");
     $("bubbles").textContent = bubbles ? "Commentaires : en bulles" : "Commentaires : dans le code";
     $("bubbles").setAttribute("aria-pressed", bubbles ? "true" : "false");
     renderPile();
@@ -502,10 +649,11 @@
       if (e.target.closest(".close") || c.id === cur().front) return;
       stopIt(e);
       clearTimeout(timer);
-      const link = c.el.classList.contains("covered") ? null : e.target.closest("a.call");
+      const link = c.el.classList.contains("covered") ? null : e.target.closest("a.call, a.data");
       stop();
       focus(c.id);
-      if (link) enter(undefined, Number(link.dataset.k));
+      if (link && link.classList.contains("data")) openData(drefs(top().fn)[Number(link.dataset.r)]);
+      else if (link) goToStep(Number(link.dataset.k));
     }, true);
     // Peek: the pointer resting on the top band of a covered card brings it up whole.
     const peekable = () => c.el.classList.contains("covered") && !c.el.classList.contains("buried");
@@ -570,6 +718,7 @@
         cls.toggle("covered", !last);
         cls.toggle("top", id === S.front);
         cls.toggle("root", f.parent === null);
+        cls.toggle("data", isData(f.fn));
         if (last) cls.remove("peek");
         const d = thread.get(id);
         c.el.style.outline = d === undefined ? "" : threadEdge(d);
@@ -581,12 +730,14 @@
         c.el.style.setProperty("--edges", edges(Math.min(hidden, EDGES)));
         const mark = c.el.querySelector(".hidden-below");
         mark.textContent = hidden ? "+ " + hidden + (hidden > 1 ? " cartes dessous" : " carte dessous") : "";
-        mark.title = hidden ? "Dessous, de la plus profonde : " + q.ids.slice(0, q.first).map((x) => F[live.get(x).fn].q).join(" › ") : "";
+        mark.title = hidden ? "Dessous, de la plus profonde : " + q.ids.slice(0, q.first).map((x) => U(live.get(x).fn).q).join(" › ") : "";
         c.el.querySelector(".title").title = "glisser : déplacer cette carte seule (Maj : toute sa pile) ; "
           + "la lâcher sur la bande d'une autre pile l'y pose";
         const close = c.el.querySelector(".close"), opened = subtree(S, id).size - 1;
+        const backTo = f.parent === null ? "" : isRef(f.via) ? ", sur la ligne qui la nomme"
+          : isData(get(f.parent).fn) ? ", sur le champ" : ", sur la ligne de l'appel";
         close.title = f.parent === null ? "" : "Fermer cette carte" + (opened ? " et les " + opened + " cartes ouvertes depuis elle" : "")
-          + (thread.has(id) ? " : revenir à " + F[get(f.parent).fn].q + ", sur la ligne de l'appel" + (id === S.front ? " (Échap)" : "") : "");
+          + (thread.has(id) ? " : revenir à " + U(get(f.parent).fn).q + backTo + (id === S.front ? " (Échap)" : "") : "");
         if (isNew && id === S.front && f.parent !== null) arrived = c.el;
       });
     });
@@ -697,21 +848,23 @@
   // A card, whole: its title band (the function, the line where it stands, its
   // progress), the class of its object, its pourquoi, and all its lines.
   function fill(card, f) {
-    const fn = f.fn, rec = F[fn], ss = steps(fn);
+    const fn = f.fn, rec = U(fn), ss = steps(fn), data = isData(fn);
     const s = ss[f.cursor];
     const pre = card.querySelector("pre");
     const scroll = pre ? pre.scrollTop : null;
     if (pre) resized.unobserve(pre);
     card.replaceChildren();
-    const where = s ? "l. " + s.l + " · " + s.n : "aucun appel";
-    card.append(el("div", { class: "title" }, el("span", { class: "name" }, rec.q),
+    const where = s ? "l. " + s.l + " · " + s.n : data ? "aucun champ" : "aucun appel";
+    card.append(el("div", { class: "title" },
+      data ? el("span", { class: "kind", title: "une carte de données : la déclaration d'une classe, ses champs" }, "données") : null,
+      el("span", { class: "name" }, rec.q),
       el("span", { class: "where" }, where),
-      f.done ? el("span", { class: "walked", title: "appel déjà parcouru : Entrée y entre de nouveau" }, "✓ parcouru") : null,
+      f.done && !data ? el("span", { class: "walked", title: "appel déjà parcouru : Entrée y entre de nouveau" }, "✓ parcouru") : null,
       el("span", { class: "hidden-below" }),
       el("span", { class: "progress" }, progressText(f)),
       el("button", { class: "close", type: "button", "aria-label": "fermer la carte",
                      onclick: (e) => { e.stopPropagation(); stop(); close(f.id); } }, "×")));
-    card.append(el("div", { class: "bar" }, barFill(progress(f))));
+    if (!data) card.append(el("div", { class: "bar" }, barFill(progress(f))));
     const badges = el("div", { class: "badges" });
     if (f.how) badges.append(el("span", { class: "badge" + (f.how.startsWith("méthode choisie") ? " guess" : "") }, f.how));
     if (f.dyn !== null && !f.how.includes(C[f.dyn].q)) {
@@ -752,11 +905,11 @@
     const pre = cardEl.querySelector("pre");
     if (!pre) return null;
     const ss = steps(f.fn);
-    const i = atWork ? readingIndex(f) : ss[f.cursor] ? ss[f.cursor].l - F[f.fn].l : -1;
+    const i = atWork ? readingIndex(f) : lineOf(f);
     const was = pre.querySelector(".ln.cur");
     const line = i >= 0 ? lineAt(pre, i) : null;
     if (atWork && line && reading && reading.p === cur()) reading.i = Number(line.dataset.i);
-    const k = atWork ? selectedStep(f) : ss.length ? f.cursor : null;
+    const k = atWork ? selectedStep(f) : ss.length && f.line === null ? f.cursor : null;
     if (was && was !== line) was.classList.remove("cur");
     if (line) line.classList.add("cur");
     pre.querySelectorAll("a.call.here").forEach((x) => x.classList.remove("here"));
@@ -832,7 +985,7 @@
   function split(fn) {
     if (splits.has(fn)) return splits.get(fn);
     const state = { block: false };
-    const lines = F[fn].x.map((text) => {
+    const lines = U(fn).x.map((text) => {
       const kind = lex(text, state);
       let end = text.length;
       while (end > 0 && (kind[end - 1] === "cm" || /\s/.test(text[end - 1]))) end--;
@@ -893,14 +1046,12 @@
   }
 
   function linesOf(f) {
-    const rec = F[f.fn], ss = steps(f.fn);
+    const rec = U(f.fn), ss = steps(f.fn);
     const index = new Map(ss.map((s, i) => [s, i]));
     const links = new Map();
-    for (const s of ss) {
-      if (!s.a) continue;
-      if (!links.has(s.a[0])) links.set(s.a[0], []);
-      links.get(s.a[0]).push([s.a[1], s.a[2], index.get(s)]);
-    }
+    const link = (off, x) => { if (!links.has(off)) links.set(off, []); links.get(off).push(x); };
+    for (const s of ss) if (s.a) link(s.a[0], [s.a[1], s.a[2], index.get(s), null]);
+    for (const r of drefs(f.fn)) link(r.off, [r.col, r.len, null, r]);
     const ph = phases(f.fn);
     const sp = split(f.fn);
     const pre = el("pre", { class: bubbles ? "bubbles" : "" });
@@ -982,25 +1133,89 @@
     if (k === ss.length - 1) {
       const p = pile(), caller = p.length > 1 ? p[p.length - 2] : null;
       box.append(el("p", { class: "absent" }, caller
-        ? "dernier appel de la fonction ; Échap ramène dans " + F[caller.fn].q + ", sur la ligne de l'appel"
+        ? "dernier appel de la fonction ; Échap ramène dans " + U(caller.fn).q + (isData(caller.fn) ? ", sur le champ" : ", sur la ligne de l'appel")
         : "dernier appel de la fonction d'entrée : la simulation finit ici"));
     }
+    return box;
+  }
+  // A reference to data, said: its name, what it is, assigned or read there.
+  function refLabel(r) {
+    const rw = r.write ? " · écrit ici" : " · lu ici";
+    if (r.kind === 0) {
+      const fd = FD[r.target];
+      return el("span", {}, el("b", {}, fd.n), " — champ de " + C[fd.k].q + " : ", el("code", {}, fd.t), rw);
+    }
+    if (r.kind === 1) {
+      const v = V[r.target];
+      return el("span", {}, el("b", {}, v.n), " — variable globale : ", el("code", {}, v.t), rw,
+        v.c ? el("span", { class: "absent" }, " — " + firstSentence(v.c)) : null);
+    }
+    const c = C[r.target];
+    return el("span", {}, el("b", {}, c.q), " — classe", c.p ? el("span", { class: "absent" }, " — " + firstSentence(c.c)) : null);
+  }
+  // The data named on the line read, in the function card at the front: its part of the post-it.
+  function dataNote(f) {
+    const rs = lineRefs(f);
+    if (!rs.length) return null;
+    const ol = el("ol", { class: "refs" });
+    for (const r of rs) {
+      const li = el("li", { class: "ref" + (dataTarget(r) ? "" : " still") }, refLabel(r));
+      if (dataTarget(r)) li.addEventListener("click", (e) => { e.stopPropagation(); stop(); openData(r); });
+      ol.append(li);
+    }
+    const n = rs.filter((r) => dataTarget(r)).length;
+    return el("div", { class: "data" }, el("div", { class: "head" }, "l. " + rs[0].l + " · données"), ol,
+      n ? el("p", { class: "absent" }, "Maj+Entrée ouvre " + (n > 1 ? "le choix" : "sa carte") + " ; un clic aussi") : null);
+  }
+  // The field on the line read, in the data card at the front: its part of the
+  // post-it. Its type, and the functions of the slice that assign it (=, a
+  // compound assignment, ++, --) and those that name it without assigning it.
+  function fieldNote(f) {
+    const k = selectedStep(f);
+    if (k === null) return null;
+    const s = steps(f.fn)[k], fd = FD[s.d];
+    const box = el("div", { class: "field", "data-k": String(k) },
+      el("div", { class: "head" }, "l. " + s.l + " · champ" + (fd.s ? " statique" : "") + " de " + C[fd.k].q),
+      el("p", { class: "fn" }, el("b", {}, fd.n), " : ", el("code", {}, fd.t)));
+    if (fd.y !== undefined) {
+      box.append(el("p", { class: "type" }, "de la classe " + C[fd.y].q + (C[fd.y].x ? " ; Entrée ouvre sa carte" : "")));
+    }
+    const w = fd.w || [], r = fd.r || [];
+    if (!w.length && !r.length) {
+      box.append(el("p", { class: "absent" }, "aucune fonction de la tranche ne le nomme"));
+      return box;
+    }
+    const uses = (ids, write) => {
+      const n = ids.length, fs = n > 1 ? " fonctions" : " fonction";
+      const head = el("div", { class: "if" }, n
+        ? (write ? "écrit par " + n + fs + " (affectation, ++, --) :" : "lu par " + n + fs + " (nommé sans affectation) :")
+        : (write ? "écrit par aucune fonction de la tranche" : "lu par aucune fonction de la tranche"));
+      const ol = el("ol", { class: "uses " + (write ? "w" : "r") });
+      for (const u of ids) {
+        const li = el("li", { class: "use" }, F[u].q);
+        li.addEventListener("click", (e) => { e.stopPropagation(); stop(); openUse(u, k, write); });
+        ol.append(li);
+      }
+      return n ? [head, ol] : [head];
+    };
+    box.append(...uses(w, true), ...uses(r, false));
     return box;
   }
   function showNote(pre, fn, line, hover) {
     const bubble = pre.querySelector(".bubble"), leader = pre.querySelector(".leader");
     if (!bubble) return;
-    const sp = split(fn), rec = F[fn], f = top(), c = cards.get(f.id);
+    const sp = split(fn), rec = U(fn), f = top(), c = cards.get(f.id);
     const atFront = !!c && c.el.contains(pre) && f.fn === fn;
     const at = pre.querySelector(".ln.cur");
     // A line without comments under the pointer: the post-it of the line read stays.
     if (hover && line && (!bubbles || noteFor(sp, Number(line.dataset.i)) === null)) line = at;
     const i = line ? Number(line.dataset.i) : -1;
     const j = bubbles && i >= 0 ? noteFor(sp, i) : null;
-    const call = atFront && line && line === at ? callNote(f) : null;
+    const front = atFront && line && line === at
+      ? (isData(fn) ? [fieldNote(f)] : [callNote(f), dataNote(f)]).filter(Boolean) : [];
     pre.querySelectorAll(".ln.shown").forEach((x) => x.classList.remove("shown"));
-    if (j === null && call === null) { bubble.hidden = true; leader.hidden = true; return; }
-    const parts = call ? [call] : [];
+    if (j === null && !front.length) { bubble.hidden = true; leader.hidden = true; return; }
+    const parts = front.slice();
     if (j !== null) {
       const notes = sp.notes.get(j);
       const from = rec.l + notes[0], to = rec.l + notes[notes.length - 1];
@@ -1010,7 +1225,7 @@
         ...paragraphs(sp, notes).map((q) => el(q.code ? "code" : "p", {}, q.text))));
     }
     bubble.replaceChildren(...parts);
-    bubble.classList.toggle("of-call", !!call);
+    bubble.classList.toggle("of-call", front.length > 0);
     bubble.hidden = false;
     if (line !== at) line.classList.add("shown");
     const W = pre.clientWidth;
@@ -1192,15 +1407,34 @@
       }
     };
     let pos = 0;
-    for (const [col, len, k] of links.sort((a, b) => a[0] - b[0])) {
-      if (col < pos) continue;
+    const data = isData(f.fn);
+    // In the order of the text; a call and a name of data at the same place: the call.
+    for (const [col, len, k, r] of links.sort((a, b) => a[0] - b[0] || (a[3] ? 1 : 0) - (b[3] ? 1 : 0))) {
+      if (col < pos || col + len > text.length) continue;
       plain(pos, col);
-      const cls = "call" + (k < f.cursor || (k === f.cursor && f.done) ? " done" : "");
-      line.append(el("a", { class: cls, href: "#", "data-k": String(k), title: "entrer dans cet appel",
-        onclick: (e) => { e.preventDefault(); goToStep(k); } }, text.slice(col, col + len)));
+      const t = text.slice(col, col + len);
+      if (r) line.append(dataLink(r, t));
+      else if (data) {
+        line.append(el("a", { class: "call field", href: "#", "data-k": String(k), title: "ce champ",
+          onclick: (e) => { e.preventDefault(); stop(); goToStep(k); } }, t));
+      } else {
+        const cls = "call" + (k < f.cursor || (k === f.cursor && f.done) ? " done" : "");
+        line.append(el("a", { class: cls, href: "#", "data-k": String(k), title: "entrer dans cet appel",
+          onclick: (e) => { e.preventDefault(); goToStep(k); } }, t));
+      }
       pos = col + len;
     }
     plain(pos, text.length);
+  }
+  // The name of a datum in a body: a link to the card of its class, when it has one.
+  function dataLink(r, t) {
+    const tg = dataTarget(r);
+    const what = r.kind === 0 ? "champ de " + C[FD[r.target].k].q + (r.write ? ", écrit ici" : ", lu ici")
+      : r.kind === 1 ? "variable globale : " + V[r.target].t + (r.write ? ", écrite ici" : ", lue ici") : "classe";
+    const cls = "data " + ["field", "var", "class"][r.kind] + (r.write ? " write" : "");
+    if (!tg) return el("span", { class: cls, title: what }, t);
+    return el("a", { class: cls, href: "#", "data-r": String(r.i), title: what + " ; ouvrir la carte de " + C[tg.k].q + " (Maj+Entrée)",
+      onclick: (e) => { e.preventDefault(); stop(); openData(r); } }, t);
   }
 
   // ---- the state of the table, in the header ------------------------------------------------
@@ -1255,15 +1489,16 @@
       const x = sp.t0 * w, width = (sp.t1 - sp.t0 + 1) * w;
       r.setAttribute("x", x); r.setAttribute("y", sp.d * H);
       r.setAttribute("width", width); r.setAttribute("height", H - 1);
-      r.setAttribute("fill", sp.t0 > now ? "#ececf0" : live.has(sp.id) && sp.t1 >= now ? "#f2c94c" : F[sp.fn].p ? "#c9ccd6" : "#e8b4ae");
+      r.setAttribute("fill", sp.t0 > now ? "#ececf0" : live.has(sp.id) && sp.t1 >= now ? "#f2c94c"
+        : isData(sp.fn) ? "#cdb3e0" : F[sp.fn].p ? "#c9ccd6" : "#e8b4ae");
       const title = document.createElementNS(ns, "title");
-      title.textContent = F[sp.fn].q;
+      title.textContent = (isData(sp.fn) ? "données : " : "") + U(sp.fn).q;
       r.append(title);
       svg.append(r);
       if (width > 46) {
         const tx = document.createElementNS(ns, "text");
         tx.setAttribute("x", x + 3); tx.setAttribute("y", sp.d * H + 9.5);
-        tx.textContent = F[sp.fn].n.slice(0, Math.floor(width / 5.5));
+        tx.textContent = shortName(sp.fn).slice(0, Math.floor(width / 5.5));
         svg.append(tx);
       }
     }
@@ -1283,25 +1518,29 @@
     $("trail").replaceChildren(el("div", { class: "title", title: "glisser : déplacer le parcours ; son bord droit l'élargit, une fois déplacé ; R le remet à sa place" },
       el("span", { class: "name" }, "Le parcours"),
       el("span", { class: "count" }, "état " + (now + 1) + " sur " + T + (T > now + 1 ? ", " + (T - now - 1) + " défait" + (T - now - 1 > 1 ? "s" : "") : "") + " · "),
-      "le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
+      "le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les pourquoi manquants, en violet les cartes de données, en gris clair ce qui a été défait. Un clic y ramène."), svg);
   }
 
   // ---- the chooser of a virtual call ------------------------------------------------------------
-  let choosing = null, chosen = 0, choosingAt;     // the methods, the one selected, the call (its step)
-  function openChooser(s, r, k) {
-    choosing = r.choices;
+  // A choice offered: a title, a note, the items (each a list of nodes), their
+  // names, and what taking the item i does.
+  let choosing = null, chosen = 0, pick = null;     // the names offered, the one selected, what taking one does
+  function offer(title, note, items, names, take) {
+    choosing = names;
     chosen = 0;
-    choosingAt = k;
-    const box = $("chooser");
-    const ol = el("ol", {}, ...r.choices.map((a, i) => el("li", { class: i === 0 ? "selected" : "",
-      onclick: () => { closeChooser(); enter(i, k); } },
-      el("b", {}, F[a].q), why(a, false))));
-    box.replaceChildren(el("h2", {}, "Appel virtuel : " + s.n),
-      el("p", { class: "note" }, (r.hint ? "L'objet est au moins un " + r.hint + ". " : "")
-        + "Le texte ne dit pas quelle méthode s'exécute : choisir (1–9, ↑ ↓ et Entrée ; Échap annule)."), ol);
-    box.hidden = false;
+    pick = take;
+    const ol = el("ol", {}, ...items.map((nodes, i) => el("li", { class: i === 0 ? "selected" : "",
+      onclick: () => { closeChooser(); take(i); } }, ...nodes)));
+    $("chooser").replaceChildren(el("h2", {}, title), el("p", { class: "note" }, note), ol);
+    $("chooser").hidden = false;
   }
-  function closeChooser() { choosing = null; $("chooser").hidden = true; }
+  function openChooser(s, r, k) {
+    offer("Appel virtuel : " + s.n, (r.hint ? "L'objet est au moins un " + r.hint + ". " : "")
+        + "Le texte ne dit pas quelle méthode s'exécute : choisir (1–9, ↑ ↓ et Entrée ; Échap annule).",
+      r.choices.map((a) => [el("b", {}, F[a].q), why(a, false)]), r.choices.map((a) => F[a].q), (i) => enter(i, k));
+  }
+  function take(i) { const p = pick; closeChooser(); return p(i); }
+  function closeChooser() { choosing = null; pick = null; $("chooser").hidden = true; }
 
   // ---- keys and gamepad ---------------------------------------------------------------------------
   $("bubbles").addEventListener("click", (e) => { e.currentTarget.blur(); toggleBubbles(); });
@@ -1317,14 +1556,14 @@
         chosen = (chosen + (name === "down" ? 1 : items.length - 1)) % items.length;
         items.forEach((li, i) => li.classList.toggle("selected", i === chosen));
         items[chosen].scrollIntoView({ block: "nearest" });
-      } else if (name === "open") { const i = chosen, k = choosingAt; closeChooser(); enter(i, k); }
+      } else if (name === "open") take(chosen);
       else if (name === "undo" || name === "redo") { closeChooser(); stop(); (name === "undo" ? back : forward)(); }
       return;
     }
     if (name !== "play") stop();
     const moves = {
       up: () => moveLine(-1), down: () => moveLine(1), left: () => item(-1), right: () => item(1),
-      open: openSelected, close: out, undo: back, redo: forward, play: toggle,
+      open: openSelected, data: openLineData, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
       bubbles: toggleBubbles, tidy,
     };
@@ -1342,18 +1581,19 @@
     if (e.altKey || e.metaKey || e.ctrlKey) return;
     if (choosing && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
-      if (Number(e.key) <= choosing.length) { const i = Number(e.key) - 1, k = choosingAt; closeChooser(); enter(i, k); }
+      if (Number(e.key) <= choosing.length) take(Number(e.key) - 1);
       return;
     }
-    const name = KEYS[e.key];
+    const name = e.key === "Enter" && e.shiftKey ? "data" : KEYS[e.key];
     if (name) { e.preventDefault(); command(name); }
     else if (choosing) e.preventDefault();
   });
 
   // The gamepad (standard mapping): the cross as the arrows, A opens, B closes,
-  // X and Y back and forward in time, Start plays, the bumpers set the depth.
+  // X and Y back and forward in time, Start plays, the bumpers set the depth, the
+  // right trigger opens the data of the line.
   const PAD = { 12: "up", 13: "down", 14: "left", 15: "right", 0: "open", 1: "close", 2: "undo", 3: "redo",
-                9: "play", 4: "shallower", 5: "deeper" };
+                9: "play", 4: "shallower", 5: "deeper", 7: "data" };
   const pad = { running: false, prev: {} };
   function poll() {
     const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
@@ -1382,25 +1622,27 @@
     // The line the reader is on, and the call on it.
     reading: () => {
       const f = top(), i = readingIndex(f), k = selectedStep(f);
-      return { line: F[f.fn].l + i, index: i, step: k, name: k === null ? null : steps(f.fn)[k].n,
+      return { line: U(f.fn).l + i, index: i, step: k, name: k === null ? null : steps(f.fn)[k].n,
                marked: (() => { const c = cards.get(f.id), x = c && c.el.querySelector(".ln.cur"); return x ? Number(x.dataset.i) : null; })(),
                here: (() => { const c = cards.get(f.id), a = c && c.el.querySelector("a.call.here"); return a ? Number(a.dataset.k) : null; })() };
     },
     // The path of the front, from the entry: each card, with the rank of the call
     // that opened it among the steps of its parent (via).
-    state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, done: f.done, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure,
-                                      via: f.parent === null ? null : steps(get(f.parent).fn).indexOf(f.via) })),
+    state: () => pile().map((f) => ({ fn: U(f.fn).q, data: isData(f.fn), cursor: f.cursor, done: f.done, line: f.line,
+                                      dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure,
+                                      via: f.parent === null ? null : viaRank(get(f.parent).fn, f.via) })),
     // Every card open, in the order of opening: its function, the rank of its parent; and the rank of the front.
     tree: () => {
       const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
-      return { front: rank.get(S.front), frames: S.frames.map((f) => ({ fn: F[f.fn].q, parent: f.parent === null ? null : rank.get(f.parent),
+      return { front: rank.get(S.front), frames: S.frames.map((f) => ({ fn: U(f.fn).q, data: isData(f.fn),
+                                                                        parent: f.parent === null ? null : rank.get(f.parent),
                                                                         cursor: f.cursor, done: f.done })) };
     },
     signature: () => signature(cur()),
     cursorStep: () => { const f = top(), s = steps(f.fn)[f.cursor]; return s ? s.n : null; },
     stepTo: (name) => { const f = top(), i = steps(f.fn).findIndex((s) => s.n === name); if (i >= 0) commit(change(cur(), at(f, i))); return i; },
-    choosing: () => (choosing ? choosing.map((a) => F[a].q) : null),
-    choose: (i) => { const k = choosingAt; closeChooser(); return enter(i, k); },
+    choosing: () => (choosing ? choosing.slice() : null),
+    choose: (i) => (choosing && i < choosing.length ? take(i) : false),
     time: () => ({ now, length: times.length }),
     tidy,
     // The trail, a window of the table: moved or in its place, where it lies, its z-index and
@@ -1417,7 +1659,7 @@
     // The piles drawn: their cards (ranks on the table, from the bottom), where each lies, its mark of hidden cards.
     piles: () => drawn.map((q) => {
       const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i])), h = heaps.get(q.id), d = cards.get(q.ids[q.first]);
-      return { id: q.id, cards: q.ids.map((x) => rank.get(x)), fns: q.ids.map((x) => F[get(x).fn].q),
+      return { id: q.id, cards: q.ids.map((x) => rank.get(x)), fns: q.ids.map((x) => U(get(x).fn).q),
                left: h.left, top: h.top, mark: d ? d.el.querySelector(".hidden-below").textContent : null };
     }),
     // Where every card open lies, as drawn, in the order of opening; its distance to the front on the thread,
@@ -1450,13 +1692,59 @@
       return { k: Number(c.dataset.k), head: c.querySelector(".head").textContent, fn: fn ? fn.textContent : null,
                methods: [...c.querySelectorAll(".alts li")].map((x) => x.textContent), below: b.classList.contains("below") };
     },
-    // The comments of the function on top: how many lines carry some, how many
-    // lines it has, whether the line at the cursor has a bubble to show.
+    // The comments of the card at the front: how many lines carry some, how many
+    // lines it has, whether the line read has a bubble to show.
     noteInfo: () => {
-      const f = top(), sp = split(f.fn), s = steps(f.fn)[f.cursor];
-      const i = s ? s.l - F[f.fn].l : -1;
-      return { notes: sp.notes.size, lines: F[f.fn].x.length, cursorNote: i >= 0 && noteFor(sp, i) !== null };
+      const f = top(), sp = split(f.fn), i = readingIndex(f);
+      return { notes: sp.notes.size, lines: U(f.fn).x.length, cursorNote: noteFor(sp, i) !== null };
     },
+    // The data named on the line read of the function card at the front, as the
+    // post-it lists them: name, kind, assigned there, the class whose card it opens.
+    refs: () => {
+      const f = top();
+      return isData(f.fn) ? [] : lineRefs(f).map((r) => {
+        const t = dataTarget(r);
+        return { name: refName(r), kind: ["field", "var", "class"][r.kind], write: r.write, line: r.l, opens: t ? C[t.k].q : null,
+                 field: r.kind === 0 ? FD[r.target].n : null };
+      });
+    },
+    // The i-th of them opened, as by a click.
+    openData: (i) => { const r = lineRefs(top())[i]; return r ? openData(r) : false; },
+    // Every reference to data of the function card at the front, as the facts say: [line, col, len, name].
+    allRefs: () => drefs(top().fn).map((r) => [r.off, r.col, r.len, refName(r), r.kind, r.write]),
+    // The links of data drawn in the card at the front: [line, col, text, kind, write].
+    dataLinks: () => {
+      const c = cards.get(top().id);
+      return c ? [...c.el.querySelectorAll("pre .ln .data")].map((a) => {
+        const ln = a.closest(".ln"), tx = ln.querySelector(".tx");
+        let col = 0;
+        for (const n of tx.childNodes) { if (n === a) break; col += n.textContent.length; }
+        return [Number(ln.dataset.i), col, a.textContent, ["field", "var", "class"].find((k) => a.classList.contains(k)),
+                a.classList.contains("write"), a.tagName === "A"];
+      }) : [];
+    },
+    // The field of the data card at the front, as its post-it says it, and as the facts say it.
+    field: () => {
+      const f = top();
+      if (!isData(f.fn)) return null;
+      const k = selectedStep(f), b = document.querySelector("#pile .card.top .bubble"), x = b && !b.hidden && b.querySelector(".field");
+      const fd = k === null ? null : FD[steps(f.fn)[k].d];
+      return { cls: U(f.fn).q, k, fact: fd && { name: fd.n, type: fd.t, w: (fd.w || []).map((u) => F[u].q), r: (fd.r || []).map((u) => F[u].q),
+                                                 line: steps(f.fn)[k].l, y: fd.y === undefined ? null : C[fd.y].q },
+               shown: x ? { k: Number(x.dataset.k), head: x.querySelector(".head").textContent, name: x.querySelector(".fn b").textContent,
+                            type: x.querySelector(".fn code").textContent,
+                            w: [...x.querySelectorAll(".uses.w li")].map((li) => li.textContent),
+                            r: [...x.querySelectorAll(".uses.r li")].map((li) => li.textContent) } : null };
+    },
+    // From the data card at the front, the j-th function that assigns (write) or reads its field at the line read.
+    use: (write, j) => {
+      const f = top(), k = selectedStep(f);
+      if (!isData(f.fn) || k === null) return false;
+      const fd = FD[steps(f.fn)[k].d], ids = (write ? fd.w : fd.r) || [];
+      return ids[j] === undefined ? false : openUse(ids[j], k, write);
+    },
+    // The data of the model: how many classes, fields, variables; whether this is a model with data.
+    model: () => ({ format: M.format, functions: NF, classes: C.length, fields: FD.length, variables: V.length }),
     // Every line of comment of every body goes with one line of code.
     comments: () => {
       let functions = 0, lines = 0, attached = 0, noted = 0;
