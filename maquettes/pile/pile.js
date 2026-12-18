@@ -2,9 +2,11 @@
 //
 // A simulated walk through the text of the compiler, as in a debugger that keeps
 // the whole picture. Each function at work is a card. When the current function
-// calls another, the callee's card is laid over the caller's, like a printed page
-// on another, shifted a little: the caller's card stays whole underneath, and the
-// top bands of the cards below say where one comes from.
+// calls another, the callee's card unfolds from the line of the call and is laid
+// over the caller's, like a printed page on another, shifted a little: the
+// caller's card stays whole underneath, and the top bands of the cards below say
+// where one comes from. Five cards are shown; the deeper ones are kept under
+// them, counted. The cross of the top card closes it, back to the caller.
 // Below, the trail draws the whole walk so far over time, as a flame chart: it
 // says what has been done; the progress of each card says what remains.
 //
@@ -262,12 +264,19 @@
   // The pile, as printed pages laid on one another: every card keeps all of its
   // lines and its scrolling; the card of a callee is laid over its caller's,
   // shifted a little right and down, so that the top band of every card below
-  // stays in sight. A card below comes up whole while the pointer rests on its
-  // top band, and a click on it returns there. The cards are kept from one move to the next:
-  // a card below is not redrawn, so it is found again as it was left.
+  // stays in sight. Only the last VISIBLE cards are shown: the deeper ones are
+  // kept, hidden, under the deepest card shown, whose paper edges and band say
+  // how many there are. A card below comes up whole while the pointer rests on
+  // its top band, and a click on it returns there; the cross of the top card
+  // closes it, as up does. The cards are kept from one move to the next: a card
+  // below is not redrawn, so it is found again as it was left. A new card on top
+  // unfolds from the line of the call in its caller's card.
   const DX = 16, DY = 34;          // the shift of a card on the one below
-  const SHIFTS = 8;                // cards below the top with a shift of their own
+  const VISIBLE = 5;               // the cards shown, the top one included
+  const EDGE = 4, EDGES = 3;       // the paper edges of the hidden cards: step and most drawn
+  const MARGIN = EDGE * EDGES;     // room kept up and left for those edges
   const cards = new Map();         // frame id -> { frame, el }
+  const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function renderPile() {
     const p = pile(), n = p.length;
@@ -279,7 +288,11 @@
       c.el.classList.add("leaving");
       setTimeout(() => c.el.remove(), 200);
     }
-    const first = Math.max(0, n - 1 - SHIFTS);
+    const first = Math.max(0, n - VISIBLE);          // the deepest card shown
+    const shown = n - first;
+    box.style.height = "calc(var(--card-h) + " + (MARGIN + (shown - 1) * DY) + "px)";
+    box.style.setProperty("--shift", MARGIN + (shown - 1) * DX + "px");
+    let arrived = null;
     p.forEach((f, i) => {
       let c = cards.get(f.id);
       const isNew = !c;
@@ -313,19 +326,64 @@
       }
       if (c.frame !== f) { fill(c.el, f); c.frame = f; }
       const j = Math.max(0, i - first);
-      c.el.style.left = j * DX + "px";
-      c.el.style.top = j * DY + "px";
+      c.el.style.left = MARGIN + j * DX + "px";
+      c.el.style.top = MARGIN + j * DY + "px";
       c.el.style.zIndex = String(10 + i);
+      c.el.classList.toggle("buried", i < first);
       c.el.classList.toggle("under", i < n - 1);
       if (i === n - 1) c.el.classList.remove("peek");
       c.el.classList.toggle("top", i === n - 1);
-      c.el.classList.toggle("arriving", isNew && i === n - 1 && n > 1);
+      c.el.classList.toggle("root", i === 0);
       c.el.title = i < n - 1 ? "revenir ici : sortir jusqu'à " + F[f.fn].q : "";
-      const below = i === first && first > 0 ? first : 0;
-      c.el.querySelector(".hidden-below").textContent = below ? "+ " + below + " carte(s) dessous" : "";
+      // The deepest card shown carries the hidden ones: their edges, their number, their names.
+      const hidden = i === first ? first : 0;
+      c.el.classList.toggle("on-hidden", hidden > 0);
+      c.el.style.setProperty("--edges", edges(Math.min(hidden, EDGES)));
+      const mark = c.el.querySelector(".hidden-below");
+      mark.textContent = hidden ? "+ " + hidden + (hidden > 1 ? " cartes dessous" : " carte dessous") : "";
+      mark.title = hidden ? "Dessous, de la plus profonde : " + p.slice(0, first).map((g) => F[g.fn].q).join(" › ") : "";
+      const close = c.el.querySelector(".close");
+      close.title = i > 0 ? "Fermer : sortir de " + F[f.fn].q + " et revenir à " + F[p[i - 1].fn].q + " (↑)" : "";
+      if (isNew && i === n - 1 && n > 1) arrived = { card: c.el, caller: cards.get(p[n - 2].id).el };
     });
-    box.style.height = "calc(var(--card-h) + " + Math.min(n - 1, SHIFTS) * DY + "px)";
-    box.style.setProperty("--shift", Math.min(n - 1, SHIFTS) * DX + "px");
+    if (arrived) arrive(arrived.card, arrived.caller);
+  }
+
+  // The paper edges of k hidden cards, up and left of the card that carries them.
+  function edges(k) {
+    const out = [];
+    for (let e = 1; e <= k; e++) {
+      out.push(`-${e * EDGE}px -${e * EDGE}px 0 -1px var(--card)`, `-${e * EDGE}px -${e * EDGE}px 0 0 #aeaeb8`);
+    }
+    return out.length ? out.join(", ") : "0 0 transparent";
+  }
+
+  // A new card on top unfolds from the line of the call in its caller's card. It
+  // is measured once the caller's lines have their scrolling back (the frame after
+  // they are drawn), from the places the cards go to, not where they pass.
+  function arrive(card, caller) {
+    if (reduced()) return;
+    card.style.opacity = "0";
+    requestAnimationFrame(() => {
+      card.style.opacity = "";
+      const pre = caller.querySelector("pre"), line = caller.querySelector(".ln.cur");
+      if (!pre || !line || !card.isConnected) { card.classList.add("arriving"); return; }
+      const c = caller.getBoundingClientRect(), l = line.getBoundingClientRect(), r = pre.getBoundingClientRect();
+      const lineTop = Math.min(Math.max(l.top, r.top), r.bottom - l.height) - c.top;   // in the caller
+      const from = {
+        left: parseFloat(caller.style.left) + (r.left - c.left),
+        top: parseFloat(caller.style.top) + lineTop,
+        width: r.width,
+        height: l.height,
+      };
+      const to = { left: parseFloat(card.style.left), top: parseFloat(card.style.top),
+                   width: card.offsetWidth, height: card.offsetHeight };
+      const sx = from.width / to.width, sy = Math.max(from.height / to.height, 0.01);
+      card.animate([
+        { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`, opacity: 0.35 },
+        { transform: "none", opacity: 1 },
+      ], { duration: 340, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+    });
   }
 
   function barFill(x) {
@@ -345,8 +403,10 @@
     const where = s ? "l. " + s.l + " · " + s.n : "fin";
     card.append(el("div", { class: "title" }, el("span", { class: "name" }, rec.q),
       el("span", { class: "where" }, where),
+      el("span", { class: "hidden-below" }),
       el("span", { class: "progress" }, progressText(f)),
-      el("span", { class: "hidden-below" })));
+      el("button", { class: "close", type: "button", "aria-label": "fermer la fonction",
+                     onclick: (e) => { e.stopPropagation(); stop(); out(); } }, "×")));
     card.append(el("div", { class: "bar" }, barFill(progress(f))));
     const badges = el("div", { class: "badges" });
     if (f.how) badges.append(el("span", { class: "badge" + (f.how.startsWith("méthode choisie") ? " guess" : "") }, f.how));

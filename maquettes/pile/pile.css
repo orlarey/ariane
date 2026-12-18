@@ -29,17 +29,24 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
          border-radius: 6px; padding: 0.4rem 0.6rem; }
 
 /* the pile: whole cards laid on one another like printed pages, each shifted a
-   little right and down from the one below; the script sets left, top, z-index */
+   little right and down from the one below; the script sets left, top, z-index.
+   Only the last five are shown: the deeper ones are hidden under the deepest card
+   shown, which draws their paper edges (--edges) and says how many there are. */
 #stage { --card-h: min(74vh, 780px); }
 #pile { position: relative; transition: height 200ms; }
 .card { position: absolute; left: 0; top: 0; width: calc(100% - var(--shift, 0px)); height: var(--card-h);
         display: flex; flex-direction: column; background: var(--card); border: 1px solid #c9c9cf;
         border-radius: 8px; padding: 0.4rem 0.7rem 0.6rem; box-shadow: 0 2px 10px rgba(0,0,0,0.12);
-        transition: left 200ms, top 200ms, box-shadow 200ms; box-sizing: border-box; }
+        transition: left 200ms, top 200ms, box-shadow 200ms, opacity 200ms, visibility 0s;
+        box-sizing: border-box; transform-origin: 0 0; }
+.card.buried { visibility: hidden; opacity: 0;
+               transition: left 200ms, top 200ms, opacity 200ms, visibility 0s linear 200ms; }
+.card.on-hidden { box-shadow: var(--edges), 0 2px 10px rgba(0,0,0,0.12); }
 .card.top { box-shadow: 0 10px 30px rgba(0,0,0,0.22); }
 .card.under { cursor: pointer; }
 .card.under .title { background: #f1f1f5; }
 .card.under:hover { box-shadow: 0 0 0 2px var(--gold), 0 6px 20px rgba(0,0,0,0.18); }
+.card.on-hidden:hover { box-shadow: 0 0 0 2px var(--gold), var(--edges), 0 6px 20px rgba(0,0,0,0.18); }
 /* a card below comes up whole while the pointer rests on its top band */
 .card.under.peek { z-index: 1000 !important; }
 .card.arriving { animation: arriving 220ms ease-out; }
@@ -53,8 +60,16 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .card .title .where { color: #7a5c00; font: 11.5px ui-monospace, Menlo, Consolas, monospace; overflow: hidden;
                       text-overflow: ellipsis; }
 .card .title .progress { margin-left: auto; color: var(--muted); font-size: 0.75rem; }
-.card .title .hidden-below { color: var(--muted); font-size: 0.72rem; }
+.card .title .hidden-below { flex: none; align-self: center; color: #fff; background: #5b5b66; border-radius: 9px;
+                            padding: 0.05rem 0.5rem; font-size: 0.72rem; cursor: help; }
 .card .title .hidden-below:empty { display: none; }
+/* the cross of the top card: out of the function, back to the caller */
+.card .title .close { flex: none; align-self: center; width: 1.45rem; height: 1.45rem; margin-right: -0.25rem;
+                      border: 1px solid transparent; border-radius: 50%; background: none; color: #6b6b75;
+                      font: 1.1rem/1 system-ui, sans-serif; cursor: pointer; padding: 0; }
+.card .title .close:hover { background: #ececf1; border-color: #d4d4db; color: #222; }
+.card .title .close:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.card:not(.top) .close, .card.root .close { display: none; }
 .bar { height: 3px; background: #dedee3; border-radius: 2px; margin: 0.25rem 0; flex: none; }
 .bar > div { height: 100%; background: var(--gold); border-radius: 2px; }
 .why { color: #333; font-family: Georgia, serif; font-size: 0.85rem; }
@@ -120,5 +135,5 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 }
 @media (prefers-reduced-motion: reduce) {
   .card.arriving, .card.leaving, .nudge { animation: none; }
-  .card, #pile { transition: none; }
+  .card, .card.buried, #pile { transition: none; }
 }

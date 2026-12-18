@@ -1,6 +1,8 @@
 // Judge of the maquette of the pile of cards: every move is undone by going back
-// in time, the walk replays to the same place, leaving a function returns to its
-// caller past the call, and a long automatic walk raises no error.
+// in time, the walk replays to the same place, leaving a function (up, or the
+// cross of the top card) returns to its caller past the call, no more than five
+// cards are shown and the deeper ones are counted, and a long automatic walk
+// raises no error.
 //
 //   node tests/pile.js pile.html
 //
@@ -25,6 +27,19 @@ const path = require("path");
   const sig = () => ev(() => window.maquette.signature());
   let failures = 0;
   const check = (ok, what) => { if (!ok) { failures++; console.error("FAILED:", what); } };
+  // The cards shown: the last five of the pile; the deepest one shown counts the others.
+  const shownRight = async () => {
+    const r = await ev(() => ({
+      depth: window.maquette.state().length,
+      shown: document.querySelectorAll("#pile .card:not(.buried):not(.leaving)").length,
+      mark: [...document.querySelectorAll("#pile .card:not(.leaving) .hidden-below")].map((m) => m.textContent).join(""),
+    }));
+    const hidden = Math.max(0, r.depth - 5);
+    deepest = Math.max(deepest, r.depth);
+    check(r.shown === Math.min(r.depth, 5), `${r.shown} cards shown at depth ${r.depth}`);
+    check(hidden ? r.mark.startsWith("+ " + hidden + " ") : r.mark === "", `"${r.mark}" for ${hidden} hidden`);
+  };
+  let closes = 0, deepest = 0;
 
   // A random walk; a virtual call to choose takes the first method.
   const start = await sig();
@@ -42,13 +57,15 @@ const path = require("path");
       else if (!(await ev(() => window.maquette.next()))) { await ev(() => window.maquette.back()); backs++; }
       else moves++;
     } else if (before.length > 1) {
-      await ev(() => window.maquette.out());
+      if (random() < 0.5) { await page.click("#pile .card.top .close"); closes++; }
+      else await ev(() => window.maquette.out());
       moves++;
       const after = await ev(() => window.maquette.state());
       const caller = before[before.length - 2];
       check(after.length === before.length - 1 && after[after.length - 1].fn === caller.fn
             && after[after.length - 1].cursor === caller.cursor + 1, "out returns past the call");
     }
+    await shownRight();
   }
   const end = await sig();
   const { now } = await ev(() => window.maquette.time());
@@ -66,8 +83,9 @@ const path = require("path");
     await ev(() => window.maquette.tick());
   }
   const depth = (await ev(() => window.maquette.state())).length;
-  console.log(`${moves} random moves, undone and replayed; ${ticks} automatic steps, ${forks} choices; ` +
-              `depth at the end ${depth}; failures ${failures}; page errors ${errors.length}`);
+  await shownRight();
+  console.log(`${moves} random moves (${closes} by the cross), undone and replayed; ${ticks} automatic steps, ${forks} choices; ` +
+              `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
   if (errors.length) console.error(errors.slice(0, 3));
   await browser.close();
   process.exit(failures || errors.length ? 1 : 0);

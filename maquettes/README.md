@@ -12,12 +12,17 @@ autonome par `--page`.
 ## La pile de cartes
 
 Chaque fonction en cours est une carte, avec toutes ses lignes. Quand la fonction courante en
-appelle une autre, la carte de l'appelée se pose sur celle de l'appelante, comme une page imprimée
-sur une autre, un peu décalée vers la droite et vers le bas ; l'appelante reste entière dessous,
-telle qu'on l'a laissée. La bande du haut de chaque carte reste visible : la fonction, la ligne
-où elle s'est arrêtée, sa progression. La pile dit d'où l'on vient, et la barre de chaque carte
-ce qui lui reste à faire. Une carte du dessous remonte entière tant que le pointeur reste sur sa
-bande du haut, et un clic y ramène. En bas, le parcours
+appelle une autre, la carte de l'appelée se déplie depuis la ligne de l'appel et se pose sur celle
+de l'appelante, comme une page imprimée sur une autre, un peu décalée vers la droite et vers le
+bas ; l'appelante reste entière dessous, telle qu'on l'a laissée. La bande du haut de chaque carte
+reste visible : la fonction, la ligne où elle s'est arrêtée, sa progression. La pile dit d'où
+l'on vient, et la barre de chaque carte ce qui lui reste à faire. Une carte du dessous remonte
+entière tant que le pointeur reste sur sa bande du haut, et un clic y ramène ; la croix de la
+carte du dessus la ferme et ramène à l'appelante, après l'appel, comme ↑.
+
+Seules les cinq dernières cartes sont montrées. Les plus profondes restent sous la cinquième,
+dont le bord dessine leur tranche (un trait par carte, trois au plus) et dont la bande dit leur
+nombre, « + 3 cartes dessous » ; le pointeur sur ce nombre donne leurs noms. En bas, le parcours
 dessine tout le chemin déjà fait, dans le temps, comme un graphe de flammes : un clic y ramène.
 
 Le parcours suit le texte, pas une exécution. Un pas est un appel à une fonction du modèle, dans
@@ -31,7 +36,7 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
 | :--- | :--- | :--- |
 | pas suivant ; à la fin de la fonction, retour à l'appelant | → | croix à droite |
 | entrer dans l'appel du curseur | ↓ | croix en bas |
-| sortir de la fonction | ↑ | croix en haut |
+| sortir de la fonction | ↑, ou la croix × de la carte | croix en haut |
 | revenir d'un pas dans le temps, rejouer | ← et Maj+→ | croix à gauche, bouton Y |
 | lecture automatique | Espace | bouton A |
 | profondeur de la lecture automatique | + et − | gâchettes |
@@ -50,5 +55,6 @@ La maquette peut aussi lire son modèle à côté d'elle : servir `maquettes/pil
 copié en `model.json` (c'est ainsi qu'elle tient dans un artefact de claude.ai).
 
 Son juge, `tests/pile.js`, vérifie qu'un parcours au hasard est défait en remontant le temps et
-se rejoue au même endroit, que sortir d'une fonction ramène l'appelant après l'appel, et qu'une
-longue lecture automatique ne lève pas d'erreur.
+se rejoue au même endroit, que sortir d'une fonction (↑ ou la croix) ramène l'appelant après
+l'appel, que cinq cartes au plus sont montrées et les autres comptées, et qu'une longue lecture
+automatique ne lève pas d'erreur.
