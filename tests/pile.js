@@ -1,27 +1,28 @@
-// Judge of the maquette of the pile of cards: every move is undone by going back
-// in time, the walk replays to the same place, leaving a function (Escape, the
-// cross of the top card, or the automatic walk after its last step) returns to
-// its caller on the line of the call, the call marked as walked; up and down go
-// from line to line among the lines shown (the comment lines skipped in bubbles),
-// the walk and the time as they were; right and left go from call to call in the
-// order of the text, on one line too, and stop at the first and the last; Enter
-// goes into the call of the line and does nothing on a line without one; Escape
-// closes the chooser of a method first; Ctrl+Z and Ctrl+Shift+Z undo and redo;
-// the gamepad does the same by its buttons; no more than five
-// cards are shown and the deeper ones are counted, no comment is lost when the
-// comments are put apart in bubbles (every line marked that has some, the bubble
-// of the cursor shown when its line has one, and B gives all the lines back),
-// there is one card for each function at work, and no other, at every move,
-// every card lies on its caller's card (shifted right and down) or starts the
-// next pile, the card at work on top of the last pile, the deeper cards of each
-// pile counted and a thread for each pile apart; moving cards never changes the
-// walk; a card dragged out of its pile takes the cards laid on it, a call made
-// from a card apart is laid on it, the pile emptied leaves its place, where the
-// next call of its card opens, going back in time finds the piles as they were,
-// a pile let go on the band of its card is laid on it again, a pile apart moves
-// whole by its first card, the cross of a place takes it away, R makes one pile;
-// a click on the band of a card below still returns there, and a long automatic
-// walk raises no error.
+// Judge of the maquette of the table of cards. The walk is a tree of cards with a
+// front. Every move is undone by going back in time, and the walk replays to the
+// same place. Closing the front (Escape, its cross, or the automatic walk after
+// its last step) closes the cards opened from it and returns to its parent on the
+// line of the call, the call marked as walked; a click on a card brings it to the
+// front and closes nothing; Enter opens a card from the front without closing the
+// other paths, and brings back the card of that call if it is open already; the
+// cross of another card closes it with the cards opened from it. On the table, at
+// every move: one card for each card open, and no other; every card in one pile,
+// the cards of a pile shifted (16 px, 34 px) one on the other, the last five shown
+// and the others counted; the front on top of its pile; a green edge on the path
+// of the front only, lighter at each step back towards the entry; nothing drawn
+// between the cards. Moving cards never changes the walk: a card dragged moves
+// alone (the cards laid on it stay in their pile and keep their order), with
+// shift its whole pile; let go on another pile, it is laid on it; R makes one
+// pile, the front on top; going back in time finds the cards where they were.
+// The keys: up and down go from line to line among the lines shown (the comment
+// lines skipped in bubbles), the walk and the time as they were; right and left
+// go from call to call in the order of the text, on one line too, and stop at
+// the first and the last; Enter goes into the call of the line and does nothing
+// on a line without one; Escape closes the chooser of a method first; Ctrl+Z and
+// Ctrl+Shift+Z undo and redo; the gamepad does the same by its buttons. No
+// comment is lost when the comments are put apart in bubbles (every line marked
+// that has some, the bubble of the cursor shown when its line has one, and B
+// gives all the lines back), and a long automatic walk raises no error.
 //
 //   node tests/pile.js pile.html
 //
@@ -30,6 +31,8 @@
 // model.json. Needs Playwright and a Chromium.
 const { chromium } = require("playwright");
 const path = require("path");
+// WALK and TICKS shorten the random walk and the automatic walk (600, 1500).
+const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500);
 
 (async () => {
   const file = process.argv[2];
@@ -46,38 +49,55 @@ const path = require("path");
   const sig = () => ev(() => window.maquette.signature());
   let failures = 0;
   const check = (ok, what) => { if (!ok) { failures++; console.error("FAILED:", what); } };
-  // The layout, as drawn: one card for each function at work, and no other; every
-  // card on its caller's card, shifted (DX, DY), or the first of the next pile;
-  // the card at work on top of the last pile; in each pile the last five shown,
-  // the others counted; a thread for each pile apart and for the empty place.
+  // The table, as drawn: one card for each card open, and no other; every card
+  // in one pile; in a pile, each card shown on the one below, shifted (DX, DY),
+  // and over it; the last five shown, the others counted; the front on top of
+  // its pile; the green edge on the path of the front only, lighter at each step
+  // back (the same beyond five steps); nothing drawn between the cards.
   const DX = 16, DY = 34;
+  const tree = () => ev(() => window.maquette.tree());
+  const piles = () => ev(() => window.maquette.piles());
   const layoutRight = async () => {
     await ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const r = await ev(() => ({
-      P: window.maquette.piles(), g: window.maquette.geometry(), live: window.maquette.live(),
-      place: window.maquette.place(), threads: window.maquette.threads(),
+      T: window.maquette.tree(), P: window.maquette.piles(), g: window.maquette.geometry(), live: window.maquette.live(),
       shown: document.querySelectorAll("#pile .card:not(.buried):not(.leaving)").length,
+      between: document.querySelectorAll("#pile svg, #pile .place").length,
     }));
-    const n = r.g.length;
-    deepest = Math.max(deepest, n);
-    check(r.live.cards === r.live.frames && r.live.each, `${r.live.cards} cards at work for ${r.live.frames} functions`);
-    for (let i = 1; i < n; i++) {
-      const a = r.g[i - 1], c = r.g[i];
-      if (c.pile === a.pile) {
-        if (a.shown && c.shown) check(c.left - a.left === DX && c.top - a.top === DY, `card ${i} laid on its caller's card`);
-      } else check(c.pile === a.pile + 1 && r.P[c.pile].from === i, `card ${i} starts the next pile`);
-    }
-    const last = r.g[n - 1];
-    check(last.pile === r.P.length - 1 && r.g.every((c) => c.pile !== last.pile || c === last || c.z < last.z),
-          "the card at work on top of the last pile");
+    const n = r.T.frames.length;
+    check(r.live.cards === n && r.live.frames === n && r.live.each, `${r.live.cards} cards drawn for ${n} cards open`);
+    const all = r.P.flatMap((q) => q.cards);
+    check(all.length === n && new Set(all).size === n, "every card open in one pile, and one only");
     let want = 0;
-    for (const q of r.P) {
-      const hidden = Math.max(0, q.fns.length - 5);
-      want += q.fns.length - hidden;
+    r.P.forEach((q, k) => {
+      const hidden = Math.max(0, q.cards.length - 5);
+      want += q.cards.length - hidden;
       check(hidden ? q.mark.startsWith("+ " + hidden + " ") : q.mark === "", `"${q.mark}" for ${hidden} hidden`);
-    }
+      q.cards.forEach((i, j) => {
+        const c = r.g[i], s = Math.max(0, j - hidden);
+        check(c.pile === k && c.shown === (j >= hidden), `card ${i} in pile ${k}, shown: ${c.shown}`);
+        if (c.shown) check(c.left === q.left + s * DX && c.top === q.top + s * DY, `card ${i} laid on the card below it (${c.left}, ${c.top})`);
+        if (j > 0) check(c.z > r.g[q.cards[j - 1]].z, `card ${i} over the card below it`);
+      });
+    });
     check(r.shown === want, `${r.shown} cards shown, ${want} expected`);
-    check(r.threads === r.P.length - 1 + (r.place ? 1 : 0), `${r.threads} threads for ${r.P.length} piles`);
+    const f = r.T.front, qf = r.P.find((q) => q.cards.includes(f));
+    check(!!qf && qf.cards[qf.cards.length - 1] === f && r.g[f].front, "the front on top of its pile");
+    const d = new Map();
+    for (let i = f, k = 0; i !== null; i = r.T.frames[i].parent, k++) d.set(i, k);
+    deepest = Math.max(deepest, d.size);
+    let prev = null;
+    for (const [i, k] of [...d].sort((a, b) => a[1] - b[1])) {
+      const e = r.g[i].edge;
+      check(r.g[i].thread === k && !!e, `card ${i} on the thread, at ${k} from the front, with an edge`);
+      if (e && prev) {
+        check(e[0] <= prev[0] && e[1] <= prev[1] && (k > 5 || e[0] < prev[0] || e[1] < prev[1]),
+              `the edge lighter at each step back (${k}: ${e} after ${prev})`);
+      }
+      prev = e;
+    }
+    r.g.forEach((c, i) => { if (!d.has(i)) check(c.thread === null && c.edge === null, `card ${i}, on another path, without edge`); });
+    check(r.between === 0, "nothing drawn between the cards");
   };
   // The cards at rest: none brought in or taken away (the mouse aims where they lie).
   const settled = () => ev(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
@@ -88,32 +108,60 @@ const path = require("path");
     await page.mouse.move(2, 2);
     await page.mouse.move(0, 0);
   };
-  // A band dragged by the mouse, by (dx, dy), in ten moves; or onto another band.
+  // A band dragged by the mouse, by (dx, dy), in ten moves, with shift if asked;
+  // or onto another band. The mouse takes the band where it is in sight, from its
+  // left end; under other cards, nothing is dragged (false).
   const grab = async (selector) => {
     await settled();
-    const band = await page.$(selector);
-    await band.scrollIntoViewIfNeeded();
-    const r = await band.boundingBox();
-    return { x: r.x + Math.min(8, r.width / 2), y: r.y + r.height / 2 };
+    const h = await page.$(selector);
+    if (!h) return null;
+    await h.scrollIntoViewIfNeeded();
+    return ev((s) => {
+      const c = document.querySelector(s).closest(".card"), t = c.querySelector(".title"), r = t.getBoundingClientRect();
+      for (let x = r.left + 8; x < r.right - 40; x += 24) {
+        const y = r.top + r.height / 2, at = document.elementFromPoint(x, y);
+        if (at && at.closest(".title") === t && !at.closest(".close")) return { x, y };
+      }
+      return null;
+    }, selector);
   };
-  const dragBy = async (x, y, dx, dy) => {
+  const dragBy = async (x, y, dx, dy, shift) => {
     const v = page.viewportSize();                 // let go within the window
     dx = Math.min(Math.max(dx, 5 - x), v.width - 5 - x);
     dy = Math.min(Math.max(dy, 5 - y), v.height - 5 - y);
     await page.mouse.move(x, y);
+    if (shift) await page.keyboard.down("Shift");
     await page.mouse.down();
     for (let k = 1; k <= 10; k++) await page.mouse.move(x + dx * k / 10, y + dy * k / 10);
     await page.mouse.up();
+    if (shift) await page.keyboard.up("Shift");
     await rest();
     await settled();
   };
-  const dragBand = async (selector, dx, dy) => { const a = await grab(selector); await dragBy(a.x, a.y, dx, dy); };
-  const dragOnto = async (selector, target) => {
+  const dragBand = async (selector, dx, dy, shift) => {
     const a = await grab(selector);
+    if (a) await dragBy(a.x, a.y, dx, dy, shift);
+    return !!a;
+  };
+  const dragOnto = async (selector, target, shift) => {
+    const a = await grab(selector);
+    if (!a) return false;
     const t = await (await page.$(target)).boundingBox();
-    await dragBy(a.x, a.y, t.x + 40 - a.x, t.y + t.height / 2 - a.y);
+    await dragBy(a.x, a.y, t.x + 40 - a.x, t.y + t.height / 2 - a.y, shift);
+    return true;
   };
   const band = (i) => `#pile .card:not(.leaving)[data-at="${i}"] .title .name`;
+  const titleOf = (i) => `#pile .card:not(.leaving)[data-at="${i}"] .title`;
+  // A card brought to the front by a click on its band, where the mouse reaches
+  // it; else (hidden, or under another pile) by the page.
+  const clickCard = async (k) => {
+    await rest();
+    const a = await grab(band(k));
+    if (a) { await page.mouse.click(a.x, a.y); clicksByMouse++; }
+    else { await ev((i) => window.maquette.focus(i), k); clicksByPage++; }
+    await rest();
+    return a ? "the mouse" : "the page";
+  };
   // A cross clicked by the mouse where it is in sight; under a card laid over
   // it, by the button itself.
   const clickCross = async (selector) => {
@@ -130,7 +178,15 @@ const path = require("path");
     await rest();
     return seen ? "the mouse" : "the button";
   };
-  let drags = 0, tidies = 0, merges = 0;
+  // The cards opened from card k, it included, in a tree as tree() gives it.
+  const subtreeOf = (T, k) => {
+    const out = new Set([k]);
+    T.frames.forEach((f, i) => { if (f.parent !== null && out.has(f.parent)) out.add(i); });
+    return out;
+  };
+  // A pile as it must be: the front, if it is in it, on top.
+  const frontUp = (list, front) => (list.includes(front) ? list.filter((x) => x !== front).concat([front]) : list);
+  let drags = 0, tidies = 0, merges = 0, clicksByMouse = 0, clicksByPage = 0;
   let closes = 0, deepest = 0, outs = 0, rights = 0;
   // The comments apart: none lost; on the top card, the lines marked, the bubble of the cursor.
   const all = await ev(() => window.maquette.comments());
@@ -150,62 +206,145 @@ const path = require("path");
     bubbleChecks++;
   };
 
+  // What is read after a key: the line read and its call, the time, the walk,
+  // the depth, the title of the sheet, the lines shown in the card at the front.
+  const R = () => ev(() => ({
+    rd: window.maquette.reading(), t: window.maquette.time().now, sig: window.maquette.signature(),
+    st: window.maquette.state(), choosing: window.maquette.choosing(),
+    h2: (document.querySelector("#sheet h2") || {}).textContent || "",
+    shown: [...document.querySelectorAll("#pile .card.top pre .ln")].map((x) => Number(x.dataset.i)),
+    progress: (document.querySelector("#pile .card.top .progress") || {}).textContent || "",
+  }));
+  const press = async (k) => { await page.keyboard.press(k); return R(); };
+
   // A random walk; a virtual call to choose takes the first method. Back from a
   // call, the walk mostly goes on past it, as a reader would, and sometimes
-  // goes into it again.
+  // goes into it again; sometimes a card on the table is brought to the front,
+  // or closed by its cross; the cards are moved about.
   const start = await sig();
   let seed = 7;
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  let moves = 0, backs = 0;
-  for (let i = 0; i < 600; i++) {
+  let moves = 0, backs = 0, focuses = 0, branches = 0, closesOther = 0, wholeMerges = 0, singleMerges = 0;
+  // Escape, its cross, or out(): the front closed, with the cards opened from it;
+  // the front on its parent, on the line of the call, the call walked.
+  const outRight = (T0, P0, T1, P1, how) => {
+    const gone = subtreeOf(T0, T0.front), f = T0.frames[T0.front];
+    const kept = T0.frames.filter((g, i) => !gone.has(i)).map((g) => g.fn);
+    const front = T1.frames[T1.front], parent = P0[P0.length - 2];
+    check(T1.frames.length === T0.frames.length - gone.size && T1.frames.every((g, i) => g.fn === kept[i]),
+          `the front closed with the cards opened from it (by ${how}: ${T0.frames.length} -> ${T1.frames.length})`);
+    check(P1.length === P0.length - 1 && front.fn === parent.fn && front.cursor === P0[P0.length - 1].via && front.done && f.parent !== null,
+          `out returns to the line of the call, the call walked (by ${how})`);
+  };
+  for (let i = 0; i < WALK; i++) {
     const r = random();
     const before = await ev(() => window.maquette.state());
+    const T0 = await tree();
     const shallow = before.length <= 2;
     const walked = before[before.length - 1].done;
-    if (walked && random() < 0.8) {
+    if (walked && random() < 0.7) {
       if (await ev(() => window.maquette.next())) moves++;
       else { await ev(() => window.maquette.back()); backs++; }
-    } else if (r < 0.4 && !shallow) {
+    } else if (r < 0.32 && !shallow) {
       if (await ev(() => window.maquette.next())) {
         moves++;
         const after = await ev(() => window.maquette.state());
         if (after.length < before.length) {          // after the last step: out
-          const caller = before[before.length - 2], now = after[after.length - 1];
-          check(after.length === before.length - 1 && now.fn === caller.fn && now.cursor === caller.cursor && now.done,
-                "next after the last step (as the automatic walk does) returns to the line of the call");
+          outRight(T0, before, await tree(), after, "next after the last step");
           rights++;
         }
       }
     }
-    else if (r < 0.78) {
+    else if (r < 0.62) {
+      const n0 = T0.frames.length;
       if (await ev(() => window.maquette.enter())) moves++;
       else if (await ev(() => window.maquette.choosing())) { if (await ev(() => window.maquette.choose(0))) moves++; }
-      else if (!(await ev(() => window.maquette.next()))) { await ev(() => window.maquette.back()); backs++; }
-      else moves++;
-    } else if (r < 0.9) {                          // cards moved, laid back, or one pile again: the walk as it was
+      else if (!(await ev(() => window.maquette.next()))) { await ev(() => window.maquette.back()); backs++; continue; }
+      else { moves++; continue; }
+      const T1 = await tree();
+      if (T1.frames.length === n0 + 1) {               // a card opened, the other cards kept, from the front
+        check(T1.frames.slice(0, n0).every((g, k) => g.fn === T0.frames[k].fn && g.parent === T0.frames[k].parent)
+              && T1.front === n0 && T1.frames[n0].parent === T0.front, "Enter opens a card from the front, the others kept");
+        if (T0.frames.length > before.length) branches++;          // other paths open beside the one of the front
+      } else {
+        check(T1.frames.length === n0 && T1.frames[T1.front].parent === T0.front,
+              "Enter on a call whose card is open: to that card, no other");
+      }
+    } else if (r < 0.72 && T0.frames.length > 1) {   // a card brought to the front, by the mouse or the page
+      const k = Math.floor(random() * T0.frames.length);
+      const how = await clickCard(k);
+      const T1 = await tree();
+      const fs = (T) => T.frames.map((g) => g.fn + "<" + g.parent).join();
+      check(fs(T1) === fs(T0) && T1.front === k, `a click on a card: at the front, nothing closed (card ${k}, by ${how})`);
+      if (T1.front !== T0.front) { moves++; focuses++; }
+    } else if (r < 0.77 && T0.frames.length > 2) {   // the cross of a card that is not the front
+      const P = await piles();
+      const tops = P.map((q) => q.cards[q.cards.length - 1]).filter((k) => k !== T0.front && T0.frames[k].parent !== null);
+      if (!tops.length) continue;
+      const k = tops[Math.floor(random() * tops.length)];
+      await clickCross(`#pile .card:not(.leaving)[data-at="${k}"] .close`);
+      const T1 = await tree(), gone = subtreeOf(T0, k);
+      const kept = T0.frames.filter((g, j) => !gone.has(j)).map((g) => g.fn);
+      check(T1.frames.length === T0.frames.length - gone.size && T1.frames.every((g, j) => g.fn === kept[j]),
+            `the cross of card ${k}: it closes, with the cards opened from it`);
+      if (gone.has(T0.front)) check(T1.frames[T1.front].fn === T0.frames[T0.frames[k].parent].fn, "the front inside: to the parent");
+      else check(T1.frames[T1.front].fn === T0.frames[T0.front].fn, "the front elsewhere: it stays");
+      moves++;
+      closesOther++;
+    } else if (r < 0.9) {                          // cards moved, laid on another pile, or one pile again: the walk as it was
       const s0 = await sig(), u = random();
-      const P = await ev(() => window.maquette.piles());
-      if (u < 0.6) {                               // a band in sight, anywhere
-        const shown = await ev(() => [...document.querySelectorAll("#pile .card:not(.buried):not(.leaving)")].map((c) => c.dataset.at));
-        await dragBand(band(shown[Math.floor(random() * shown.length)]), 600 * random() - 300, 300 * random() - 100);
-        drags++;
-      } else if (u < 0.95 && P.length > 1) {      // a pile laid back on the card it comes from
-        const q = P[1 + Math.floor(random() * (P.length - 1))];
-        const first = Math.max(q.from, q.from + q.fns.length - 5);
-        await dragOnto(band(first === q.from ? q.from : first), `#pile .card:not(.leaving)[data-at="${q.from - 1}"] .title`);
-        merges++;
+      const P0 = await piles();
+      if (u < 0.6) {                               // a band in sight, anywhere; with shift, sometimes, its whole pile
+        const shown = await ev(() => [...document.querySelectorAll("#pile .card:not(.buried):not(.leaving)")].map((c) => Number(c.dataset.at)));
+        const c = shown[Math.floor(random() * shown.length)], shift = random() < 0.3;
+        if (await dragBand(band(c), 600 * random() - 300, 300 * random() - 100, shift)) {
+          drags++;
+          const P1 = await piles();
+          const q0 = P0.find((q) => q.cards.includes(c)), q1 = P1.find((q) => q.cards.includes(c));
+          const t = P0.find((q) => q.id === q1.id);    // the pile it was let go on, if any
+          if (shift || q0.cards.length === 1) {          // the whole pile, where it is let go, or laid on another
+            const want = t && t !== q0 ? frontUp(t.cards.concat(q0.cards), T0.front) : q0.cards;
+            check(q1.cards.join() === want.join() && (t === q0 || !P1.some((q) => q.id === q0.id)),
+                  `the whole pile moved (${q0.cards} -> ${q1.cards})`);
+            if (t !== q0) wholeMerges++;
+          } else {                                       // the card alone, in a pile of its own or laid on one
+            const want = t ? frontUp(t.cards.filter((x) => x !== c).concat([c]), T0.front) : [c];
+            check(q1.cards.join() === want.join(), `the card dragged alone (${q0.cards} -> ${q1.cards}, ${want} expected)`);
+            for (const q of P0) {
+              const p = P1.find((x) => x.id === q.id);
+              const was = q.cards.filter((x) => x !== c), now = p ? p.cards.filter((x) => x !== c) : [];
+              check(was.join() === now.join(), `the other cards stay in their pile, in their order (${was} -> ${now})`);
+            }
+            if (t) singleMerges++;
+          }
+        }
+      } else if (u < 0.92 && P0.length > 1) {     // the top card of a pile let go on the top card of another
+        const a = P0[Math.floor(random() * P0.length)], b = P0.filter((q) => q !== a)[Math.floor(random() * (P0.length - 1))];
+        const ta = a.cards[a.cards.length - 1], tb = b.cards[b.cards.length - 1];
+        const whole = a.cards.length === 1 || random() < 0.5;
+        const visible = await ev((s) => {           // the band of the pile aimed at, in sight where the mouse lets go
+          const t = document.querySelector(s);
+          if (!t) return false;
+          const r = t.getBoundingClientRect(), at = document.elementFromPoint(r.left + 40, r.top + r.height / 2);
+          return !!at && at.closest(".card") === t.closest(".card");
+        }, titleOf(tb));
+        if (visible && await dragOnto(band(ta), titleOf(tb), whole && a.cards.length > 1)) {
+          const P1 = await piles(), q = P1.find((x) => x.cards.includes(tb));
+          const laid = whole ? a.cards : [ta];
+          check(!!q && q.cards.join() === frontUp(b.cards.concat(laid), T0.front).join(),
+                `let go on another pile: laid on it (${b.cards} + ${laid} -> ${q && q.cards})`);
+          merges++;
+        }
       } else { await page.keyboard.press("r"); tidies++; }
       check((await sig()) === s0, "moving cards leaves the walk as it was");
     } else if (before.length > 1) {
       let how = "out()";
-      if (random() < 0.5) { how = await clickCross("#pile .card.top .close"); closes++; }
+      const u = random();
+      if (u < 0.4) { how = await clickCross("#pile .card.top .close"); closes++; }
+      else if (u < 0.7) { await page.keyboard.press("Escape"); how = "Escape"; }
       else await ev(() => window.maquette.out());
       moves++;
-      const after = await ev(() => window.maquette.state());
-      const caller = before[before.length - 2];
-      const now = after[after.length - 1];
-      check(after.length === before.length - 1 && now.fn === caller.fn && now.cursor === caller.cursor && now.done,
-            `out returns to the line of the call, the call walked (by ${how}: ${before.length} -> ${after.length})`);
+      outRight(T0, before, await tree(), await ev(() => window.maquette.state()), how);
       outs++;
     }
     await layoutRight();
@@ -222,17 +361,17 @@ const path = require("path");
   // A long automatic walk from the start.
   for (let i = 0; i < now; i++) await ev(() => window.maquette.back());
   let ticks = 0, forks = 0;
-  for (; ticks < 1500; ticks++) {
+  for (; ticks < TICKS; ticks++) {
     if (await ev(() => window.maquette.choosing())) { forks++; await ev(() => window.maquette.choose(0)); continue; }
     await ev(() => window.maquette.tick());
   }
   const depth = (await ev(() => window.maquette.state())).length;
   await layoutRight();
-  // The table, several piles. One pile first; down to depth 6, then up once: the
-  // card on top on a walked call.
+  // The table, several paths. One pile first; from compileMultiSignal down to a
+  // path of six cards, then Escape: five cards, one path.
   await page.keyboard.press("r");
   await settled();
-  check((await ev(() => window.maquette.piles())).length === 1 && !(await ev(() => window.maquette.place())), "R: one pile");
+  check((await piles()).length === 1, "R: one pile");
   for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
   await ev(() => window.maquette.stepTo("compileMultiSignal"));
   for (let k = 0; k < 400 && (await ev(() => window.maquette.state())).length < 6; k++) {
@@ -240,119 +379,115 @@ const path = require("path");
     if (await ev(() => window.maquette.choosing())) { await ev(() => window.maquette.choose(0)); continue; }
     if (!(await ev(() => window.maquette.next()))) break;
   }
-  await ev(() => window.maquette.out());
-  await settled();
-  const S0 = (await ev(() => window.maquette.state())).map((f) => f.fn);
-  const into = () => ev(() => window.maquette.enter() || (!!window.maquette.choosing() && window.maquette.choose(0)));
-  const piles = () => ev(() => window.maquette.piles());
-  const place = () => ev(() => window.maquette.place());
-  check(S0.length === 5, `down to depth 5 (${S0.length})`);
-  let sig0 = await sig(), P;
-  // The card on top dragged apart: a pile of its own.
-  await dragBand(band(4), 380, 60);
-  P = await piles();
-  check(P.length === 2 && P[1].from === 4 && P[1].fns.join() === S0[4] && (await sig()) === sig0,
-        "the card on top dragged: a pile of its own, the walk as it was");
-  await layoutRight();
-  // A call from it: laid on it, in its pile.
-  await into();
-  await settled();
-  P = await piles();
-  check(P.length === 2 && P[1].fns.length === 2 && P[1].fns[0] === S0[4], "a call from a card apart is laid on it");
-  await layoutRight();
-  // Back to the card it comes from: the pile emptied leaves its place.
-  const at = { left: P[1].left, top: P[1].top };
-  await page.keyboard.press("Escape");
+  await rest();
   await page.keyboard.press("Escape");
   await settled();
-  let pl = await place();
-  check((await piles()).length === 1 && pl && pl.left === at.left && pl.top === at.top && pl.of === S0[3],
-        "back to its card: an empty place where the pile was");
+  let T = await tree(), T1, P, g;
+  const S0 = T.frames.map((f) => f.fn);
+  const geometry = () => ev(() => window.maquette.geometry());
+  const threadOf = (G) => G.map((c) => (c.thread === null ? "-" : c.thread)).join("");
+  check(S0.length === 5 && T.front === 4 && T.frames.every((f, i) => f.parent === (i ? i - 1 : null)), `down to five cards, one path (${S0.length})`);
   await layoutRight();
-  // Back in time: the piles as they were; and forward again.
-  await page.keyboard.press("Control+z");
-  await page.keyboard.press("Control+z");
-  await settled();
+  // Card 2 dragged: it goes alone, cards 3 and 4 stay in their pile, in their order.
+  let sig0 = await sig();
+  check(await dragBand(band(2), 2000, 0), "the band of card 2 in sight");          // to the right end of the table
   P = await piles();
-  check(P.length === 2 && P[1].fns.length === 2 && P[1].left === at.left, "back in time: the piles as they were");
+  check(P.length === 2 && P[0].cards.join() === "0,1,3,4" && P[1].cards.join() === "2" && (await sig()) === sig0,
+        `card 2 dragged: alone, the others in their pile (${P.map((q) => q.cards.join(" "))})`);
   await layoutRight();
-  await page.keyboard.press("Control+Shift+Z");
-  await page.keyboard.press("Control+Shift+Z");
+  // A click on card 2: at the front, nothing closed; the thread from card 2 back to the entry.
+  await clickCard(2);
+  T1 = await tree();
+  g = await geometry();
+  check(T1.front === 2 && T1.frames.length === 5, "a click on card 2: at the front, nothing closed");
+  check(threadOf(g) === "210--", `the thread: card 2, then 1 and 0; cards 3 and 4 on another path (${threadOf(g)})`);
+  await layoutRight();
+  // Right, then Enter: a card opened from card 2, laid on it; cards 3 and 4 still open.
+  const via3 = (await ev(() => window.maquette.tree())).frames[2].cursor;
+  let opened = false;
+  for (let k = 0; k < 40 && !opened; k++) {
+    const a = await R();
+    const b = await press("ArrowRight");
+    if (b.rd.step === a.rd.step) break;
+    if (b.rd.step === via3) continue;
+    await page.keyboard.press("Enter");
+    if (await ev(() => window.maquette.choosing())) await page.keyboard.press("1");
+    opened = (await tree()).frames.length === 6;
+  }
   await settled();
-  check(!!(await place()), "forward in time: the empty place again");
-  // Into the call again: its card opens at the place.
-  await into();
-  await settled();
+  T1 = await tree();
   P = await piles();
-  check(P.length === 2 && P[1].left === at.left && P[1].top === at.top && P[1].fns.join() === S0[4] && !(await place()),
-        "into the call again: its card opens at the place");
+  check(opened && T1.front === 5 && T1.frames[5].parent === 2 && P[1].cards.join() === "2,5" && P[0].cards.join() === "0,1,3,4",
+        `Enter from card 2: a card opened, laid on card 2; cards 3 and 4 still open (${P.map((q) => q.cards.join(" "))})`);
   await layoutRight();
-  // A card in the middle of the first pile dragged: it takes the cards laid on it.
+  // A click on card 4: the thread from card 4 back to the entry, card 5 on another path.
+  await clickCard(4);
+  g = await geometry();
+  check((await tree()).front === 4 && threadOf(g) === "43210-", `a click on card 4: its path (${threadOf(g)})`);
+  await layoutRight();
+  // Ctrl+Z, Ctrl+Shift+Z: the front back to card 5, and to card 4 again.
   sig0 = await sig();
-  await dragBand(band(2), 40, 420);
-  P = await piles();
-  check(P.length === 3 && P[0].fns.join() === S0.slice(0, 2).join() && P[1].fns.join() === S0.slice(2, 4).join()
-        && P[2].fns.join() === S0[4] && (await sig()) === sig0, "a card in the middle dragged: with the cards laid on it");
+  await page.keyboard.press("Control+z");
+  check((await tree()).front === 5, "Ctrl+Z: card 5 at the front again");
+  await page.keyboard.press("Control+Shift+Z");
+  check((await sig()) === sig0 && (await tree()).front === 4, "Ctrl+Shift+Z: card 4 at the front again");
   await layoutRight();
-  // Let go on the band of the card it comes from: laid on it again.
-  await dragOnto(band(2), `#pile .card:not(.leaving)[data-at="1"] .title`);
-  P = await piles();
-  check(P.length === 2 && P[0].fns.length === 4 && (await sig()) === sig0, "a pile let go on its card's band: laid on it again");
-  await layoutRight();
-  // A pile apart moved by its first card: the whole pile goes.
-  await into();
+  // Escape from card 4: closed; card 3 at the front, on the line of the call, walked; card 5 still open.
+  const via4 = (await ev(() => window.maquette.state()))[4].via;
+  const fn5 = (await tree()).frames[5].fn;
+  await page.keyboard.press("Escape");
   await settled();
-  const before = (await piles())[1];
-  await dragBand(band(4), -120, 90);
+  T1 = await tree();
+  const f3 = T1.frames[T1.front];
+  check(T1.frames.length === 5 && T1.front === 3 && f3.fn === S0[3] && f3.cursor === via4 && f3.done
+        && T1.frames[4].fn === fn5 && T1.frames[4].parent === 2,
+        "Escape from card 4: card 3 at the front, on the line of the call, walked; card 5 still open");
+  await layoutRight();
+  // The cross of card 5, on another path: it closes, the front stays.
+  await clickCross(`#pile .card:not(.leaving)[data-at="4"] .close`);
+  T1 = await tree();
+  check(T1.frames.length === 4 && T1.front === 3 && T1.frames.every((f, i) => f.fn === S0[i]), "the cross of card 5: closed, the front where it was");
   P = await piles();
-  check(P.length === 2 && P[1].fns.length === 2 && P[1].fns.join() === before.fns.join() && P[1].left !== before.left,
-        "a pile apart moved by its first card: the whole pile");
+  check(P.length === 2 && P[1].cards.join() === "2", `card 2 alone in its pile again (${P.map((q) => q.cards.join(" "))})`);
   await layoutRight();
-  // A click on the band of the card at the top of the first pile returns there.
-  await page.click(band(3));
-  await settled();
-  check((await ev(() => window.maquette.state())).length === 4 && !!(await place()),
-        "a click on the band of the top card of a pile returns there, its place empty");
-  await layoutRight();
-  // The cross of the place: the next call opens on the card again.
-  await page.click("#pile .place .close");
-  check(!(await place()), "the cross of the place takes it away");
-  await into();
-  await settled();
-  check((await piles()).length === 1, "then a call opens on its card");
-  await layoutRight();
-  // R: one pile again.
-  await dragBand(band(4), 380, 60);
-  await dragBand(band(0), 30, 30);
-  check((await piles()).length === 2, "a pile apart, the first pile moved");
+  // Card 2, alone, let go on the band of card 3, on top of the first pile: laid on
+  // it, under the front.
   sig0 = await sig();
+  check(await dragOnto(band(2), titleOf(3)), "the band of card 2 in sight");
+  P = await piles();
+  check(P.length === 1 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0,
+        `card 2 let go on the first pile: laid on it, the front on top (${P.map((q) => q.cards.join(" "))})`);
+  await layoutRight();
+  // Shift and a band dragged: the whole pile moves.
+  const p0 = (await piles())[0];
+  check(await dragBand(band(1), 140, 90, true), "the band of card 1 in sight");
+  P = await piles();
+  check(P.length === 1 && P[0].cards.join() === p0.cards.join() && P[0].left !== p0.left && P[0].top !== p0.top && (await sig()) === sig0,
+        `shift: the whole pile moved (${p0.left},${p0.top} -> ${P[0].left},${P[0].top})`);
+  await layoutRight();
+  // R: one pile, where the first one lies, the front on top, the walk as it was.
+  check(await dragBand(band(1), 380, 200), "the band of card 1 in sight");
+  check((await piles()).length === 2, "card 1 alone in a pile of its own");
+  await rest();
   await page.click("#tidy");
   await settled();
   P = await piles();
-  check(P.length === 1 && P[0].left === 12 && P[0].top === 12 && !(await place()) && (await sig()) === sig0,
-        "ranger: one pile, where it was, the walk as it was");
+  check(P.length === 1 && P[0].left === 12 && P[0].top === 12 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0,
+        "ranger: one pile, where it was, the front on top, the walk as it was");
   await layoutRight();
-  const depth0 = (await ev(() => window.maquette.state())).length;
-  if (depth0 > 1) {
-    await page.click("#pile .card.under:not(.buried) .title .name");
-    check((await ev(() => window.maquette.state())).length === 1 + (depth0 > 5 ? depth0 - 5 : 0),
-          "a click on the band of a card below in the pile still returns there");
-  }
+  // A click on card 1, then Enter on the call that opened card 2: to card 2, no card opened.
+  await clickCard(1);
+  check((await tree()).front === 1, "a click on card 1: at the front");
+  await page.keyboard.press("Enter");
+  if (await ev(() => window.maquette.choosing())) await page.keyboard.press("1");
+  T1 = await tree();
+  check(T1.frames.length === 4 && T1.front === 2, `Enter on the call of an open card: to that card, no other (${T1.frames.length}, ${T1.front})`);
+  await layoutRight();
 
-  // The keys, from the start of the walk. What is read after each key: the line
-  // read and its call, the time, the walk, the depth, the title of the sheet, the
-  // lines shown in the card at work.
+  // The keys, from the start of the walk.
   for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
   await rest();
   await settled();
-  const R = () => ev(() => ({
-    rd: window.maquette.reading(), t: window.maquette.time().now, sig: window.maquette.signature(),
-    st: window.maquette.state(), choosing: window.maquette.choosing(),
-    h2: (document.querySelector("#sheet h2") || {}).textContent || "",
-    shown: [...document.querySelectorAll("#pile .card.top pre .ln")].map((x) => Number(x.dataset.i)),
-    progress: (document.querySelector("#pile .card.top .progress") || {}).textContent || "",
-  }));
-  const press = async (k) => { await page.keyboard.press(k); return R(); };
   let lineMoves = 0, callMoves = 0, sameLine = 0, skipped = 0;
   // Up or down to the end, one line shown at a time; the walk and the time stay.
   const lineWalk = async (dir) => {
@@ -551,8 +686,10 @@ const path = require("path");
   check(await ev(() => window.maquette.bubbles()), "B again: bubbles");
   console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
               `${bubbleChecks} cards checked for marks and bubbles`);
-  console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step), undone and replayed; ` +
-              `${drags} cards moved, ${merges} piles laid back, ${tidies} times one pile; ${ticks} automatic steps, ${forks} choices; ` +
+  console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step; ` +
+              `${focuses} cards brought to the front (${clicksByMouse} clicks by the mouse, ${clicksByPage} by the page), ${branches} cards opened beside another path, ${closesOther} other cards closed), undone and replayed; ` +
+              `${drags} cards moved (${singleMerges} laid alone on a pile, ${wholeMerges} piles on a pile), ${merges} let go on a pile, ` +
+              `${tidies} times one pile; ${ticks} automatic steps, ${forks} choices; ` +
               `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
   if (errors.length) console.error(errors.slice(0, 3));
   await browser.close();

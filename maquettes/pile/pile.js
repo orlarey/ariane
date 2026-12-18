@@ -1,15 +1,17 @@
 // Ariane, maquette: the pile of cards.
 //
 // A simulated walk through the text of the compiler, as in a debugger that keeps
-// the whole picture. Each function at work is a card. When the current function
-// calls another, the callee's card is laid over the caller's, like a printed
-// page on another, shifted a little; it is brought in from the right, lifted,
-// and put down on the pile, and a card closed is taken away to the right. The
-// caller's card stays whole underneath, and the top bands of the cards below say
-// where one comes from. Five cards are shown; the deeper ones are kept under
-// them, counted. The cross of the top card closes it, back to the caller.
-// Below, the trail draws the whole walk so far over time, as a flame chart: it
-// says what has been done; the progress of each card says what remains.
+// the whole picture. The program is a graph; the page is a table of cards, as
+// on a ship the chart table, to read it and walk through it. A card is a
+// function, opened from a call in another card: the cards open form a tree, and
+// every pile of cards a path in the graph, from the entry to a card. One card is
+// at the front, where the reader is; several paths may lie open at once. When the
+// card at the front opens a call, the callee's card is laid over it, like a
+// printed page on another, shifted a little; it is brought in from the right,
+// lifted, and put down, and a card closed is taken away to the right. Five cards
+// of a pile are shown; the deeper ones are kept under them, counted. Below, the
+// trail draws the walk so far over time, as a flame chart: it says what has been
+// done; the progress of each card says what remains.
 //
 // The walk follows the text, not an execution. A step is a call to a function
 // of the model, in the order of the text; the conditions around it are shown,
@@ -18,22 +20,24 @@
 // chosen for a virtual call, or of a constructor); otherwise the reader chooses.
 // Nothing is guessed.
 //
-// Each function at work has one card, and only one, and the card of a call is
-// laid on the card of its caller. Dragging a card by its band takes it out of
-// its pile, with the cards laid on it, into a pile apart: there the calls of its
-// caller open from then on, and a thread ties the pile to the line of the call.
-// Several piles may lie on the table; R makes one again.
+// The thread of Ariane is drawn on the cards themselves: the card at the front
+// has a green edge, the card it was opened from a lighter one, and so on to the
+// entry; the cards of the other paths have none. A click on a card brings it to
+// the front, and lights its path. Dragging a card by its band moves that card
+// alone (with shift, its whole pile); let go on a pile, it is laid on top of it.
+// R makes one pile again.
 //
 // The comments are shown apart from the code by default: the code alone, each
 // comment in a bubble beside the line it goes with (B shows them in place again).
 //
-// Keys. Up and down move the reader from line to line in the card at work (the
-// lines shown: in bubbles, the comment lines are skipped); that is a view, not a
-// move of the walk, and it is forgotten at the next move in time. Right and left
-// go to the next and the previous call, from the line the reader is on, and on a
-// line with several calls from one to the next; at either end nothing moves.
-// Enter goes into the call on the line, Escape out of the function, back to the
-// caller on the line of the call, as it was left, the call marked as walked
+// Keys, on the card at the front. Up and down move the reader from line to line
+// (the lines shown: in bubbles, the comment lines are skipped); that is a view,
+// not a move of the walk, and it is forgotten at the next move in time. Right
+// and left go to the next and the previous call, from the line the reader is on,
+// and on a line with several calls from one to the next; at either end nothing
+// moves. Enter goes into the call on the line (to its card, if it is open
+// already); Escape closes the card, with the cards opened from it, back to the
+// card it was opened from, on the line of the call, the call marked as walked
 // (right then goes past it). Cmd+Z (Ctrl+Z) goes back in time one move, and
 // Cmd+Shift+Z (Ctrl+Shift+Z) replays it. Space plays the walk by itself, entering
 // calls down to a depth limit. Every state is kept, so any move is undone
@@ -115,69 +119,131 @@
     return s.length > 170 ? s.slice(0, 167) + "…" : s;
   };
 
-  // ---- the state: a pile of frames, and the time line of all the states ----------------
-  // A frame: the function, the cursor (0..n-1 on its steps; 0 when it has none),
-  // whether the call at the cursor has been walked (done: one came back from it),
-  // the class of its object when known (dyn, with sure), and how it was reached.
+  // ---- the state: a tree of cards, one at the front; and the time line of all the states ----
+  // A frame (the state of a card): the function, the cursor (0..n-1 on its steps;
+  // 0 when it has none), whether the call at the cursor has been walked (done: one
+  // came back from it), the class of its object when known (dyn, with sure), how it
+  // was reached, the card it was opened from (parent, by id) and the call that
+  // opened it (via, a step of the parent). A state: the frames open, each after
+  // its parent, and the front, the card the reader is on. The path of the front,
+  // from the entry, is the pile of calls of a debugger.
   let nextId = 1;
   const frame = (fn, extra) => Object.freeze(Object.assign(
-    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "" }, extra));
+    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "", parent: null }, extra));
   const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor, done: false }));
-  const walked = (f) => Object.freeze(Object.assign({}, f, { done: true }));
   const lastStep = (fn) => Math.max(0, steps(fn).length - 1);
+  const state = (frames, front) => Object.freeze({ frames: Object.freeze(frames), front });
 
-  let times = [Object.freeze([frame(M.source.entry, {})])];
+  let times = (() => { const entry = frame(M.source.entry, {}); return [state([entry], entry.id)]; })();
+  let now = 0;
+  const cur = () => times[now];
+  const byId = new WeakMap(), paths = new WeakMap();
+  const framesOf = (S) => {
+    if (!byId.has(S)) byId.set(S, new Map(S.frames.map((f) => [f.id, f])));
+    return byId.get(S);
+  };
+  const get = (id, S = cur()) => framesOf(S).get(id);
+  function pathOf(S) {             // the path of the front, from the entry
+    if (!paths.has(S)) {
+      const out = [];
+      for (let f = get(S.front, S); f; f = f.parent === null ? null : get(f.parent, S)) out.push(f);
+      paths.set(S, Object.freeze(out.reverse()));
+    }
+    return paths.get(S);
+  }
+  const pile = () => pathOf(cur());
+  const top = () => get(cur().front);
+  // A state written out: for each frame, the rank of its parent, its function,
+  // its cursor and whether walked; then the rank of the front.
+  const signature = (S) => {
+    const rank = new Map(S.frames.map((f, i) => [f.id, i]));
+    return S.frames.map((f) => (f.parent === null ? "" : rank.get(f.parent) + ">") + f.fn + ":" + f.cursor + (f.done ? "+" : ""))
+      .join("/") + "@" + rank.get(S.front);
+  };
+  // The cards opened from a card, it included (the frames come after their parent).
+  const subtree = (S, id) => {
+    const out = new Set([id]);
+    for (const f of S.frames) if (f.parent !== null && out.has(f.parent)) out.add(f.id);
+    return out;
+  };
+  const change = (S, f, front = S.front) => state(S.frames.map((g) => (g.id === f.id ? f : g)), front);
+
   // The comments: in the code as written, or apart, in bubbles (the default).
   let bubbles = saved && saved.bubbles !== undefined ? !!saved.bubbles : true;
-  // A pile kept across a reload of the page: functions, cursors, classes, how.
-  if (saved && Array.isArray(saved.pile) && saved.pile.length) {
-    try {
-      const p = [];
-      for (const [fn, saved_cursor, dyn, sure, how, done] of saved.pile) {
-        if (!F[fn]) throw new Error("absent");
-        const caller = p[p.length - 1];
-        const cursor = Math.min(saved_cursor, lastStep(fn));
-        p.push(frame(fn, { cursor, done: !!done && cursor === saved_cursor, dyn, sure, how,
-                           via: caller ? steps(caller.fn)[caller.cursor] || null : null }));
-      }
-      times = [Object.freeze(p)];
-    } catch (e) { /* a pile of another model: start afresh */ }
+  // The cards kept across a reload of the page: for each, its function, cursor,
+  // class, how it was reached, the rank of its parent and the call that opened it.
+  function restore(rows, frontAt) {
+    const fs = [];
+    for (const [fn, savedCursor, dyn, sure, how, done, parentAt, viaAt] of rows) {
+      const parent = parentAt === null || parentAt === undefined ? null : fs[parentAt];
+      if (!F[fn] || (parentAt !== null && parentAt !== undefined && !parent)) throw new Error("absent");
+      const cursor = Math.min(savedCursor, lastStep(fn));
+      fs.push(frame(fn, { cursor, done: !!done && cursor === savedCursor, dyn, sure, how,
+                          parent: parent ? parent.id : null, via: parent ? steps(parent.fn)[viaAt] || null : null }));
+    }
+    if (!fs[frontAt]) throw new Error("absent");
+    return state(fs, fs[frontAt].id);
   }
+  let restored = false;
+  try {
+    if (saved && saved.tree && Array.isArray(saved.tree.frames) && saved.tree.frames.length) {
+      times = [restore(saved.tree.frames, saved.tree.front)];
+      restored = true;
+    } else if (saved && Array.isArray(saved.pile) && saved.pile.length) {     // a pile of calls, as kept before: one path
+      times = [restore(saved.pile.map((r, i) => r.slice(0, 6).concat(i ? [i - 1, saved.pile[i - 1][1]] : [null, null])),
+                       saved.pile.length - 1)];
+    }
+  } catch (e) { /* cards of another model: start afresh */ }
   if (hot && hot.snapshot) {
-    hot.snapshot(() => ({ pile: pile().map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done]), bubbles,
-      // The layout: the places of the calls, by the rank of their card in the pile of calls.
-      table: { start, places: pile().filter((f) => layout.has(f.id)).map((f) => {
-        const e = layout.get(f.id);
-        return [pile().indexOf(f), e.left, e.top, e.w, e.h];
-      }) } }));
+    hot.snapshot(() => {
+      const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
+      return {
+        tree: { front: rank.get(S.front), frames: S.frames.map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done,
+          f.parent === null ? null : rank.get(f.parent), f.parent === null ? null : steps(get(f.parent).fn).indexOf(f.via)]) },
+        bubbles,
+        // The piles of the table: where each lies, and its cards by their rank, from the bottom.
+        table: { heaps: [...heaps].map(([id, h]) => [id, h.left, h.top, h.w, h.h, h.z,
+          h.order.filter((x) => rank.has(x)).map((x) => rank.get(x))]).filter((h) => h[6].length) },
+      };
+    });
   }
-  let now = 0;
-  // The line the reader is on in the card at work: a view, kept apart from the
-  // walk; it starts on the line of the cursor and is forgotten at every move in time.
+  // The line the reader is on in the card at the front: a view, kept apart from
+  // the walk; it starts on the line of the cursor and is forgotten at every move in time.
   let reading = null;              // { p: the state it belongs to, i: the index of the line in the body }
-  const pile = () => times[now];
-  const top = () => pile()[pile().length - 1];
-  const signature = (p) => p.map((f) => f.fn + ":" + f.cursor + (f.done ? "+" : "")).join("/");
 
-  function commit(p) {
-    if (now + 1 < times.length && signature(times[now + 1]) === signature(p)) now++;   // replay
-    else { times = times.slice(0, now + 1).concat([Object.freeze(p)]); now++; }
+  function commit(S) {
+    if (now + 1 < times.length && signature(times[now + 1]) === signature(S)) now++;   // replay
+    else { times = times.slice(0, now + 1).concat([S]); now++; }
     render();
     return true;
   }
 
   // ---- the moves -------------------------------------------------------------------------
   function next() {
-    const p = pile(), f = top();
-    if (f.cursor < lastStep(f.fn)) return commit([...p.slice(0, -1), at(f, f.cursor + 1)]);
+    const f = top();
+    if (f.cursor < lastStep(f.fn)) return commit(change(cur(), at(f, f.cursor + 1)));
     return out();
   }
-  // Out of a function: back to the caller as it was left, on the line of the
-  // call, the call marked as walked.
-  function out() {
-    const p = pile();
-    if (p.length === 1) { nudge(); return false; }
-    return commit([...p.slice(0, -2), walked(p[p.length - 2])]);
+  // Escape: the card at the front closed.
+  function out() { return close(cur().front); }
+  // A card closed, with the cards opened from it. If the front was among them, the
+  // front goes back to the card it was opened from, on the line of the call, the
+  // call marked as walked.
+  function close(id) {
+    const S = cur(), f = get(id);
+    if (!f || f.parent === null) { nudge(); return false; }
+    const gone = subtree(S, id);
+    const frames = S.frames.filter((g) => !gone.has(g.id));
+    if (!gone.has(S.front)) return commit(state(frames, S.front));
+    const p = get(f.parent), k = steps(p.fn).indexOf(f.via);
+    const back = Object.freeze(Object.assign({}, p, { cursor: k < 0 ? p.cursor : k, done: true }));
+    return commit(state(frames.map((g) => (g.id === p.id ? back : g)), p.id));
+  }
+  // A card brought to the front: nothing closed.
+  function focus(id) {
+    const S = cur();
+    if (id === S.front || !get(id)) return false;
+    return commit(state(S.frames, id));
   }
   function back() {
     if (now === 0) { nudge(); return false; }
@@ -197,7 +263,7 @@
   // The line the reader is on (its index in the body), and the call on it: the
   // call at the cursor if it is there, else the first call of the line, if any.
   function readingIndex(f) {
-    if (reading && reading.p === pile()) return reading.i;
+    if (reading && reading.p === cur()) return reading.i;
     const s = steps(f.fn)[f.cursor];
     if (s) return s.l - F[f.fn].l;
     return Math.max(0, split(f.fn).lines.findIndex((ln) => ln.code));
@@ -212,7 +278,7 @@
   // reader is on: a move of the walk, the cursor on that call. Past the first or
   // the last call, nothing moves. Back to the call at the cursor, the walk stays.
   function item(d) {
-    const p = pile(), f = top(), ss = steps(f.fn);
+    const f = top(), ss = steps(f.fn);
     const no = F[f.fn].l + readingIndex(f), sel = selectedStep(f);
     let k;
     if (sel !== null) k = sel + d;
@@ -220,7 +286,7 @@
     else { k = -1; ss.forEach((s, j) => { if (s.l < no) k = j; }); }
     if (k < 0 || k >= ss.length) { nudge(); return false; }
     if (k === f.cursor) { reading = null; markCursor(); return true; }
-    return commit([...p.slice(0, -1), at(f, k)]);
+    return commit(change(cur(), at(f, k)));
   }
 
   // What the call at the cursor runs: the callee, or for a virtual call the method
@@ -244,9 +310,10 @@
   }
 
   // Into the call k (the call at the cursor by default): the cursor of the caller
-  // moves to it, in the same move.
+  // moves to it, in the same move. Its card, if it is open already (left open on
+  // another path), comes to the front; else a new card is opened from the front.
   function enter(choice, k) {
-    const p = pile(), f = top(), ss = steps(f.fn);
+    const S = cur(), f = top(), ss = steps(f.fn);
     if (k === undefined) k = f.cursor;
     const s = ss[k];
     if (!s) { nudge(); return false; }
@@ -259,7 +326,11 @@
             how: "méthode choisie par le lecteur, parmi " + r.choices.length };
     }
     const caller = k !== f.cursor || f.done ? at(f, k) : f;      // into it again: no longer walked
-    return commit([...p.slice(0, -1), caller, frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how })]);
+    const frames = S.frames.map((g) => (g.id === f.id ? caller : g));
+    const open = S.frames.find((g) => g.parent === f.id && g.via === s && g.fn === r.fn);
+    if (open) return commit(state(frames, open.id));
+    const c = frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how, parent: f.id });
+    return commit(state(frames.concat([c]), c.id));
   }
   function openSelected() {        // Enter: into the call on the line the reader is on
     const k = selectedStep(top());
@@ -269,9 +340,6 @@
 
   function goToStep(i) {           // a name clicked in the lines: into that call
     enter(undefined, i);
-  }
-  function popTo(depth) {          // a card behind clicked: out, down to it
-    while (pile().length - 1 > depth) out();
   }
 
   // ---- playing the walk by itself ----------------------------------------------------------
@@ -339,69 +407,86 @@
   }
 
   // ---- the table: the cards, in piles -------------------------------------------------------
-  // Each function at work has one card, and only one. The cards lie in piles on
-  // the table, which follow from two things kept apart: the pile of calls (the
-  // walk, f0 ... fn, in time) and the layout, what the reader has arranged: for
-  // some cards a, a place where the calls of a open. Going up the pile of calls,
-  // a new pile starts after every card that has such a place, at that place; if
-  // the card at work has one, it is an empty place, waiting for its next call. So
-  // the card of a call is laid on the card of its caller, or at the place of its
-  // caller's calls; a pile is a run of calls, and a thread (the thread of Ariane)
-  // ties every pile to the line of the call in the card it comes from. Moving
-  // cards changes the layout, never the walk; the layout is kept by the identity
-  // of the cards, so going back in time finds the piles as they were.
+  // Every card open lies on the table, in piles the reader arranges. A pile is a
+  // heap of cards, the last put on it on top. A card opened is laid on the card it
+  // is opened from, in its pile; the card at the front comes on top of its pile,
+  // and its pile over the others. Dragging a card by its band moves that card
+  // alone, out of its pile (the cards above it close up); with shift, or when it
+  // lies alone, its whole pile. Let go on the band of the top card of another
+  // pile, it is laid on top of that pile. Where the cards lie is not a move of the
+  // walk: the piles are kept by the identity of the cards, apart from the time
+  // line, so going back in time finds the cards where they were.
   //
-  // In a pile, a card is laid over its caller's, shifted a little right and down,
+  // In a pile, a card lies over the one below, shifted a little right and down,
   // so that the top band of every card below stays in sight. Only the last
   // VISIBLE cards of a pile are shown: the deeper ones are kept, hidden, under the
   // deepest card shown, whose paper edges and band say how many there are. A card
-  // covered by another comes up whole while the pointer rests on its top band,
-  // and a click on it returns there; on a card at the top of its pile, a click on
-  // its band does. The cross of the card at work closes it, as Escape does. The
-  // cards are kept from one move to the next, so a card is found again as it was
-  // left. A new card is brought in from the right (BRING ms), a card closed taken
-  // away there.
+  // covered by another comes up whole while the pointer rests on its top band;
+  // a click on a card brings it to the front. The cross of a card closes it, with
+  // the cards opened from it. The cards are kept from one move to the next, so a
+  // card is found again as it was left. A new card is brought in from the right
+  // (BRING ms), a card closed taken away there.
+  //
+  // The thread of Ariane: the card at the front has a green edge, the card it was
+  // opened from a lighter one, and so on to the entry, each lighter; the cards of
+  // the other paths have none.
   const DX = 16, DY = 34;          // the shift of a card on the one below
   const VISIBLE = 5;               // the cards of a pile shown, the top one included
   const EDGE = 4, EDGES = 3;       // the paper edges of the hidden cards: step and most drawn
   const MARGIN = EDGE * EDGES;     // room kept up and left for those edges
   const BRING = 650, TAKE = 380;   // ms to bring a card in from the right, to take one away
-  const cards = new Map();         // frame id -> { id, frame, el }: one card for each function at work
-  const layout = new Map();        // frame id -> { left, top, w, h, z }: where the calls of that card open
-  let start = null;                // { left, top }: the first pile, when it has been moved
-  let zTop = 0;                    // the pile touched last lies over the others
-  let piles = [];                  // the piles drawn: { at (the card they come from, or null), from, to }
+  const cards = new Map();         // frame id -> { id, frame, el }: one card for each card open
+  // The piles: id -> { left, top, w, h (null: the width of the table), z, order:
+  // the ids of the cards put on it, from the bottom }; and the pile of each card.
+  const heaps = new Map(), heapOf = new Map();
+  let nextHeap = 1;
+  const firstHeap = () => ({ left: MARGIN, top: MARGIN, w: null, h: null, z: 0, order: [] });
+  heaps.set(0, firstHeap());
+  let drawn = [];                  // the piles drawn: { id, ids (the cards open, from the bottom), first (the deepest shown) }
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The edge of a card at distance d from the front on its path: green, lighter
+  // and thinner as d grows, never quite gone.
+  const GREEN = "30, 150, 80";
+  const threadEdge = (d) => `${[3, 2.5, 2, 2, 1.5][d] || 1.5}px solid rgba(${GREEN}, ${[1, 0.62, 0.42, 0.3, 0.22][d] || 0.16})`;
 
-  // The piles of a pile of calls: indices from..to, and the card they come from.
-  function pilesOf(p) {
-    const out = [{ at: null, from: 0, to: 0 }];
-    p.forEach((f, i) => {
-      out[out.length - 1].to = i;
-      if (i < p.length - 1 && layout.has(f.id)) out.push({ at: f.id, from: i + 1, to: i + 1 });
-    });
-    return out;
+  // The piles kept up to date with the cards open: a card new on the table goes
+  // on the pile of the card it was opened from; the front on top of its pile, and
+  // its pile over the others (the z of the piles kept 0..n-1, in their order).
+  function arrange() {
+    const S = cur();
+    for (const f of S.frames) {
+      if (heapOf.has(f.id) && heaps.has(heapOf.get(f.id))) continue;
+      const hp = f.parent === null ? undefined : heapOf.get(f.parent);
+      const h = hp !== undefined && heaps.has(hp) ? hp : 0;
+      if (!heaps.has(h)) heaps.set(h, firstHeap());
+      heaps.get(h).order.push(f.id);
+      heapOf.set(f.id, h);
+    }
+    const hf = heaps.get(heapOf.get(S.front));
+    if (hf.order[hf.order.length - 1] !== S.front) hf.order = hf.order.filter((x) => x !== S.front).concat([S.front]);
+    if (raisedFor !== S.front) { raise(hf); raisedFor = S.front; }
   }
-  const origin = (q) => (q.at === null ? start || { left: MARGIN, top: MARGIN } : layout.get(q.at));
-  const deepestShown = (q) => Math.max(q.from, q.to - VISIBLE + 1);
-  const pileOf = (fid) => { const i = pile().findIndex((f) => f.id === fid); return piles.findIndex((q) => q.from <= i && i <= q.to); };
+  let raisedFor = null;            // the front whose pile was last brought over the others
+  function raise(h) {
+    h.z = Infinity;
+    [...heaps.values()].sort((a, b) => a.z - b.z).forEach((x, i) => { x.z = i; });
+  }
 
   function makeCard(f) {
     const c = { id: f.id, frame: null, el: el("div", { class: "card" }) };
     let timer = null;
     const stopIt = (e) => { e.preventDefault(); e.stopPropagation(); };
+    // A click on a card brings it to the front; on the name of a call in it, also
+    // into that call. The card at the front works as it is.
     c.el.addEventListener("click", (e) => {
       if (dragged) { stopIt(e); return; }
-      const cls = c.el.classList;
-      if (e.target.closest(".close") || !cls.contains("under")) return;    // the card at work: as it is
-      if (!cls.contains("covered")) {                // at the top of its pile: its band returns there
-        if (e.target.closest("a.call")) { stopIt(e); return; }
-        if (!e.target.closest(".title")) return;
-      }
+      if (e.target.closest(".close") || c.id === cur().front) return;
       stopIt(e);
       clearTimeout(timer);
-      const at = pile().findIndex((x) => x.id === c.id);
-      if (at >= 0) { stop(); popTo(at); }
+      const link = c.el.classList.contains("covered") ? null : e.target.closest("a.call");
+      stop();
+      focus(c.id);
+      if (link) enter(undefined, Number(link.dataset.k));
     }, true);
     // Peek: the pointer resting on the top band of a covered card brings it up whole.
     const peekable = () => c.el.classList.contains("covered") && !c.el.classList.contains("buried");
@@ -420,171 +505,111 @@
     return c;
   }
 
-  // The things drawn on the table besides the cards: the empty place, the threads.
-  let placeEl = null, threadsEl = null;
-  function tableParts(box) {
-    if (threadsEl && threadsEl.parentNode === box) return;
-    box.replaceChildren();                         // the word of the loading, if any
-    threadsEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    threadsEl.id = "threads";
-    placeEl = el("div", { class: "place", hidden: "" },
-      el("div", { class: "head" }, el("span", { class: "what" }),
-        el("button", { class: "close", type: "button", "aria-label": "retirer cette place",
-                       title: "retirer cette place : les appels s'ouvriront de nouveau sur la carte",
-                       onclick: (e) => { e.stopPropagation(); layout.delete(top().id); render(); } }, "×")));
-    box.append(threadsEl, placeEl);
-  }
-
+  let tableReady = false;
   function renderPile() {
-    const p = pile(), n = p.length;
-    const box = $("pile");
-    tableParts(box);
-    const ids = new Set(p.map((f) => f.id));
+    const S = cur(), live = framesOf(S), box = $("pile");
+    if (!tableReady) { box.replaceChildren(); tableReady = true; }      // the word of the loading, if any
     for (const [id, c] of cards) {
-      if (ids.has(id)) continue;
+      if (live.has(id)) continue;
       cards.delete(id);
       takeAway(c.el);
     }
-    piles = pilesOf(p);
-    const shown0 = piles[0].to - deepestShown(piles[0]) + 1;
+    arrange();
+    const thread = new Map();                       // card -> its distance to the front, on the path of the front
+    pathOf(S).slice().reverse().forEach((f, d) => thread.set(f.id, d));
+    const rank = new Map(S.frames.map((f, i) => [f.id, i]));
+    drawn = [];
+    for (const [id, h] of [...heaps].sort((a, b) => a[0] - b[0])) {
+      const ids = h.order.filter((x) => live.has(x));
+      if (ids.length) drawn.push({ id, ids, first: Math.max(0, ids.length - VISIBLE) });
+    }
+    const q0 = drawn.find((q) => q.id === 0);
+    const shown0 = q0 ? q0.ids.length - q0.first : 1;
     box.style.height = "calc(var(--card-h) + " + (MARGIN + (shown0 - 1) * DY) + "px)";
     box.style.setProperty("--shift", MARGIN + (shown0 - 1) * DX + "px");
     let arrived = null;
-    piles.forEach((q, k) => {
-      const first = deepestShown(q);
-      for (let i = q.from; i <= q.to; i++) {
-        const f = p[i];
-        let c = cards.get(f.id), isNew = false;
-        if (!c) { c = makeCard(f); cards.set(f.id, c); box.append(c.el); isNew = true; }
+    drawn.forEach((q, k) => {
+      q.ids.forEach((id, j) => {
+        const f = live.get(id);
+        let c = cards.get(id), isNew = false;
+        if (!c) { c = makeCard(f); cards.set(id, c); box.append(c.el); isNew = true; }
         if (c.frame !== f) { fill(c.el, f); c.frame = f; }
-        markLines(c.el, f, i === n - 1);
-        const cls = c.el.classList;
+        markLines(c.el, f, id === S.front);
+        const cls = c.el.classList, last = j === q.ids.length - 1;
         c.el.dataset.pile = String(k);
-        c.el.dataset.at = String(i);                  // its rank in the pile of calls
-        cls.toggle("side", k > 0);
-        cls.toggle("buried", i < first);
-        cls.toggle("under", i < n - 1);
-        cls.toggle("covered", i < q.to);
-        cls.toggle("top", i === n - 1);
-        cls.toggle("root", i === 0);
-        if (i === q.to) cls.remove("peek");
-        c.el.title = i < q.to ? "revenir ici : sortir jusqu'à " + F[f.fn].q : "";
+        c.el.dataset.at = String(rank.get(id));        // its rank on the table, in the order of opening
+        cls.toggle("side", heaps.get(q.id).w !== null);
+        cls.toggle("buried", j < q.first);
+        cls.toggle("under", id !== S.front);
+        cls.toggle("covered", !last);
+        cls.toggle("top", id === S.front);
+        cls.toggle("root", f.parent === null);
+        if (last) cls.remove("peek");
+        const d = thread.get(id);
+        c.el.style.outline = d === undefined ? "" : threadEdge(d);
+        c.el.dataset.thread = d === undefined ? "" : String(d);
+        c.el.title = id === S.front ? "" : "amener cette carte au front";
         // The deepest card shown in a pile carries the hidden ones: their edges, their number, their names.
-        const hidden = i === first ? first - q.from : 0;
+        const hidden = j === q.first ? q.first : 0;
         cls.toggle("on-hidden", hidden > 0);
         c.el.style.setProperty("--edges", edges(Math.min(hidden, EDGES)));
         const mark = c.el.querySelector(".hidden-below");
         mark.textContent = hidden ? "+ " + hidden + (hidden > 1 ? " cartes dessous" : " carte dessous") : "";
-        mark.title = hidden ? "Dessous, de la plus profonde : " + p.slice(q.from, first).map((g) => F[g.fn].q).join(" › ") : "";
-        const band = c.el.querySelector(".title");
-        band.title = i === 0 ? "glisser : déplacer la première pile"
-          : layout.has(p[i - 1].id) && i === q.from ? "glisser : déplacer cette pile ; la lâcher sur la bande de " + F[p[i - 1].fn].q + " la remet dessus"
-          : "glisser : sortir cette carte" + (i < q.to ? ", et celles posées sur elle," : "") + " de la pile, en une pile à part";
-        const close = c.el.querySelector(".close");
-        close.title = i > 0 ? "Fermer : revenir à " + F[p[i - 1].fn].q + ", sur la ligne de l'appel (Échap)" : "";
-        if (isNew && i === n - 1 && n > 1) arrived = c.el;
-      }
+        mark.title = hidden ? "Dessous, de la plus profonde : " + q.ids.slice(0, q.first).map((x) => F[live.get(x).fn].q).join(" › ") : "";
+        c.el.querySelector(".title").title = "glisser : déplacer cette carte seule (Maj : toute sa pile) ; "
+          + "la lâcher sur la bande d'une autre pile l'y pose";
+        const close = c.el.querySelector(".close"), opened = subtree(S, id).size - 1;
+        close.title = f.parent === null ? "" : "Fermer cette carte" + (opened ? " et les " + opened + " cartes ouvertes depuis elle" : "")
+          + (thread.has(id) ? " : revenir à " + F[get(f.parent).fn].q + ", sur la ligne de l'appel" + (id === S.front ? " (Échap)" : "") : "");
+        if (isNew && id === S.front && f.parent !== null) arrived = c.el;
+      });
     });
-    // The empty place of the card at work: where its next call will open.
-    const e = layout.get(p[n - 1].id);
-    placeEl.hidden = !e;
-    if (e) placeEl.querySelector(".what").textContent = "ici s'ouvriront les appels de " + F[p[n - 1].fn].q;
     placeCards();
     if (arrived) arrive(arrived);
-    drawThreads();
   }
 
   // Where every card lies: its pile's place, shifted by its rank among those shown.
   function placeCards() {
-    const p = pile();
-    for (const q of piles) {
-      const o = origin(q), first = deepestShown(q), e = q.at === null ? null : layout.get(q.at);
-      for (let i = q.from; i <= q.to; i++) {
-        const c = cards.get(p[i].id);
-        if (!c) continue;
-        const j = Math.max(0, i - first);
-        c.el.style.left = o.left + j * DX + "px";
-        c.el.style.top = o.top + j * DY + "px";
-        c.el.style.zIndex = String((e ? 100 + 10 * e.z : 10) + j);
-        c.el.style.width = e ? e.w + "px" : "";
-        c.el.style.height = e ? e.h + "px" : "";
-      }
-    }
-    const e = layout.get(p[p.length - 1].id);
-    if (e) {
-      placeEl.style.left = e.left + "px";
-      placeEl.style.top = e.top + "px";
-      placeEl.style.width = e.w + "px";
-      placeEl.style.height = e.h + "px";
-      placeEl.style.zIndex = String(100 + 10 * e.z);
+    for (const q of drawn) {
+      const h = heaps.get(q.id);
+      q.ids.forEach((id, j) => {
+        const c = cards.get(id);
+        if (!c) return;
+        const r = Math.max(0, j - q.first);
+        c.el.style.left = h.left + r * DX + "px";
+        c.el.style.top = h.top + r * DY + "px";
+        c.el.style.zIndex = String(10 + 1000 * h.z + j);
+        c.el.style.width = h.w !== null ? h.w + "px" : "";
+        c.el.style.height = h.h !== null ? h.h + "px" : "";
+      });
     }
   }
 
-  // The thread of Ariane: from the line of the call, in the card a pile comes
-  // from, to the band of the first card of that pile shown (or to the empty place).
-  let threadFrame = 0;
-  function drawThreads() {
-    cancelAnimationFrame(threadFrame);
-    threadFrame = requestAnimationFrame(() => {
-      if (!threadsEl) return;
-      const p = pile(), b = $("pile").getBoundingClientRect(), out = [];
-      for (const q of piles.slice(1)) {
-        const from = cards.get(p[q.from - 1].id), to = cards.get(p[deepestShown(q)].id);
-        if (from && to) out.push(...thread(from.el, to.el.getBoundingClientRect(), b));
-      }
-      if (!placeEl.hidden) out.push(...thread(cards.get(top().id).el, placeEl.getBoundingClientRect(), b));
-      threadsEl.replaceChildren(...out);
-    });
-  }
-  // A thread leaves the name called, in the line of the call (kept within the
-  // lines in sight), and reaches the band of the pile: sideways when the pile
-  // lies beside the name, else up or down to it.
-  function thread(callerEl, r, b) {
-    const ns = "http://www.w3.org/2000/svg";
-    const pre = callerEl.querySelector("pre");
-    const from = callerEl.querySelector("a.call.here") || callerEl.querySelector(".ln.cur") || callerEl.querySelector(".title");
-    const c = from.getBoundingClientRect(), a = (pre || callerEl).getBoundingClientRect();
-    const y = Math.min(Math.max(c.top + c.height / 2, a.top + 8), a.bottom - 8);
-    const band = r.top + 16;
-    let sx, sy, ex, ey, t1, t2;                       // ends, and their tangents
-    if (r.left >= c.right) { sx = c.right; sy = y; ex = r.left; ey = band; t1 = [1, 0]; t2 = [1, 0]; }
-    else if (r.right <= c.left) { sx = c.left; sy = y; ex = r.right; ey = band; t1 = [-1, 0]; t2 = [-1, 0]; }
-    else {
-      const down = r.top >= y;
-      sx = Math.min(Math.max((c.left + c.right) / 2, a.left + 8), a.right - 8);
-      sy = down ? Math.min(c.bottom, a.bottom - 8) : Math.max(c.top, a.top + 8);
-      ex = Math.min(Math.max(sx, r.left + 24), r.right - 24); ey = down ? r.top : r.top + 32;   // the band, from above or below
-      t1 = [0, down ? 1 : -1]; t2 = t1;
-    }
-    sx -= b.left; sy -= b.top; ex -= b.left; ey -= b.top;
-    const k = Math.max(40, Math.hypot(ex - sx, ey - sy) / 2);
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", `M ${sx} ${sy} C ${sx + k * t1[0]} ${sy + k * t1[1]}, ${ex - k * t2[0]} ${ey - k * t2[1]}, ${ex} ${ey}`);
-    const dot = (x, yy) => {
-      const d = document.createElementNS(ns, "circle");
-      d.setAttribute("cx", x); d.setAttribute("cy", yy); d.setAttribute("r", 3.5);
-      return d;
-    };
-    return [path, dot(sx, sy), dot(ex, ey)];
-  }
-
-  // A card of a pile apart resized by its corner: the whole pile takes that size.
+  // The top card of a pile apart resized by its corner: the whole pile takes that size.
   const sized = new ResizeObserver((entries) => {
     let changed = false;
     for (const { target } of entries) {
       if (!target.classList.contains("side") || target.classList.contains("covered") || !target.isConnected) continue;
-      const q = piles[Number(target.dataset.pile)], e = q && q.at !== null ? layout.get(q.at) : null;
-      if (!e) continue;
-      const w = target.offsetWidth, h = target.offsetHeight;
-      if (Math.abs(w - e.w) > 1 || Math.abs(h - e.h) > 1) { e.w = w; e.h = h; changed = true; }
+      const q = drawn[Number(target.dataset.pile)], h = q && heaps.get(q.id);
+      if (!h || h.w === null) continue;
+      const w = target.offsetWidth, hh = target.offsetHeight;
+      if (Math.abs(w - h.w) > 1 || Math.abs(hh - h.h) > 1) { h.w = w; h.h = hh; changed = true; }
     }
-    if (changed) { placeCards(); drawThreads(); }
+    if (changed) placeCards();
   });
 
-  // R: one pile again, where it was at the start.
+  // R: one pile again, where it was at the start: the cards of the other paths
+  // below, in the order of opening, then the path of the front, the front on top.
   function tidy() {
-    layout.clear();
-    start = null;
+    const S = cur(), path = pathOf(S), on = new Set(path.map((f) => f.id));
+    heaps.clear();
+    heapOf.clear();
+    nextHeap = 1;
+    raisedFor = null;
+    const h = firstHeap();
+    h.order = S.frames.filter((f) => !on.has(f.id)).concat(path).map((f) => f.id);
+    heaps.set(0, h);
+    h.order.forEach((id) => heapOf.set(id, 0));
     render();
   }
 
@@ -609,7 +634,7 @@
         easing: "cubic-bezier(0.25, 0.7, 0.3, 1)" },
       { offset: 0.8, transform: "translateX(0) rotate(0deg) scale(1.015)", boxShadow: LIFTED, easing: "ease-in" },
       { transform: "none", boxShadow: LAID },
-    ], { duration: BRING }).finished.then(drawThreads, () => null);
+    ], { duration: BRING });
   }
 
   // A card closed is taken away to the right, lifted first, then gone.
@@ -648,8 +673,8 @@
       f.done ? el("span", { class: "walked", title: "appel déjà parcouru : Entrée y entre de nouveau" }, "✓ parcouru") : null,
       el("span", { class: "hidden-below" }),
       el("span", { class: "progress" }, progressText(f)),
-      el("button", { class: "close", type: "button", "aria-label": "fermer la fonction",
-                     onclick: (e) => { e.stopPropagation(); stop(); out(); } }, "×")));
+      el("button", { class: "close", type: "button", "aria-label": "fermer la carte",
+                     onclick: (e) => { e.stopPropagation(); stop(); close(f.id); } }, "×")));
     card.append(el("div", { class: "bar" }, barFill(progress(f))));
     const badges = el("div", { class: "badges" });
     if (f.how) badges.append(el("span", { class: "badge" + (f.how.startsWith("méthode choisie") ? " guess" : "") }, f.how));
@@ -694,7 +719,7 @@
     const i = atWork ? readingIndex(f) : ss[f.cursor] ? ss[f.cursor].l - F[f.fn].l : -1;
     const was = pre.querySelector(".ln.cur");
     const line = i >= 0 ? lineAt(pre, i) : null;
-    if (atWork && line && reading && reading.p === pile()) reading.i = Number(line.dataset.i);
+    if (atWork && line && reading && reading.p === cur()) reading.i = Number(line.dataset.i);
     const k = atWork ? selectedStep(f) : ss.length ? f.cursor : null;
     if (was && was !== line) was.classList.remove("cur");
     if (line) line.classList.add("cur");
@@ -712,7 +737,7 @@
     const lines = [...pre.querySelectorAll(".ln")];
     const j = lines.indexOf(lineAt(pre, readingIndex(f))) + d;
     if (j < 0 || j >= lines.length) { nudge(); return false; }
-    reading = { p: pile(), i: Number(lines[j].dataset.i) };
+    reading = { p: cur(), i: Number(lines[j].dataset.i) };
     markCursor();
     return true;
   }
@@ -729,7 +754,6 @@
       if (bubbles) showNote(pre, f.fn, line);
     }
     renderSheet();
-    drawThreads();
   }
 
   // ---- the lines of a body, and its comments -------------------------------------------
@@ -931,23 +955,23 @@
   }
 
   // ---- moving cards ----------------------------------------------------------------------------
-  // Dragging the band of a card c, called by a, gives the calls of a a place:
-  // where c is let go. If c starts a pile already, the pile moves; otherwise c
-  // leaves its pile with the cards laid on it (as in a game of patience), a
-  // little narrower, so that two piles are read side by side. Let go on the band
-  // of a, the pile is laid on a again. The first card moves the first pile; the
-  // empty place moves by its band. Below 6 px it is a click, as before.
+  // Dragging the band of a card moves that card alone: it leaves its pile (the
+  // cards above it close up) for a pile of its own, half as wide as the table; a
+  // pile of the whole width that it leaves takes that width too, so that two
+  // piles are read side by side. With shift, or when the card lies alone, its
+  // whole pile moves. Let go on the band of the top card of another pile, it is
+  // laid on top of that pile. Below 6 px it is a click.
   let drag = null, dragged = false;
   document.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target.closest(".close")) return;
-    const band = e.target.closest("#pile .card .title, #pile .place .head");
+    const band = e.target.closest("#pile .card .title");
     if (!band) return;
     const card = band.closest(".card");
-    if (card && (card.classList.contains("leaving") || card.classList.contains("buried"))) return;
-    const entry = card ? [...cards.values()].find((c) => c.el === card) : null;
-    if (card && !entry) return;
+    if (card.classList.contains("leaving") || card.classList.contains("buried")) return;
+    const entry = [...cards.values()].find((c) => c.el === card);
+    if (!entry) return;
     e.preventDefault();                              // no text selected on the way
-    drag = { id: entry ? entry.id : null, el: card || placeEl, x: e.clientX, y: e.clientY, started: false };
+    drag = { id: entry.id, el: card, x: e.clientX, y: e.clientY, whole: e.shiftKey, started: false };
   });
   document.addEventListener("pointermove", (e) => {
     if (!drag) return;
@@ -955,58 +979,67 @@
     const box = $("pile"), pr = box.getBoundingClientRect(), m = document.querySelector("main").getBoundingClientRect();
     if (!drag.started) {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
-      if (!drag.el.isConnected) { drag = null; return; }
+      if (!drag.el.isConnected || !heapOf.has(drag.id)) { drag = null; return; }
       drag.started = true;
       stop();
-      const p = pile(), r = drag.el.getBoundingClientRect();
+      const r = drag.el.getBoundingClientRect(), from = heaps.get(heapOf.get(drag.id));
+      const live = framesOf(cur()), ids = from.order.filter((x) => live.has(x));
       drag.grab = { x: drag.x - r.left, y: drag.y - r.top };
-      if (drag.id === null) {                        // the empty place
-        drag.key = top().id;
-        layout.get(drag.key).z = ++zTop;
-      } else {
-        const i = p.findIndex((f) => f.id === drag.id);
-        if (i < 0) { drag = null; return; }
-        if (i === 0) drag.key = null;                // the first pile
-        else {
-          drag.key = p[i - 1].id;
-          const q = piles[pileOf(drag.id)];
-          if (q.at === drag.key) layout.get(drag.key).z = ++zTop;     // a pile apart: it moves
-          else {                                     // out of its pile, with the cards laid on it
-            const from = q.at === null ? null : layout.get(q.at);
-            const w = from ? from.w : Math.round(Math.min(r.width, Math.max(480, m.width * 0.5)));
-            const h = from ? from.h : Math.round(r.height);
-            const gx = Math.min(drag.grab.x, w - 40);
-            layout.set(drag.key, { left: Math.round(drag.x - gx - pr.left), top: Math.round(r.top - pr.top), w, h, z: ++zTop });
-            drag.grab.x = gx;
-          }
-        }
-        drag.el.classList.remove("peek");
+      if (drag.whole || ids.length === 1) {          // the whole pile, held by this card
+        const q = drawn.find((x) => x.id === heapOf.get(drag.id));
+        drag.heap = heapOf.get(drag.id);
+        drag.rank = q ? Math.max(0, q.ids.indexOf(drag.id) - q.first) : 0;
+      } else {                                       // this card alone, in a pile of its own
+        // Half the table, so that the pile it leaves, narrowed as well, and its own
+        // lie side by side, five cards shown in each, without covering each other.
+        const half = Math.round((m.width - 2 * (pr.left - m.left) - 3 * MARGIN - 2 * (VISIBLE - 1) * DX) / 2);
+        const w = from.w !== null ? from.w : Math.round(Math.min(r.width, Math.max(480, half)));
+        const h = from.h !== null ? from.h : Math.round(r.height);
+        if (from.w === null) { from.w = w; from.h = h; }
+        const gx = Math.min(drag.grab.x, w - 40);
+        from.order = from.order.filter((x) => x !== drag.id);
+        drag.heap = nextHeap++;
+        heaps.set(drag.heap, { left: Math.round(drag.x - gx - pr.left), top: Math.round(r.top - pr.top), w, h, z: 0, order: [drag.id] });
+        heapOf.set(drag.id, drag.heap);
+        drag.grab.x = gx;
+        drag.rank = 0;
       }
+      raise(heaps.get(drag.heap));
+      drag.el.classList.remove("peek");
       box.classList.add("dragging");
       render();
     }
-    const at = drag.key === null ? (start = start || { left: MARGIN, top: MARGIN }) : layout.get(drag.key);
-    if (!at) { drag = null; box.classList.remove("dragging"); return; }
+    const h = heaps.get(drag.heap);
+    if (!h) { drag = null; box.classList.remove("dragging"); return; }
     const w = drag.el.offsetWidth;
-    at.left = Math.round(Math.min(Math.max(m.left, e.clientX - drag.grab.x), Math.max(m.left, m.right - w)) - pr.left);
-    at.top = Math.round(Math.max(m.top, e.clientY - drag.grab.y) - pr.top);
+    // Within the table, room kept on the right for five cards shown in the pile.
+    const right = m.right - w - (VISIBLE - 1 - drag.rank) * DX;
+    h.left = Math.round(Math.min(Math.max(m.left, e.clientX - drag.grab.x), Math.max(m.left, right)) - pr.left - drag.rank * DX);
+    h.top = Math.round(Math.max(m.top, e.clientY - drag.grab.y) - pr.top - drag.rank * DY);
     placeCards();
-    drawThreads();
-    // Over the band of the card it comes from, a pile is laid on it again.
-    const home = drag.key === null ? null : cards.get(drag.key);
-    drag.home = null;
-    if (home) {
-      const r = home.el.getBoundingClientRect();
+    // Over the band of the top card of another pile, the pile let go is laid on
+    // it; over the bands of several, on the one drawn over the others.
+    drag.target = null;
+    for (const q of drawn) {
+      if (q.id === drag.heap) continue;
+      const r = cards.get(q.ids[q.ids.length - 1]).el.getBoundingClientRect();
       const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 10 && e.clientY <= r.top + DY + 30;
-      if (over) drag.home = home;
-      home.el.classList.toggle("target", over);
+      if (over && (drag.target === null || heaps.get(q.id).z > heaps.get(drag.target).z)) drag.target = q.id;
     }
+    for (const q of drawn) cards.get(q.ids[q.ids.length - 1]).el.classList.toggle("target", q.id === drag.target);
   });
   function endDrag() {
     if (!drag) return;
     if (drag.started) {
       $("pile").classList.remove("dragging");
-      if (drag.home) { drag.home.el.classList.remove("target"); layout.delete(drag.key); }
+      document.querySelectorAll("#pile .card.target").forEach((x) => x.classList.remove("target"));
+      const h = heaps.get(drag.heap), t = drag.target === null || drag.target === undefined ? null : heaps.get(drag.target);
+      if (h && t) {                                  // laid on top of that pile (under the front, if it is there)
+        t.order = t.order.concat(h.order);
+        h.order.forEach((x) => heapOf.set(x, drag.target));
+        heaps.delete(drag.heap);
+        raise(t);
+      }
       render();
       dragged = true;                                // the click that follows is not one
       setTimeout(() => { dragged = false; }, 0);
@@ -1015,10 +1048,6 @@
   }
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);
-  // The thread follows the lines of the cards as they scroll, and the cards as they move.
-  document.addEventListener("scroll", (e) => { if (e.target.closest && e.target.closest("#pile")) drawThreads(); }, true);
-  window.addEventListener("resize", drawThreads);
-  document.addEventListener("transitionend", (e) => { if (e.target.classList && e.target.classList.contains("card")) drawThreads(); });
 
   function toggleBubbles() {
     bubbles = !bubbles;
@@ -1069,7 +1098,7 @@
     const parts = [];
     const caller = p.length > 1 ? p[p.length - 2] : null;
     const back = caller ? el("p", {}, "Échap ramène dans ", el("b", {}, F[caller.fn].q),
-      ", sur la ligne de l'appel (l. " + steps(caller.fn)[caller.cursor].l + ").") : null;
+      ", sur la ligne de l'appel" + (f.via ? " (l. " + f.via.l + ")" : "") + ".") : null;
     const sel = selectedStep(f);
     if (!ss.length) {
       parts.push(el("h2", {}, "Aucun appel dans " + F[f.fn].q));
@@ -1108,20 +1137,20 @@
         else parts.push(el("p", {}, "C'est le dernier appel de la fonction d'entrée : la simulation finit ici."));
       }
     }
-    parts.push(el("h3", {}, "La pile"));
-    parts.push(el("p", {}, p.length + " fonction(s) ; parcours : " + (now + 1) + " état(s)"
-      + (times.length > now + 1 ? ", " + (times.length - now - 1) + " défait(s)" : "") + "."));
+    parts.push(el("h3", {}, "Le chemin du front"));
+    parts.push(el("p", {}, p.length + (p.length > 1 ? " cartes" : " carte") + ", de l'entrée au front, au liseré vert de plus en plus clair ; parcours : "
+      + (now + 1) + " état(s)" + (times.length > now + 1 ? ", " + (times.length - now - 1) + " défait(s)" : "") + "."));
     parts.push(el("h3", {}, "La table"));
-    const k = piles.length, place = layout.has(top().id), arranged = k > 1 || place || start !== null;
-    parts.push(arranged
-      ? el("p", {}, k + (k > 1 ? " piles" : " pile") + (place ? " et une place vide, où s'ouvrira le prochain appel de " + F[top().fn].q : "")
-          + ". Une carte se pose sur celle qui l'appelle, ou à la place des appels de celle-ci ; le fil relie chaque pile à la ligne de l'appel. "
-          + "R, ou « ranger » dans l'en-tête, refait une seule pile.")
-      : el("p", { class: "absent" }, "Une seule pile : chaque carte sur celle qui l'appelle. Glisser la bande d'une carte la sort de la pile, "
-          + "avec les cartes posées sur elle, en une pile à part : les appels de la carte d'où elle vient s'ouvriront là."));
+    const S = cur(), k = drawn.length, open = S.frames.length, others = open - p.length;
+    const arranged = k > 1 || others > 0 || heaps.get(0) === undefined || heaps.get(0).left !== MARGIN || heaps.get(0).top !== MARGIN;
+    parts.push(el("p", arranged ? {} : { class: "absent" }, open + (open > 1 ? " cartes ouvertes" : " carte ouverte") + " en " + k + (k > 1 ? " piles" : " pile")
+      + (others ? ", dont " + others + " sur d'autres chemins, sans liseré" : "") + ". "
+      + "Un clic sur une carte l'amène au front ; Entrée ouvre un appel depuis le front, sans fermer les autres chemins. "
+      + "Glisser la bande d'une carte la déplace seule (Maj : toute sa pile) ; la lâcher sur la bande d'une autre pile l'y pose. "
+      + "R, ou « ranger » dans l'en-tête, refait une seule pile."));
     // In the header, which the cards never cover: how many piles, and making one again.
     $("tablebar").hidden = !arranged;
-    $("tablecount").textContent = k + (k > 1 ? " piles" : " pile") + (place ? ", une place vide" : "");
+    $("tablecount").textContent = k + (k > 1 ? " piles" : " pile") + ", " + open + (open > 1 ? " cartes" : " carte");
     parts.push(el("h3", {}, "La lecture automatique"));
     parts.push(el("p", { class: playing ? "play" : "" }, (playing ? "en cours" : "arrêtée") + " ; elle entre dans les appels jusqu'à la profondeur "
       + depthLimit + " (+ et − la changent), saute les fonctions sans pas et les récursions, et s'arrête devant un appel virtuel à choisir."));
@@ -1132,26 +1161,28 @@
   function renderTrail() {
     const ns = "http://www.w3.org/2000/svg";
     const T = times.length, W = 1000, H = 13;
-    const spans = new Map();
+    // A card on the path of the front for a run of states, at its depth: a bar.
+    const spans = [], open = new Map();
     let depth = 1;
-    times.forEach((p, t) => {
+    times.forEach((S, t) => {
+      const p = pathOf(S);
       depth = Math.max(depth, p.length);
       p.forEach((f, d) => {
-        const sp = spans.get(f.id);
-        if (sp) sp.t1 = t;
-        else spans.set(f.id, { d, t0: t, t1: t, fn: f.fn, id: f.id });
+        const sp = open.get(f.id);
+        if (sp && sp.t1 === t - 1 && sp.d === d) sp.t1 = t;
+        else { const n = { d, t0: t, t1: t, fn: f.fn, id: f.id }; spans.push(n); open.set(f.id, n); }
       });
     });
     const live = new Set(pile().map((f) => f.id));
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("viewBox", `0 0 ${W} ${depth * H + 4}`);
     const w = W / T;
-    for (const sp of spans.values()) {
+    for (const sp of spans) {
       const r = document.createElementNS(ns, "rect");
       const x = sp.t0 * w, width = (sp.t1 - sp.t0 + 1) * w;
       r.setAttribute("x", x); r.setAttribute("y", sp.d * H);
       r.setAttribute("width", width); r.setAttribute("height", H - 1);
-      r.setAttribute("fill", sp.t0 > now ? "#ececf0" : live.has(sp.id) ? "#f2c94c" : F[sp.fn].p ? "#c9ccd6" : "#e8b4ae");
+      r.setAttribute("fill", sp.t0 > now ? "#ececf0" : live.has(sp.id) && sp.t1 >= now ? "#f2c94c" : F[sp.fn].p ? "#c9ccd6" : "#e8b4ae");
       const title = document.createElementNS(ns, "title");
       title.textContent = F[sp.fn].q;
       r.append(title);
@@ -1177,7 +1208,7 @@
       render();
     });
     $("trail").replaceChildren(el("div", { class: "title" },
-      "Le parcours : le temps de gauche à droite, la pile de haut en bas ; en jaune la pile actuelle, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
+      "Le parcours : le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les pourquoi manquants, en gris clair ce qui a été défait. Un clic y ramène."), svg);
   }
 
   // ---- the chooser of a virtual call ------------------------------------------------------------
@@ -1263,6 +1294,12 @@
   window.addEventListener("gamepadconnected", () => { if (!pad.running) { pad.running = true; requestAnimationFrame(poll); } });
 
   // For tests and for the console.
+  const edgeOf = (e) => {
+    const cs = getComputedStyle(e);
+    if (cs.outlineStyle === "none" || !parseFloat(cs.outlineWidth)) return null;
+    const m = /rgba?\(([^)]+)\)/.exec(cs.outlineColor), c = m ? m[1].split(",").map(Number) : [];
+    return c[0] === 30 && c[1] === 150 && c[2] === 80 ? [parseFloat(cs.outlineWidth), c.length > 3 ? c[3] : 1] : null;
+  };
   window.maquette = {
     next, out, back, forward, enter, play, stop,
     tick,
@@ -1274,33 +1311,45 @@
                marked: (() => { const c = cards.get(f.id), x = c && c.el.querySelector(".ln.cur"); return x ? Number(x.dataset.i) : null; })(),
                here: (() => { const c = cards.get(f.id), a = c && c.el.querySelector("a.call.here"); return a ? Number(a.dataset.k) : null; })() };
     },
-    state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, done: f.done, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure })),
-    signature: () => signature(pile()),
+    // The path of the front, from the entry: each card, with the rank of the call
+    // that opened it among the steps of its parent (via).
+    state: () => pile().map((f) => ({ fn: F[f.fn].q, cursor: f.cursor, done: f.done, dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure,
+                                      via: f.parent === null ? null : steps(get(f.parent).fn).indexOf(f.via) })),
+    // Every card open, in the order of opening: its function, the rank of its parent; and the rank of the front.
+    tree: () => {
+      const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
+      return { front: rank.get(S.front), frames: S.frames.map((f) => ({ fn: F[f.fn].q, parent: f.parent === null ? null : rank.get(f.parent),
+                                                                        cursor: f.cursor, done: f.done })) };
+    },
+    signature: () => signature(cur()),
     cursorStep: () => { const f = top(), s = steps(f.fn)[f.cursor]; return s ? s.n : null; },
-    stepTo: (name) => { const f = top(), i = steps(f.fn).findIndex((s) => s.n === name); if (i >= 0) commit([...pile().slice(0, -1), at(f, i)]); return i; },
+    stepTo: (name) => { const f = top(), i = steps(f.fn).findIndex((s) => s.n === name); if (i >= 0) commit(change(cur(), at(f, i))); return i; },
     choosing: () => (choosing ? choosing.map((a) => F[a].q) : null),
     choose: (i) => { const k = choosingAt; closeChooser(); return enter(i, k); },
     time: () => ({ now, length: times.length }),
     tidy,
-    // The piles: the functions of each, where it lies, its mark of hidden cards.
-    piles: () => piles.map((q) => {
-      const p = pile(), d = cards.get(p[deepestShown(q)].id), o = origin(q);
-      return { at: q.at === null ? null : F[p[q.from - 1].fn].q, from: q.from, fns: p.slice(q.from, q.to + 1).map((f) => F[f.fn].q),
-               left: o.left, top: o.top, mark: d ? d.el.querySelector(".hidden-below").textContent : null };
+    // A card, by its rank on the table: brought to the front, or closed.
+    focus: (i) => { const f = cur().frames[i]; return f ? focus(f.id) : false; },
+    close: (i) => { const f = cur().frames[i]; return f ? close(f.id) : false; },
+    // The piles drawn: their cards (ranks on the table, from the bottom), where each lies, its mark of hidden cards.
+    piles: () => drawn.map((q) => {
+      const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i])), h = heaps.get(q.id), d = cards.get(q.ids[q.first]);
+      return { id: q.id, cards: q.ids.map((x) => rank.get(x)), fns: q.ids.map((x) => F[get(x).fn].q),
+               left: h.left, top: h.top, mark: d ? d.el.querySelector(".hidden-below").textContent : null };
     }),
-    // The empty place of the card at work, if any.
-    place: () => (placeEl && !placeEl.hidden ? { of: F[top().fn].q, left: parseFloat(placeEl.style.left), top: parseFloat(placeEl.style.top) } : null),
-    // Where every card of the pile of calls lies, as drawn.
-    geometry: () => pile().map((f) => {
+    // Where every card open lies, as drawn, in the order of opening; its distance to the front on the thread,
+    // and its green edge as drawn: [width in px, opacity], or null.
+    geometry: () => cur().frames.map((f) => {
       const c = cards.get(f.id);
       return c ? { pile: Number(c.el.dataset.pile), left: parseFloat(c.el.style.left), top: parseFloat(c.el.style.top),
-                   z: Number(c.el.style.zIndex), shown: !c.el.classList.contains("buried") } : null;
+                   z: Number(c.el.style.zIndex), shown: !c.el.classList.contains("buried"),
+                   thread: c.el.dataset.thread === "" ? null : Number(c.el.dataset.thread), edge: edgeOf(c.el),
+                   front: c.el.classList.contains("top") } : null;
     }),
-    threads: () => (threadsEl ? threadsEl.querySelectorAll("path").length : 0),
-    // One card for each function at work, and no other card.
+    // One card for each card open, and no other card.
     live: () => {
-      const p = pile(), els = [...document.querySelectorAll("#pile .card:not(.leaving)")];
-      return { frames: p.length, cards: els.length, each: p.every((f) => cards.has(f.id) && els.includes(cards.get(f.id).el)) };
+      const S = cur(), els = [...document.querySelectorAll("#pile .card:not(.leaving)")];
+      return { frames: S.frames.length, cards: els.length, each: S.frames.every((f) => cards.has(f.id) && els.includes(cards.get(f.id).el)) };
     },
     bubbles: (on) => { if (on !== undefined && !!on !== bubbles) toggleBubbles(); return bubbles; },
     note: () => {
@@ -1328,17 +1377,17 @@
     },
   };
 
-  // The layout kept across a reload of the page: the places of the calls, by the
-  // rank of their card in the pile of calls.
-  if (saved && saved.table && Array.isArray(saved.table.places)) {
-    const p = pile(), same = Array.isArray(saved.pile) && saved.pile.length === p.length
-      && p.every((f, i) => f.fn === saved.pile[i][0]);
-    if (same) {
-      for (const [i, left, topAt, w, h] of saved.table.places) {
-        if (p[i]) layout.set(p[i].id, { left, top: topAt, w, h, z: ++zTop });
-      }
-      start = saved.table.start || null;
+  // The piles kept across a reload of the page, with the cards they were saved with.
+  if (restored && saved.table && Array.isArray(saved.table.heaps)) {
+    const S = cur();
+    heaps.clear();
+    for (const [id, left, topAt, w, h, z, ranks] of saved.table.heaps) {
+      const order = ranks.map((i) => S.frames[i] && S.frames[i].id).filter((x) => x !== undefined);
+      heaps.set(id, { left, top: topAt, w, h, z, order });
+      order.forEach((x) => heapOf.set(x, id));
+      nextHeap = Math.max(nextHeap, id + 1);
     }
+    raisedFor = S.front;
   }
   render();
   }

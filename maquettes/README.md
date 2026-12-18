@@ -7,22 +7,29 @@ autonome par `--page`.
 
 | Maquette | Ce qu'elle essaie |
 | :--- | :--- |
-| [`pile/`](pile/) | la pile de cartes : un parcours simulé, pas à pas, comme dans un débogueur, avec la vue d'ensemble que le débogueur n'a pas |
+| [`pile/`](pile/) | la table à cartes : un parcours simulé, pas à pas, comme dans un débogueur, avec la vue d'ensemble que le débogueur n'a pas, et plusieurs chemins ouverts à la fois |
 
-## La pile de cartes
+## La table à cartes
 
-Chaque fonction en cours est une carte, avec toutes ses lignes. Quand la fonction courante en
-appelle une autre, la carte de l'appelée se pose sur celle de l'appelante, comme une page imprimée
-sur une autre, un peu décalée vers la droite et vers le bas ; elle arrive par la droite, comme
-apportée à la main : soulevée, elle glisse au-dessus de la pile, ralentit et se pose (0,65 s). Une
-carte fermée repart de même vers la droite. L'appelante reste entière dessous, telle qu'on l'a
-laissée. La bande du haut de chaque carte
-reste visible : la fonction, la ligne où elle s'est arrêtée, sa progression. La pile dit d'où
-l'on vient, et la barre de chaque carte ce qui lui reste à faire. Une carte du dessous remonte
-entière tant que le pointeur reste sur sa bande du haut, et un clic y ramène ; la croix de la
-carte du dessus la ferme, comme Échap.
+Le programme est un graphe ; la maquette est une table à cartes, comme celle d'un bateau, pour le
+lire et le parcourir. Une carte est une fonction, avec toutes ses lignes, ouverte depuis un appel
+d'une autre carte : les cartes ouvertes forment un arbre, et chaque pile de cartes est un chemin
+dans le graphe, de l'entrée à une carte. Plusieurs chemins peuvent être ouverts à la fois. Une
+carte est au front : celle où l'on est. Quand on ouvre un appel depuis le front, la carte de
+l'appelée se pose sur lui, comme une page imprimée sur une autre, un peu décalée vers la droite et
+vers le bas ; elle arrive par la droite, comme apportée à la main : soulevée, elle glisse au-dessus
+de la pile, ralentit et se pose (0,65 s). Une carte fermée repart de même vers la droite. La carte
+d'où on l'a ouverte reste entière dessous, telle qu'on l'a laissée. La bande du haut de chaque
+carte reste visible : la fonction, la ligne où elle s'est arrêtée, sa progression ; la barre de
+chaque carte dit ce qui lui reste à faire. Une carte du dessous remonte entière tant que le
+pointeur reste sur sa bande du haut ; un clic sur une carte l'amène au front, sans rien fermer.
 
-**Lire et avancer.** Le curseur de la carte du dessus est une ligne, surlignée en jaune, et l'appel
+**Le fil d'Ariane** est porté par les cartes elles-mêmes : la carte au front a un liseré vert franc,
+celle d'où on l'a ouverte un liseré plus clair, et ainsi de suite jusqu'à l'entrée, de plus en plus
+clair et fin ; les cartes des autres chemins n'en ont pas. Rien n'est dessiné entre les cartes : où
+qu'elles soient sur la table, le liseré dit le chemin du front.
+
+**Lire et avancer.** Le curseur de la carte au front est une ligne, surlignée en jaune, et l'appel
 qui est sur cette ligne (le premier de la ligne, ou celui où en est la fonction s'il y est). ↑ et ↓
 le mènent d'une ligne montrée à la suivante (en bulles, les lignes de commentaire sont sautées) :
 c'est une manière de lire, pas un pas du parcours ; le temps ne bouge pas, et le curseur revient
@@ -32,51 +39,52 @@ plusieurs : c'est un pas, gardé dans le temps. Au premier et au dernier appel, 
 et rien ne bouge. Entrée entre dans l'appel de la ligne ; sur une ligne sans appel, rien. ⌘Z
 (Ctrl+Z) remonte le temps d'un mouvement, ⌘⇧Z (Ctrl+Maj+Z) le rejoue.
 
-Sortir d'une fonction, par Échap, par la croix ou par un clic sur une carte du dessous, ramène
-toujours dans l'appelante telle qu'on l'a laissée, sur la ligne de l'appel, comme un débogueur
-qui finit une fonction : l'appel y est marqué « ✓ parcouru », → passe à l'appel suivant et Entrée
-y entre de nouveau. Il n'y a pas d'état « fin de fonction » ; une fonction sans appel n'a que des
-lignes à parcourir. La lecture automatique sort d'une fonction après son dernier appel, et n'entre
-pas de nouveau dans un appel parcouru.
+Fermer la carte au front, par Échap ou par sa croix, ferme aussi les cartes ouvertes depuis elle,
+et ramène dans la carte d'où on l'a ouverte, telle qu'on l'a laissée, sur la ligne de l'appel,
+comme un débogueur qui finit une fonction : l'appel y est marqué « ✓ parcouru », → passe à l'appel
+suivant et Entrée y entre de nouveau. La croix d'une autre carte, quand elle est sur le dessus de
+sa pile, la ferme avec les cartes ouvertes depuis elle ; si le front en était, il revient de même à
+la carte d'où elle avait été ouverte. Il n'y a pas d'état « fin de fonction » ; une fonction sans
+appel n'a que des lignes à parcourir. La lecture automatique part du front, sort d'une fonction
+après son dernier appel, et n'entre pas de nouveau dans un appel parcouru.
 
-**La table : plusieurs piles.** Chaque fonction en cours a une carte, et une seule. Les cartes
-forment des piles sur la table, qui se déduisent de deux choses tenues à part :
+**La table : plusieurs chemins, plusieurs piles.** L'état du parcours est un arbre de cartes et un
+front, et il change dans le temps :
 
-- le parcours S = f₀ … fₙ, la pile des appels, qui change dans le temps ;
-- la disposition L, ce que le lecteur a arrangé : pour certaines cartes a, une position L(a),
-  « les appels de a s'ouvrent ici ».
+- chaque carte ouverte a un parent, la carte d'où on l'a ouverte, et l'appel qui l'a ouverte ;
+  l'entrée n'en a pas ;
+- le front est la carte où l'on est ; son chemin, de l'entrée au front, est la pile des appels
+  d'un débogueur.
 
-En remontant S de f₀ à fₙ, une nouvelle pile commence après chaque carte qui a une position, et
-elle est posée à cette position. Si la carte courante fₙ en a une, c'est une place vide, dessinée en
-pointillés, qui attend son prochain appel. Une seule règle de pose en découle : la carte d'un appel
-se pose sur la carte qui l'appelle, ou à la place des appels de celle-ci. Il n'y a pas de cas
-particulier, et l'affichage ne dépend que de (S, L). Une pile est une suite d'appels ; un fil (le
-fil d'Ariane) relie chaque pile à la ligne de l'appel, dans la carte d'où elle vient.
+La disposition est tenue à part, hors du temps : des piles, chacune avec sa position et ses cartes
+dans l'ordre où elles y ont été posées, la dernière dessus.
 
-| Geste | Effet sur le parcours S | Effet sur la disposition L |
+| Geste | Arbre et front | Disposition |
 | :--- | :--- | :--- |
-| Entrée : entrer, depuis a | on ajoute l'appelée c | rien : c se pose sur a, ou à la place L(a) |
-| Échap : sortir de c, appelée par a | c est retirée | rien : si c était seule sur sa pile, il reste la place vide L(a) |
-| glisser la bande de c, appelée par a | rien | L(a) devient l'endroit où on la lâche : c part avec les cartes posées sur elle, comme au solitaire |
-| glisser la bande de f₀ | rien | la première pile se déplace |
-| lâcher une pile sur la bande de la carte d'où elle vient | rien | L(a) est retiré : la pile se remet sur a |
-| × d'une place vide | rien | L(a) est retiré |
-| R, « ranger » dans l'en-tête | rien | L est vidée : une seule pile, à sa place de départ |
+| Entrée, depuis le front a | on ouvre c depuis a, et c devient le front ; si la carte de cet appel est déjà ouverte depuis a, sur un autre chemin, c'est elle qui revient au front | c se pose sur a, dans la pile de a |
+| clic sur une carte b | b devient le front ; rien n'est fermé | b passe sur le dessus de sa pile, et sa pile devant les autres |
+| Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru | les cartes fermées quittent la table |
+| la croix d'une autre carte | elle est fermée, avec les cartes ouvertes depuis elle | de même |
+| glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle ; les cartes posées sur elle restent et se resserrent |
+| Maj + glisser, ou glisser une carte seule dans sa pile | rien | toute la pile se déplace |
+| lâcher sur la bande de la carte du dessus d'une autre pile | rien | la carte, ou la pile, se pose dessus (sous le front, s'il est dans cette pile) |
+| R, « ranger » dans l'en-tête | rien | une seule pile, à sa place de départ : les cartes des autres chemins dessous, puis le chemin du front, le front dessus |
 
 Il en découle que :
-- il y a exactement une carte par fonction en cours, et aucune autre ;
-- chaque carte est posée sur celle qui l'appelle, ou commence une pile ;
-- la carte courante est toujours la carte du dessus de la dernière pile ;
+- il y a exactement une carte dessinée par carte ouverte, et aucune autre ;
+- la carte au front est toujours sur le dessus de sa pile, et une carte ouverte depuis elle se pose
+  sur elle, où qu'elle soit ;
+- seules les cartes du chemin du front ont un liseré, et il s'éclaircit à chaque pas vers l'entrée ;
 - déplacer des cartes ne change jamais le parcours ;
-- L est indexée par l'identité des cartes : remonter le temps retrouve les piles telles qu'elles
-  étaient, et une position dont la carte n'est plus en cours est ignorée.
+- la disposition est indexée par l'identité des cartes : remonter le temps retrouve les cartes là
+  où elles étaient.
 
-Une pile à part prend, en sortant de la pile, une largeur d'au moins 480 px, pour qu'on lise deux
-cartes côte à côte. La carte du dessus d'une pile à part se redimensionne par son coin, et toute la
-pile prend sa taille. Comme dans la première pile, une pile montre ses cinq dernières cartes et
-compte les autres. Un clic sur la bande de la carte du dessus d'une pile qui n'est pas la
-dernière y ramène, et ses appels n'y sont pas des liens. Une pile touchée passe devant les autres.
-La disposition est gardée au rechargement.
+Une carte sortie de sa pile prend la moitié de la table (au moins 480 px) ; une pile de toute la
+largeur qu'elle quitte prend la même, et les deux piles tiennent côte à côte, cinq cartes montrées
+dans chacune, sans se couvrir. R rend à la pile unique toute la largeur. La carte du dessus d'une pile à part se redimensionne par son coin, et toute la pile prend sa
+taille. Chaque pile montre ses cinq dernières cartes et compte les autres. La pile du front passe
+devant les autres quand le front change ; une pile qu'on glisse aussi. La disposition est gardée au
+rechargement.
 
 **Les commentaires à part.** Le pourquoi d'une fonction, le commentaire qui va avec elle, est un
 post-it collé en haut de sa carte, toujours visible (rose quand il manque). Par défaut, une carte montre le code seul : les lignes qui ne sont que
@@ -91,7 +99,7 @@ l'instruction. Dans la bulle, les lignes qui se suivent sont rejointes en paragr
 qui se lit comme du code (finie par `;`, `{` ou `}`) est gardée telle quelle. La touche B (ou le
 bouton de l'en-tête) remet les commentaires dans le code, pour comparer.
 
-Seules les cinq dernières cartes sont montrées. Les plus profondes restent sous la cinquième,
+Dans une pile, seules les cinq dernières cartes sont montrées. Les autres restent sous la cinquième,
 dont le bord dessine leur tranche (un trait par carte, trois au plus) et dont la bande dit leur
 nombre, « + 3 cartes dessous » ; le pointeur sur ce nombre donne leurs noms. En bas, le parcours
 dessine tout le chemin déjà fait, dans le temps, comme un graphe de flammes : un clic y ramène.
@@ -101,24 +109,25 @@ l'ordre du texte ; les conditions qui le gardent sont montrées, pas évaluées.
 sur l'objet lui-même est résolu comme le fait le C++, par la classe de l'objet, quand le parcours
 la connaît : la classe de la méthode choisie pour un appel virtuel, ou celle d'un constructeur.
 Sinon le lecteur choisit la méthode ; la maquette ne devine rien. Le parcours exécuté viendra de
-l'instrumentation (étape 3 du plan) et pourra se rejouer dans la même pile.
+l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 
 | Geste | Clavier | Manette |
 | :--- | :--- | :--- |
 | ligne précédente, ligne suivante (le temps ne bouge pas) | ↑ ↓ | croix en haut, en bas |
 | appel précédent, appel suivant (au premier et au dernier, rien ne bouge) | ← → | croix à gauche, à droite |
 | entrer dans l'appel de la ligne | Entrée | bouton A |
-| fermer la carte : retour dans l'appelante, sur la ligne de l'appel | Échap, ou la croix × de la carte | bouton B |
+| fermer la carte au front, avec les cartes ouvertes depuis elle : retour sur la ligne de l'appel | Échap, ou la croix × de la carte | bouton B |
 | revenir d'un mouvement dans le temps, le rejouer | ⌘Z et ⌘⇧Z (Ctrl+Z et Ctrl+Maj+Z) | boutons X et Y |
 | lecture automatique | Espace | Start |
 | profondeur de la lecture automatique | + et − | LB et RB |
 | choisir la méthode d'un appel virtuel | 1 à 9, ou ↑ ↓ et Entrée ; Échap y renonce | croix en haut, en bas, et A ; B y renonce |
 | commentaires en bulles ou dans le code | B | — |
-| une pile à part, la déplacer, la remettre sur sa carte | glisser une bande (voir la table plus haut) | — |
+| amener une carte au front | un clic sur la carte | — |
+| déplacer une carte seule, ou toute sa pile ; la poser sur une autre pile | glisser une bande, Maj + glisser (voir la table plus haut) | — |
 | une seule pile | R, « ranger » dans l'en-tête | — |
 
-Un clic sur un nom souligné entre dans cet appel ; un clic sur une carte du dessous sort
-jusqu'à elle.
+Un clic sur un nom souligné entre dans cet appel ; dans une autre carte que le front, celle-ci
+passe d'abord au front.
 
 Construire la maquette sur le compilateur ocpp (l'index vient de `extract/codeindex.py`) :
 
@@ -129,25 +138,35 @@ python3 extract/codemodel.py --index index.json --root FAUST --entry compileOCPP
 La maquette peut aussi lire son modèle à côté d'elle : servir `maquettes/pile/` avec le modèle
 copié en `model.json` (c'est ainsi qu'elle tient dans un artefact de claude.ai).
 
-Son juge, `tests/pile.js`, vérifie qu'un parcours au hasard est défait en remontant le temps et
-se rejoue au même endroit, que sortir d'une fonction (Échap, la croix, ou la lecture automatique
-après le dernier appel) ramène l'appelante sur la ligne de l'appel, marqué parcouru, que ↑ ↓
-parcourent les lignes montrées, sans les lignes de commentaire en bulles, sans changer le parcours
-ni le temps, que ← → vont d'appel en appel dans l'ordre du texte, sur une même ligne aussi, et ne
-bougent pas au-delà du premier et du dernier, qu'Entrée entre dans l'appel de la ligne et ne fait
-rien sur une ligne sans appel, qu'Échap ferme d'abord le choix d'une méthode, que ⌘Z (Ctrl+Z) et
-⌘⇧Z (Ctrl+Maj+Z) défont et refont, que cinq cartes au plus sont
-montrées et les autres comptées, qu'aucun commentaire n'est perdu quand on les met à part (chaque
-ligne de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée,
-la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), qu'à
-chaque pas, sur ce qui est dessiné, il y a une carte par fonction en cours et aucune autre, que
-chaque carte est posée sur celle qui l'appelle (décalée de 16 px et 34 px) ou commence la pile
-suivante, que la carte courante est sur le dessus de la dernière pile, que chaque pile montre
-ses cinq dernières cartes et compte les autres, qu'il y a un fil par pile à part et pour la place
-vide, que déplacer des cartes ne change jamais le parcours (bandes glissées au hasard, piles
-remises sur leur carte, R), qu'une carte sortie du milieu d'une pile emmène celles posées sur
-elle, qu'un appel fait depuis une carte à part se pose sur elle, qu'une pile vidée laisse sa
-place, où s'ouvre l'appel suivant de sa carte, que remonter le temps retrouve les piles, qu'une
-pile lâchée sur la bande de sa carte s'y remet, qu'une pile à part se déplace entière par sa
-première carte, que la croix d'une place la retire, que R refait une seule pile, qu'un clic sur
-la bande d'une carte du dessous y ramène toujours, et qu'une longue lecture automatique ne lève pas d'erreur.
+Son juge, `tests/pile.js`, fait un parcours au hasard (entrer, avancer, fermer le front par Échap,
+par sa croix ou après le dernier appel, amener une carte au front d'un clic, fermer une autre carte
+par sa croix, glisser des cartes et des piles, les poser sur une autre pile, R) et vérifie :
+
+- que le parcours est défait en remontant le temps et se rejoue au même endroit ;
+- que fermer le front ferme les cartes ouvertes depuis lui et ramène son parent sur la ligne de
+  l'appel, marqué parcouru ; qu'un clic amène la carte au front sans rien fermer ; qu'Entrée ouvre
+  une carte depuis le front sans fermer les autres chemins, ou ramène la carte de cet appel si elle
+  est déjà ouverte ; que la croix d'une autre carte la ferme avec les cartes ouvertes depuis elle ;
+- qu'à chaque pas, sur ce qui est dessiné, il y a une carte par carte ouverte et aucune autre, que
+  chaque carte est dans une pile et une seule, posée sur celle du dessous (décalée de 16 px et
+  34 px) et au-dessus d'elle, que chaque pile montre ses cinq dernières cartes et compte les autres,
+  que le front est sur le dessus de sa pile, que seul le chemin du front a un liseré vert, plus
+  clair à chaque pas vers l'entrée, et que rien n'est dessiné entre les cartes ;
+- que déplacer des cartes ne change jamais le parcours, qu'une carte glissée part seule (les
+  autres restent dans leur pile, dans leur ordre), avec Maj toute sa pile, et qu'une carte ou une
+  pile lâchée sur une autre pile s'y pose (sous le front, s'il y est).
+
+Un scénario fixe vérifie ensuite plusieurs chemins à la fois : une carte sortie de sa pile, amenée
+au front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
+restent ouvertes, le liseré qui suit le front d'un chemin à l'autre, ⌘Z et ⌘⇧Z, Échap qui ferme le
+front sans toucher l'autre chemin, la croix d'une carte de l'autre chemin, une pile reposée sur
+l'autre, R, et Entrée sur l'appel d'une carte déjà ouverte. Puis les touches : ↑ ↓ parcourent les
+lignes montrées, sans les lignes de commentaire en bulles, sans changer le parcours ni le temps ;
+← → vont d'appel en appel dans l'ordre du texte, sur une même ligne aussi, et ne bougent pas
+au-delà du premier et du dernier ; Entrée entre dans l'appel de la ligne et ne fait rien sur une
+ligne sans appel ; Échap ferme d'abord le choix d'une méthode ; ⌘Z (Ctrl+Z) et ⌘⇧Z (Ctrl+Maj+Z)
+défont et refont ; la manette fait de même. Enfin, aucun commentaire n'est perdu quand on les met à
+part (chaque ligne de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a
+est marquée, la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une
+longue lecture automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
+raccourcit les deux parcours.
