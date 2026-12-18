@@ -766,15 +766,20 @@
   const GREEN = "30, 150, 80";
   const threadEdge = (d) => `${[3, 2.5, 2, 2, 1.5][d] || 1.5}px solid rgba(${GREEN}, ${[1, 0.62, 0.42, 0.3, 0.22][d] || 0.16})`;
   // A card is as wide as COLUMNS columns of code with their line numbers, or as
-  // the table when it is narrower: measured once, in the font of the lines.
+  // the table when it is narrower: measured in the font of the lines, once the
+  // page is laid out. A page loaded hidden (in a frame not shown) measures
+  // nothing: it measures again when the table takes a size.
   const COLUMNS = 120;
-  {
+  function measureColumns() {
     const probe = el("pre", { class: "measure" }, "0".repeat(COLUMNS));
     document.body.append(probe);
     const w = probe.getBoundingClientRect().width;
     probe.remove();
-    if (w > 0) $("pile").style.setProperty("--card-w", Math.ceil(w + 110) + "px");
+    const v = Math.ceil(w + 110) + "px";
+    if (w > 0 && $("pile").style.getPropertyValue("--card-w") !== v) $("pile").style.setProperty("--card-w", v);
   }
+  measureColumns();
+  new ResizeObserver(measureColumns).observe($("pile"));
 
   // The piles kept up to date with the cards open: a card new on the table goes
   // on the pile of the card it was opened from; the front on top of its pile, and

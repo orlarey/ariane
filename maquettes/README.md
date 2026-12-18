@@ -24,7 +24,10 @@ d'où on l'a ouverte reste entière dessous, telle qu'on l'a laissée. La bande 
 carte reste visible : le nom de la fonction, le fichier où est son texte (au survol, ses lignes),
 la ligne où elle s'est arrêtée, sa progression ; la barre de chaque carte dit ce qui lui reste à
 faire. Une carte est large de 120 colonnes de code, plus ses numéros de ligne, ou de sa pile quand
-celle-ci est plus étroite : elle ne prend pas toute la table quand ses lignes n'en ont pas besoin. Une carte du dessous remonte entière tant que le
+celle-ci est plus étroite : elle ne prend pas toute la table quand ses lignes n'en ont pas besoin.
+Cette largeur se mesure dès que la page est disposée : une page chargée cachée (le cadre d'un
+artefact peut l'être) la mesure quand elle paraît, au lieu de donner aux cartes toute la table. Une
+carte du dessous remonte entière tant que le
 pointeur reste sur sa bande du haut ; un clic sur une carte l'amène au front, sans rien fermer.
 
 **Le fil d'Ariane** est porté par les cartes elles-mêmes : la carte au front a un liseré vert franc,
@@ -123,9 +126,10 @@ Il en découle que :
 - la disposition est indexée par l'identité des cartes : remonter le temps retrouve les cartes là
   où elles étaient.
 
-Une carte sortie de sa pile prend la moitié de la table (au moins 480 px) ; une pile de toute la
-largeur qu'elle quitte prend la même, et les deux piles tiennent côte à côte, cinq cartes montrées
-dans chacune, sans se couvrir. R rend à la pile unique toute la largeur. La carte du dessus d'une pile à part se redimensionne par son coin, et toute la pile prend sa
+Une carte sortie de sa pile prend la moitié de la table (au moins 480 px), sans dépasser sa
+largeur ; la pile qu'elle quitte, si elle n'a pas déjà une largeur à elle, prend la même, et les
+deux piles tiennent côte à côte, cinq cartes montrées dans chacune, sans se couvrir. R rend à la
+pile unique sa largeur de 120 colonnes, ou la table si elle est plus étroite. La carte du dessus d'une pile à part se redimensionne par son coin, et toute la pile prend sa
 taille. Chaque pile montre ses cinq dernières cartes et compte les autres. La pile du front passe
 devant les autres quand le front change ; une pile qu'on glisse aussi. La disposition est gardée au
 rechargement.
@@ -242,7 +246,8 @@ champ, à la première ligne qui le nomme : Maj+Entrée et le choix, la carte de
 sur le champ, → puis ← (← puis → sur le dernier champ ; une classe d'un seul champ n'en bouge pas),
 une fonction ouverte depuis les liens du champ, Échap deux fois, Espace sur une carte de
 déclaration qui ne lance rien, ⌘Z jusqu'avant les données et ⌘⇧Z. Sur une table large, une carte a
-120 colonnes de code, et un texte qui n'en a pas plus y tient. Puis les touches, sur trois cartes.
+120 colonnes de code, et un texte qui n'en a pas plus y tient ; de même dans une page chargée dans un
+cadre caché, puis montrée. Puis les touches, sur trois cartes.
 Sur la première qui a des lignes de commentaire en bulles entre deux lignes montrées, une première
 ligne sans appel et une ligne de plusieurs appels : ↑ ↓ parcourent les lignes montrées, sans les
 lignes de commentaire en bulles, sans changer le parcours ni le temps ; ← → vont d'appel en appel

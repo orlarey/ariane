@@ -249,7 +249,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(b.path === null || b.file === b.path, `the band names the file of the card (${b.file}, ${b.path})`);
     check(b.postit === b.comment, `the post-it at the top: the comment alone, or nothing (${JSON.stringify((b.postit || "").slice(0, 40))})`);
     check(b.bubble.every((c) => c === "comment"), `no post-it of the line: the bubble holds comments only (${b.bubble})`);
-    check(b.columns === null || b.width <= b.columns + 1, `a card no wider than 120 columns (${b.width} px, ${b.columns} px)`);
+    check(b.columns !== null && b.width <= b.columns + 1, `a card no wider than 120 columns (${b.width} px, ${b.columns} px)`);
     bandChecks++;
   };
   const all = await ev(() => window.maquette.comments());
@@ -876,6 +876,25 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     await page.setViewportSize(v);
     await page.keyboard.press("r");
     await settled();
+  }
+  // Loaded in a frame not shown, then shown: the cards 120 columns wide, not the whole table.
+  {
+    const host = await browser.newPage({ viewport: { width: 1800, height: 1000 } });
+    const url = page.url();
+    await host.goto(url);
+    await host.evaluate((u) => {
+      document.open();
+      document.write(`<!DOCTYPE html><body style="margin:0"><iframe id="f" src="${u}" style="display:none; border:0"></iframe></body>`);
+      document.close();
+    }, url);
+    const fr = await (await host.waitForSelector("#f", { state: "attached" })).contentFrame();
+    await fr.waitForFunction(() => window.maquette && typeof window.maquette.band === "function" && window.maquette.band(), null, { timeout: 60000 });
+    await host.evaluate(() => { document.getElementById("f").style.cssText = "display:block; width:1800px; height:1000px; border:0"; });
+    await host.waitForTimeout(300);
+    const b = await fr.evaluate(() => window.maquette.band());
+    check(b.columns !== null && Math.abs(b.width - b.columns) <= 1 && b.table > b.columns,
+          `a page loaded hidden, then shown: its cards 120 columns wide (${b.width} px, ${b.columns} px, the table ${b.table} px)`);
+    await host.close();
   }
 
   // The keys. First on a card with comment lines in bubbles between two lines
