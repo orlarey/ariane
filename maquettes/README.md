@@ -220,26 +220,40 @@ par sa croix, glisser des cartes et des piles, les poser sur une autre pile, R) 
   ouverte par un nom ramène sur la ligne du nom, le curseur intact, et fermer une carte ouverte
   depuis un champ sur ce champ.
 
-Un scénario fixe vérifie ensuite plusieurs chemins à la fois : une carte sortie de sa pile, amenée
-au front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
+Les scénarios qui suivent ne supposent rien de la fonction d'entrée. Chacun part d'une carte qu'il
+trouve depuis l'entrée, en descendant ses appels dans l'ordre du texte (la première méthode à un
+choix ; quatre cartes au plus, puis six, puis huit s'il le faut ; six pour les chemins) : la première qui a ce que le scénario demande, l'entrée elle-même si
+elle l'a. Ses vérifications se comptent depuis cette carte et non depuis l'entrée. Si le juge ne
+trouve pas de telle carte, il compte un échec qui le dit et passe au scénario suivant.
+
+Un scénario vérifie plusieurs chemins à la fois, à partir d'un chemin de six cartes dont la troisième
+a encore un appel après celui qui a ouvert la quatrième : une carte sortie de sa pile, amenée au
+front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
 restent ouvertes, le liseré qui suit le front d'un chemin à l'autre, ⌘Z et ⌘⇧Z, Échap qui ferme le
 front sans toucher l'autre chemin, la croix d'une carte de l'autre chemin, une pile reposée sur
 l'autre, R, et Entrée sur l'appel d'une carte déjà ouverte ; puis le parcours : appuyer dessus le
 met devant les piles, sa bande le déplace, sans changer l'arbre, le front ni le temps, un clic dedans
 remonte le temps et le laisse devant, appuyer sur une carte remet sa pile devant lui, et R le
 remet à sa place. Puis les noms : avec `ariane-model/3`, que chaque nom de chaque texte du modèle
-mène à sa définition ; depuis l'entrée, un nom de chaque sorte qu'elle a suivi (le premier d'un
-clic), la carte de sa définition lue à sa ligne, Échap. Puis les données : la première ligne de
-l'entrée qui nomme un champ, Maj+Entrée et le choix, la carte de la classe, le curseur sur le
-champ, ← →, une fonction ouverte depuis les liens du champ, Échap deux fois, Espace sur une carte de
+mène à sa définition ; depuis la première carte qui nomme une fonction, une classe et une variable
+locale, un nom de chaque sorte qu'elle a suivi (le premier d'un clic), la carte de sa définition
+posée sur elle et lue à sa ligne, Échap. Puis les données, depuis la première carte qui nomme un
+champ, à la première ligne qui le nomme : Maj+Entrée et le choix, la carte de la classe, le curseur
+sur le champ, → puis ← (← puis → sur le dernier champ ; une classe d'un seul champ n'en bouge pas),
+une fonction ouverte depuis les liens du champ, Échap deux fois, Espace sur une carte de
 déclaration qui ne lance rien, ⌘Z jusqu'avant les données et ⌘⇧Z. Sur une table large, une carte a
-120 colonnes de code, et un texte qui n'en a pas plus y tient. Puis les touches : ↑ ↓ parcourent les
-lignes montrées, sans les lignes de commentaire en bulles, sans changer le parcours ni le temps ;
-← → vont d'appel en appel dans l'ordre du texte, sur une même ligne aussi, et ne bougent pas
-au-delà du premier et du dernier ; Entrée entre dans l'appel de la ligne et ne fait rien sur une
-ligne sans appel ; Échap ferme d'abord le choix d'une méthode ; ⌘Z (Ctrl+Z) et ⌘⇧Z (Ctrl+Maj+Z)
-défont et refont ; la manette fait de même. Enfin, aucun commentaire n'est perdu quand on les met à
-part (chaque ligne de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a
-est marquée, la bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une
-longue lecture automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
+120 colonnes de code, et un texte qui n'en a pas plus y tient. Puis les touches, sur trois cartes.
+Sur la première qui a des lignes de commentaire en bulles entre deux lignes montrées, une première
+ligne sans appel et une ligne de plusieurs appels : ↑ ↓ parcourent les lignes montrées, sans les
+lignes de commentaire en bulles, sans changer le parcours ni le temps ; ← → vont d'appel en appel
+dans l'ordre du texte, sur une même ligne aussi, et ne bougent pas au-delà du premier et du
+dernier ; Entrée ne fait rien sur une ligne sans appel. Au premier appel virtuel : Entrée offre le
+choix d'une méthode, Échap ferme ce choix seul, ↓ et Entrée prennent la deuxième méthode, 1 la
+première. Sur la première carte qui a une ligne sans appel entre deux appels : depuis cette ligne,
+→ va au premier appel qui la suit et ← au dernier qui la précède ; Entrée entre dans l'appel de la
+ligne, Échap en ressort, l'appel parcouru ; ⌘Z (Ctrl+Z) et ⌘⇧Z (Ctrl+Maj+Z) défont et refont ; la
+manette fait de même. Enfin, aucun commentaire n'est perdu quand on les met à part (chaque ligne
+de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée, la
+bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une longue lecture
+automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
 raccourcit les deux parcours.

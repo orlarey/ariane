@@ -672,13 +672,16 @@ compressé (gzip)	2,2 Mo	2,5 Mo
 page prête dans Chromium	0,6 à 0,9 s	0,7 à 0,8 s
 tas JavaScript, page prête	21 Mo	21 Mo
 écart du juge des liens	0 sur 226805 noms	0 sur 251132 noms
+échecs du juge de la maquette	0	0
 ```
 
 Les 1 242 fonctions indexées qui n'y sont pas sont celles qu'aucun texte du modèle ne nomme :
 l'interface de bibliothèque `box_signal_api.cpp` (457), que le compilateur n'appelle pas, et du
 code mort ailleurs (11 434 lignes en tout). Le modèle depuis `main` contient tout celui de
 `compileOCPP`. Le chargement à la demande n'est donc pas nécessaire : la page charge le modèle
-entier en moins d'une seconde.
+entier en moins d'une seconde. Le juge de la maquette, `tests/pile.js`, passe sur les deux pages :
+il ne suppose rien de la fonction d'entrée, et chacun de ses scénarios part de la première carte,
+trouvée depuis l'entrée, qui a ce qu'il demande.
 
 ## Où l'on entre
 

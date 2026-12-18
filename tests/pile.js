@@ -40,6 +40,10 @@
 // it undone and replayed. No post-it of the line: a bubble holds comments only;
 // the post-it at the top of a card is its comment alone, or nothing; the band
 // names the file; a card is as wide as 120 columns of code, or the table.
+// The scenarios after the walks assume nothing of the entry: each starts from a
+// card found from it, down its calls in the order of the text (the first method
+// at a choice), the first that has what the scenario needs, and counts from that
+// card. None found: a failure said, and on to the next scenario.
 //
 //   node tests/pile.js pile.html
 //
@@ -491,122 +495,157 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   }
   const depth = (await ev(() => window.maquette.state())).length;
   await layoutRight();
-  // The table, several paths. One pile first; from compileMultiSignal down to a
-  // path of six cards, then Escape: five cards, one path.
+  // A card to start a scenario from, found from the entry: back to the start of
+  // the walk, then down the calls in the order of the text (the first method at
+  // a choice), at most `deep` cards (4, then 6, then 8), until found() holds for
+  // the card at the front; with found null, up to the first virtual call, its
+  // chooser closed, the cursor on it. None found: a failure said, and false.
+  const starts = [];
+  const seek = async (label, what, deeps, found) => {
+    for (const deep of deeps) {
+      for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
+      let hit = false;
+      for (let k = 0; k < 3000 && !hit; k++) {
+        if (found && await found()) { hit = true; break; }
+        const st = await ev(() => window.maquette.state());
+        if (st.length < deep && !st[st.length - 1].done && await ev(() => window.maquette.enter())) continue;
+        if (await ev(() => window.maquette.choosing())) {
+          if (!found) { await page.keyboard.press("Escape"); hit = true; break; }
+          await ev(() => window.maquette.choose(0));
+          continue;
+        }
+        if (!(await ev(() => window.maquette.next()))) break;
+      }
+      if (!hit) continue;
+      const st = await ev(() => window.maquette.state());
+      starts.push(`${label} from ${st[st.length - 1].fn} (${st.length} cards)`);
+      return true;
+    }
+    check(false, `from the entry, ${what}: none found`);
+    return false;
+  };
+  const DEEP = [4, 6, 8];
+  // The lines of the card at the front, as drawn: each line shown, and the calls drawn on it.
+  const drawnLines = () => ev(() => [...document.querySelectorAll("#pile .card.top pre .ln")]
+    .map((x) => [Number(x.dataset.i), x.querySelectorAll("a.call").length]));
+
+  // The table, several paths. One pile first; down to a path of six cards whose
+  // third has a call after the one that opened the fourth, then Escape: five
+  // cards, one path.
   await page.keyboard.press("r");
   await settled();
   check((await piles()).length === 1, "R: one pile");
-  for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
-  await ev(() => window.maquette.stepTo("compileMultiSignal"));
-  for (let k = 0; k < 400 && (await ev(() => window.maquette.state())).length < 6; k++) {
-    if (!(await ev(() => window.maquette.state().slice(-1)[0].done)) && await ev(() => window.maquette.enter())) continue;
-    if (await ev(() => window.maquette.choosing())) { await ev(() => window.maquette.choose(0)); continue; }
-    if (!(await ev(() => window.maquette.next()))) break;
-  }
-  await rest();
-  await page.keyboard.press("Escape");
-  await settled();
-  let T = await tree(), T1, P, g;
-  const S0 = T.frames.map((f) => f.fn);
-  const geometry = () => ev(() => window.maquette.geometry());
-  const threadOf = (G) => G.map((c) => (c.thread === null ? "-" : c.thread)).join("");
-  check(S0.length === 5 && T.front === 4 && T.frames.every((f, i) => f.parent === (i ? i - 1 : null)), `down to five cards, one path (${S0.length})`);
-  await layoutRight();
-  // Card 2 dragged: it goes alone, cards 3 and 4 stay in their pile, in their order.
-  let sig0 = await sig();
-  check(await dragBand(band(2), 2000, 0), "the band of card 2 in sight");          // to the right end of the table
-  P = await piles();
-  check(P.length === 2 && P[0].cards.join() === "0,1,3,4" && P[1].cards.join() === "2" && (await sig()) === sig0,
-        `card 2 dragged: alone, the others in their pile (${P.map((q) => q.cards.join(" "))})`);
-  await layoutRight();
-  // A click on card 2: at the front, nothing closed; the thread from card 2 back to the entry.
-  await clickCard(2);
-  T1 = await tree();
-  g = await geometry();
-  check(T1.front === 2 && T1.frames.length === 5, "a click on card 2: at the front, nothing closed");
-  check(threadOf(g) === "210--", `the thread: card 2, then 1 and 0; cards 3 and 4 on another path (${threadOf(g)})`);
-  await layoutRight();
-  // Right, then Enter: a card opened from card 2, laid on it; cards 3 and 4 still open.
-  const via3 = (await ev(() => window.maquette.tree())).frames[2].cursor;
-  let opened = false;
-  for (let k = 0; k < 40 && !opened; k++) {
-    const a = await R();
-    const b = await press("ArrowRight");
-    if (b.rd.step === a.rd.step) break;
-    if (b.rd.step === via3) continue;
+  const six = await seek("paths", "a path of six cards, the third with a call after the one that opened the fourth", [6], () => ev(() => {
+    if (window.maquette.state().length < 6) return false;
+    const p = document.querySelector('#pile .card:not(.leaving)[data-at="2"] .progress'), m = p && /pas (\d+) sur (\d+)/.exec(p.textContent);
+    return !!m && Number(m[1]) < Number(m[2]);
+  }));
+  if (six) {
+    await rest();
+    await page.keyboard.press("Escape");
+    await settled();
+    let T = await tree(), T1, P, g;
+    const S0 = T.frames.map((f) => f.fn);
+    const geometry = () => ev(() => window.maquette.geometry());
+    const threadOf = (G) => G.map((c) => (c.thread === null ? "-" : c.thread)).join("");
+    check(S0.length === 5 && T.front === 4 && T.frames.every((f, i) => f.parent === (i ? i - 1 : null)), `down to five cards, one path (${S0.length})`);
+    await layoutRight();
+    // Card 2 dragged: it goes alone, cards 3 and 4 stay in their pile, in their order.
+    let sig0 = await sig();
+    check(await dragBand(band(2), 2000, 0), "the band of card 2 in sight");          // to the right end of the table
+    P = await piles();
+    check(P.length === 2 && P[0].cards.join() === "0,1,3,4" && P[1].cards.join() === "2" && (await sig()) === sig0,
+          `card 2 dragged: alone, the others in their pile (${P.map((q) => q.cards.join(" "))})`);
+    await layoutRight();
+    // A click on card 2: at the front, nothing closed; the thread from card 2 back to the entry.
+    await clickCard(2);
+    T1 = await tree();
+    g = await geometry();
+    check(T1.front === 2 && T1.frames.length === 5, "a click on card 2: at the front, nothing closed");
+    check(threadOf(g) === "210--", `the thread: card 2, then 1 and 0; cards 3 and 4 on another path (${threadOf(g)})`);
+    await layoutRight();
+    // Right, then Enter: a card opened from card 2, laid on it; cards 3 and 4 still open.
+    const via3 = (await ev(() => window.maquette.tree())).frames[2].cursor;
+    let opened = false;
+    for (let k = 0; k < 40 && !opened; k++) {
+      const a = await R();
+      const b = await press("ArrowRight");
+      if (b.rd.step === a.rd.step) break;
+      if (b.rd.step === via3) continue;
+      await page.keyboard.press("Enter");
+      if (await ev(() => window.maquette.choosing())) await page.keyboard.press("1");
+      opened = (await tree()).frames.length === 6;
+    }
+    await settled();
+    T1 = await tree();
+    P = await piles();
+    check(opened && T1.front === 5 && T1.frames[5].parent === 2 && P[1].cards.join() === "2,5" && P[0].cards.join() === "0,1,3,4",
+          `Enter from card 2: a card opened, laid on card 2; cards 3 and 4 still open (${P.map((q) => q.cards.join(" "))})`);
+    await layoutRight();
+    // A click on card 4: the thread from card 4 back to the entry, card 5 on another path.
+    await clickCard(4);
+    g = await geometry();
+    check((await tree()).front === 4 && threadOf(g) === "43210-", `a click on card 4: its path (${threadOf(g)})`);
+    await layoutRight();
+    // Ctrl+Z, Ctrl+Shift+Z: the front back to card 5, and to card 4 again.
+    sig0 = await sig();
+    await page.keyboard.press("Control+z");
+    check((await tree()).front === 5, "Ctrl+Z: card 5 at the front again");
+    await page.keyboard.press("Control+Shift+Z");
+    check((await sig()) === sig0 && (await tree()).front === 4, "Ctrl+Shift+Z: card 4 at the front again");
+    await layoutRight();
+    // Escape from card 4: closed; card 3 at the front, on the line of the call, walked; card 5 still open.
+    const via4 = (await ev(() => window.maquette.state()))[4].via;
+    const fn5 = (await tree()).frames[5].fn;
+    await page.keyboard.press("Escape");
+    await settled();
+    T1 = await tree();
+    const f3 = T1.frames[T1.front];
+    check(T1.frames.length === 5 && T1.front === 3 && f3.fn === S0[3] && f3.cursor === via4 && f3.done
+          && T1.frames[4].fn === fn5 && T1.frames[4].parent === 2,
+          "Escape from card 4: card 3 at the front, on the line of the call, walked; card 5 still open");
+    await layoutRight();
+    // The cross of card 5, on another path: it closes, the front stays.
+    await clickCross(`#pile .card:not(.leaving)[data-at="4"] .close`);
+    T1 = await tree();
+    check(T1.frames.length === 4 && T1.front === 3 && T1.frames.every((f, i) => f.fn === S0[i]), "the cross of card 5: closed, the front where it was");
+    P = await piles();
+    check(P.length === 2 && P[1].cards.join() === "2", `card 2 alone in its pile again (${P.map((q) => q.cards.join(" "))})`);
+    await layoutRight();
+    // Card 2, alone, let go on the band of card 3, on top of the first pile: laid on
+    // it, under the front.
+    sig0 = await sig();
+    check(await dragOnto(band(2), titleOf(3)), "the band of card 2 in sight");
+    P = await piles();
+    check(P.length === 1 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0,
+          `card 2 let go on the first pile: laid on it, the front on top (${P.map((q) => q.cards.join(" "))})`);
+    await layoutRight();
+    // Shift and a band dragged: the whole pile moves.
+    const p0 = (await piles())[0];
+    check(await dragBand(band(1), 140, 90, true), "the band of card 1 in sight");
+    P = await piles();
+    check(P.length === 1 && P[0].cards.join() === p0.cards.join() && P[0].left !== p0.left && P[0].top !== p0.top && (await sig()) === sig0,
+          `shift: the whole pile moved (${p0.left},${p0.top} -> ${P[0].left},${P[0].top})`);
+    await layoutRight();
+    // R: one pile, where the first one lies, the front on top, the walk as it was.
+    check(await dragBand(band(1), 380, 200), "the band of card 1 in sight");
+    check((await piles()).length === 2, "card 1 alone in a pile of its own");
+    await rest();
+    await page.click("#tidy");
+    await settled();
+    P = await piles();
+    check(P.length === 1 && P[0].left === 12 && P[0].top === 12 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0,
+          "ranger: one pile, where it was, the front on top, the walk as it was");
+    await layoutRight();
+    // A click on card 1, then Enter on the call that opened card 2: to card 2, no card opened.
+    await clickCard(1);
+    check((await tree()).front === 1, "a click on card 1: at the front");
     await page.keyboard.press("Enter");
     if (await ev(() => window.maquette.choosing())) await page.keyboard.press("1");
-    opened = (await tree()).frames.length === 6;
+    T1 = await tree();
+    check(T1.frames.length === 4 && T1.front === 2, `Enter on the call of an open card: to that card, no other (${T1.frames.length}, ${T1.front})`);
+    await layoutRight();
   }
-  await settled();
-  T1 = await tree();
-  P = await piles();
-  check(opened && T1.front === 5 && T1.frames[5].parent === 2 && P[1].cards.join() === "2,5" && P[0].cards.join() === "0,1,3,4",
-        `Enter from card 2: a card opened, laid on card 2; cards 3 and 4 still open (${P.map((q) => q.cards.join(" "))})`);
-  await layoutRight();
-  // A click on card 4: the thread from card 4 back to the entry, card 5 on another path.
-  await clickCard(4);
-  g = await geometry();
-  check((await tree()).front === 4 && threadOf(g) === "43210-", `a click on card 4: its path (${threadOf(g)})`);
-  await layoutRight();
-  // Ctrl+Z, Ctrl+Shift+Z: the front back to card 5, and to card 4 again.
-  sig0 = await sig();
-  await page.keyboard.press("Control+z");
-  check((await tree()).front === 5, "Ctrl+Z: card 5 at the front again");
-  await page.keyboard.press("Control+Shift+Z");
-  check((await sig()) === sig0 && (await tree()).front === 4, "Ctrl+Shift+Z: card 4 at the front again");
-  await layoutRight();
-  // Escape from card 4: closed; card 3 at the front, on the line of the call, walked; card 5 still open.
-  const via4 = (await ev(() => window.maquette.state()))[4].via;
-  const fn5 = (await tree()).frames[5].fn;
-  await page.keyboard.press("Escape");
-  await settled();
-  T1 = await tree();
-  const f3 = T1.frames[T1.front];
-  check(T1.frames.length === 5 && T1.front === 3 && f3.fn === S0[3] && f3.cursor === via4 && f3.done
-        && T1.frames[4].fn === fn5 && T1.frames[4].parent === 2,
-        "Escape from card 4: card 3 at the front, on the line of the call, walked; card 5 still open");
-  await layoutRight();
-  // The cross of card 5, on another path: it closes, the front stays.
-  await clickCross(`#pile .card:not(.leaving)[data-at="4"] .close`);
-  T1 = await tree();
-  check(T1.frames.length === 4 && T1.front === 3 && T1.frames.every((f, i) => f.fn === S0[i]), "the cross of card 5: closed, the front where it was");
-  P = await piles();
-  check(P.length === 2 && P[1].cards.join() === "2", `card 2 alone in its pile again (${P.map((q) => q.cards.join(" "))})`);
-  await layoutRight();
-  // Card 2, alone, let go on the band of card 3, on top of the first pile: laid on
-  // it, under the front.
-  sig0 = await sig();
-  check(await dragOnto(band(2), titleOf(3)), "the band of card 2 in sight");
-  P = await piles();
-  check(P.length === 1 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0,
-        `card 2 let go on the first pile: laid on it, the front on top (${P.map((q) => q.cards.join(" "))})`);
-  await layoutRight();
-  // Shift and a band dragged: the whole pile moves.
-  const p0 = (await piles())[0];
-  check(await dragBand(band(1), 140, 90, true), "the band of card 1 in sight");
-  P = await piles();
-  check(P.length === 1 && P[0].cards.join() === p0.cards.join() && P[0].left !== p0.left && P[0].top !== p0.top && (await sig()) === sig0,
-        `shift: the whole pile moved (${p0.left},${p0.top} -> ${P[0].left},${P[0].top})`);
-  await layoutRight();
-  // R: one pile, where the first one lies, the front on top, the walk as it was.
-  check(await dragBand(band(1), 380, 200), "the band of card 1 in sight");
-  check((await piles()).length === 2, "card 1 alone in a pile of its own");
-  await rest();
-  await page.click("#tidy");
-  await settled();
-  P = await piles();
-  check(P.length === 1 && P[0].left === 12 && P[0].top === 12 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0,
-        "ranger: one pile, where it was, the front on top, the walk as it was");
-  await layoutRight();
-  // A click on card 1, then Enter on the call that opened card 2: to card 2, no card opened.
-  await clickCard(1);
-  check((await tree()).front === 1, "a click on card 1: at the front");
-  await page.keyboard.press("Enter");
-  if (await ev(() => window.maquette.choosing())) await page.keyboard.press("1");
-  T1 = await tree();
-  check(T1.frames.length === 4 && T1.front === 2, `Enter on the call of an open card: to that card, no other (${T1.frames.length}, ${T1.front})`);
-  await layoutRight();
 
   // The trail, a window of the table: a press brings it over the piles, its band
   // moves it, the walk and the time as they were; a click in it still moves in
@@ -666,23 +705,31 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   check(!tr.placed && (await sig()) === w0.sig, "R: the trail back in its place");
   await layoutRight();
 
-  // The names, from the start of the walk. With ariane-model/3, every name of
-  // every text leads to its definition; from the entry, a name of each kind in it
-  // followed, by a click on the first, and back by Escape. Then the data: down to
-  // the first line of the entry that names a field; Shift+Enter (a choice when the
-  // line has several links); the card of its class, its cursor on the field; right
-  // and left; a writer or a reader of the field, among the links of its line;
-  // Escape twice; space on a data card; Ctrl+Z back to the start, and forward.
-  for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
+  // The names. With ariane-model/3, every name of every text leads to its
+  // definition; from the first card found that names a function, a class and a
+  // local, a name of each kind in it followed, by a click on the first, and back
+  // by Escape. Then the data, from the first card found that names a field: down
+  // to the first line that names one; Shift+Enter (a choice when the line has
+  // several links); the card of its class, its cursor on the field; right and
+  // left; a writer or a reader of the field, among the links of its line; Escape
+  // twice; space on a data card; Ctrl+Z back to before the data, and forward.
   const info = await ev(() => window.maquette.model());
   if (info.format === "ariane-model/3") {
     const cl = await ev(() => window.maquette.closed());
     check(cl.names > 0 && cl.lost === 0,
           `every name of the ${cl.texts} texts leads to its definition (${cl.names} names, ${cl.lost} nowhere: ${JSON.stringify(cl.nowhere.slice(0, 3))})`);
     console.log(`the model closed: ${cl.texts} texts, ${cl.names} names, ${cl.lost} leading nowhere`);
+  }
+  const kinds = ["fn", "class", "local"];
+  if (info.format === "ariane-model/3"
+      && await seek("names", "a card that names a function, a class and a local", DEEP, () => ev((ks) => {
+        const have = new Set(window.maquette.names().filter((x) => x[6]).map((x) => x[4]));
+        return ks.every((k) => have.has(k));
+      }, kinds))) {
     await rest();
     await settled();
     const k0 = await R(), names = await ev(() => window.maquette.names()), seen = new Set();
+    const T0 = await tree(), n0 = T0.frames.length, L = k0.st.length, base = k0.st[L - 1];
     let clicked = false;
     for (let k = 0; k < names.length; k++) {
       const [off, col, , name, kind, , dest] = names[k];
@@ -705,42 +752,51 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
       } else await ev((j) => window.maquette.follow(j), k);
       const k1 = await R(), T1 = await tree();
       const f = T1.frames[T1.front];
-      if (kind === "local" || dest[0] === k0.st[0].fn) {
-        check(T1.frames.length === 1 && f.fn === dest[0] && k1.rd.line === dest[2] && k1.t === k0.t,
-              `${name} (${kind}) followed in the entry: the reading to l. ${dest[2]} (${k1.rd.line}), no move in time`);
+      if (kind === "local" || dest[0] === base.fn) {
+        check(T1.frames.length === n0 && f.fn === dest[0] && k1.rd.line === dest[2] && k1.t === k0.t,
+              `${name} (${kind}) followed in its own card: the reading to l. ${dest[2]} (${k1.rd.line}), no move in time`);
       } else {
-        check(T1.frames.length === 2 && f.fn === dest[0] && f.parent === 0 && k1.rd.line === dest[2] && k1.t === k0.t + 1,
-              `${name} (${kind}) followed: the card of ${dest[0]} (${dest[1]}), laid on the entry, read at l. ${dest[2]} (${f.fn}, l. ${k1.rd.line})`);
+        check(T1.frames.length === n0 + 1 && f.fn === dest[0] && f.parent === T0.front && k1.rd.line === dest[2] && k1.t === k0.t + 1,
+              `${name} (${kind}) followed: the card of ${dest[0]} (${dest[1]}), laid on the card that names it, read at l. ${dest[2]} (${f.fn}, l. ${k1.rd.line})`);
         await namesRight();
         await bandRight();
         await settled();
         const k2 = await press("Escape");
         await settled();
-        check(k2.st.length === 1 && k2.rd.line === k0.rd.line + off - k0.rd.index && k2.st[0].cursor === k0.st[0].cursor,
-              `Escape: back on the entry, at the line of ${name}`);
+        check(k2.st.length === L && k2.rd.line === k0.rd.line + off - k0.rd.index && k2.st[L - 1].cursor === base.cursor,
+              `Escape: back on the card that names it, at the line of ${name}`);
         for (let t = k2.t; t > k0.t; t--) await page.keyboard.press("Control+z");
       }
       await rest();
     }
-    check(seen.has("fn") && seen.has("class") && seen.has("local"), `names of several kinds followed from the entry (${[...seen]})`);
+    check(kinds.every((k) => seen.has(k)), `names of several kinds followed from one card (${[...seen]})`);
     check(clicked, "a name followed by a click");
     check((await sig()) === k0.sig, "the names followed, then undone: the walk as it was");
   }
-  for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
+  // In the card at the front, the first line that names a field: up to its first
+  // line, then down; the links of that line.
+  const toFieldLine = async () => {
+    for (let g = 0, a = await R(); g < 3000; g++) { const b = await press("ArrowUp"); if (b.rd.index === a.rd.index) break; a = b; }
+    for (let g = 0, a = await R(); g < 3000; g++) {
+      const ls = await ev(() => window.maquette.links());
+      if (ls.some((x) => x.what === "name" && x.kind === "field" && x.opens)) return ls;
+      const b = await press("ArrowDown");
+      if (b.rd.index === a.rd.index) break;
+      a = b;
+    }
+    check(false, "a line that names a field, in the card found");
+    return null;
+  };
   const hasData = info.fields > 0;
-  if (hasData) {
+  const lineLinks = hasData && await seek("data", "a card that names a field", DEEP,
+                                          () => ev(() => window.maquette.names().some((x) => x[4] === "field" && x[6])))
+    ? await toFieldLine() : null;
+  if (lineLinks) {
     await rest();
     await settled();
-    const d0 = await R();
+    const d0 = await R(), dLine = d0, base = (await tree()).front, L = d0.st.length;
     await namesRight();
-    let lineLinks = [];
-    for (let g = 0; g < 400; g++) {
-      lineLinks = await ev(() => window.maquette.links());
-      if (lineLinks.some((x) => x.what === "name" && x.kind === "field" && x.opens)) break;
-      await page.keyboard.press("ArrowDown");
-    }
-    const dLine = await R(), fi = lineLinks.findIndex((x) => x.what === "name" && x.kind === "field" && x.opens), fieldAt = lineLinks[fi];
-    check(!!fieldAt, `a line of the entry that names a field (l. ${dLine.rd.line})`);
+    const fi = lineLinks.findIndex((x) => x.what === "name" && x.kind === "field" && x.opens), fieldAt = lineLinks[fi];
     check(dLine.bubble.every((c) => c === "comment"), "no post-it of the line: the bubble holds comments only");
     let d1 = await press("Shift+Enter");
     if (lineLinks.length > 1) {
@@ -750,18 +806,21 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     } else check(!d1.choosing, "one link on the line: no choice");
     await settled();
     const dT = await tree(), dF = await ev(() => window.maquette.field()), dB = await ev(() => window.maquette.band());
-    check(dT.frames[dT.front].data && dT.frames[dT.front].fn === fieldAt.opens.card && dT.frames[dT.front].parent === 0 && d1.t === d0.t + 1,
-          `Shift+Enter: the card of ${fieldAt.opens.card}, laid on the entry, one move`);
+    check(dT.frames[dT.front].data && dT.frames[dT.front].fn === fieldAt.opens.card && dT.frames[dT.front].parent === base && d1.t === d0.t + 1,
+          `Shift+Enter: the card of ${fieldAt.opens.card}, laid on the card that names it, one move`);
     check(!!dF && !!dF.fact && dF.fact.name === fieldAt.name && d1.rd.line === dF.fact.line && fieldAt.opens.line === dF.fact.line,
           `its cursor on the field ${fieldAt.name}, its line read`);
     check(dB.kind[0] === "classe" && dB.name === fieldAt.opens.card.split("::").pop(), `the band of a class card: ${dB.kind} ${dB.name}`);
     await layoutRight();
     await bandRight();
-    let d2 = await press("ArrowRight");
+    // Right, then left; on the last field, left, then right; a class of one field stays on it.
+    const nFields = Number((/sur (\d+)/.exec((await R()).progress) || [0, 0])[1]), dir = dF.k === nFields - 1 ? -1 : 1;
+    await press(dir > 0 ? "ArrowRight" : "ArrowLeft");
     const dF2 = await ev(() => window.maquette.field());
-    d2 = await press("ArrowLeft");
+    const d2 = await press(dir > 0 ? "ArrowLeft" : "ArrowRight");
     const dF3 = await ev(() => window.maquette.field());
-    check(dF2.k === dF.k + 1 && dF3.k === dF.k && d2.t === d1.t + 2, `right and left: from field to field (${dF2.fact.name}, ${dF3.fact.name})`);
+    if (nFields > 1) check(dF2.k === dF.k + dir && dF3.k === dF.k && d2.t === d1.t + 2, `right and left: from field to field (${dF2.fact.name}, ${dF3.fact.name})`);
+    else check(dF2.k === dF.k && dF3.k === dF.k && d2.t === d1.t, "a class of one field: right and left stay on it");
     const ls = await ev(() => window.maquette.links());
     check(ls.filter((x) => x.what === "writer" || x.what === "reader").map((x) => x.what + " " + x.name).join()
           === dF.fact.w.map((q) => "writer " + q).concat(dF.fact.r.map((q) => "reader " + q)).join(),
@@ -778,7 +837,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
       await settled();
       d3 = await R();
       const nm = await ev(() => window.maquette.names());
-      check(d3.st.length === 3 && d3.st[2].fn === dUsers[0] && !d3.st[2].data && d3.st[1].data
+      check(d3.st.length === L + 2 && d3.st[L + 1].fn === dUsers[0] && !d3.st[L + 1].data && d3.st[L].data
             && nm.some(([off, , , name, kind, w]) => off === d3.rd.index && kind === "field" && name === dF.fact.name && (!dWrite || w)),
             `${dUsers[0]}, from the links of the field: its card, laid on the class card, read where it ${dWrite ? "assigns" : "names"} ${dF.fact.name}`);
       await layoutRight();
@@ -786,15 +845,15 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
       const d4 = await press("Escape");
       await settled();
       const dF4 = await ev(() => window.maquette.field());
-      check(d4.st.length === 2 && d4.st[1].data && dF4.k === dF.k, "Escape: back on the class card, on the field");
+      check(d4.st.length === L + 1 && d4.st[L].data && dF4.k === dF.k, "Escape: back on the class card, on the field");
     }
     await page.keyboard.press(" ");
     await page.waitForTimeout(600);
     check(!(await ev(() => document.getElementById("playstate").classList.contains("play"))), "space on a data card: the walk stops at once");
     const d5 = await press("Escape");
     await settled();
-    check(d5.st.length === 1 && d5.rd.line === dLine.rd.line && d5.st[0].cursor === dLine.st[0].cursor && !d5.st[0].done,
-          "Escape again: back on the entry, at the line of the name, its cursor untouched");
+    check(d5.st.length === L && d5.rd.line === dLine.rd.line && d5.st[L - 1].cursor === dLine.st[L - 1].cursor && d5.st[L - 1].done === dLine.st[L - 1].done,
+          "Escape again: back on the card that names it, at the line of the name, its cursor untouched");
     await layoutRight();
     const dEnd = await R();
     for (let t = dEnd.t; t > d0.t; t--) await page.keyboard.press("Control+z");
@@ -802,7 +861,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     for (let t = d0.t; t < dEnd.t; t++) await page.keyboard.press("Control+Shift+Z");
     check((await sig()) === dEnd.sig, "Ctrl+Shift+Z: the data replayed");
     await layoutRight();
-  } else console.log("no data in this model (" + info.format + "): the data cards not judged");
+  } else if (!hasData) console.log("no data in this model (" + info.format + "): the data cards not judged");
 
   // On a wide table, a card is 120 columns of code wide: a text no wider fits in it.
   {
@@ -819,11 +878,10 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     await settled();
   }
 
-  // The keys, from the start of the walk.
-  for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
-  await rest();
-  await settled();
-  let lineMoves = 0, callMoves = 0, sameLine = 0, skipped = 0;
+  // The keys. First on a card with comment lines in bubbles between two lines
+  // shown, a first line without a call and a line with several calls: up and
+  // down, in bubbles and with the comments in place; right and left.
+  let lineMoves = 0, callMoves = 0, sameLine = 0, skipped = 0, commentSkips = 0;
   // Up or down to the end, one line shown at a time; the walk and the time stay.
   const lineWalk = async (dir) => {
     let a = await R();
@@ -874,138 +932,162 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     }
     return null;
   };
-  // In bubbles, then with the comments in place: every line in turn.
-  let r0 = await lineWalk(1);
-  r0 = await lineWalk(-1);
-  check(r0.rd.index === r0.shown[0], "back up on the first line");
-  const commentSkips = skipped;
-  await page.keyboard.press("b");
-  await settled();
-  skipped = 0;
-  r0 = await lineWalk(1);
-  check(skipped === 0 && r0.shown.length === (await ev(() => window.maquette.noteInfo().lines)), "comments in place: every line in turn");
-  await lineWalk(-1);
-  await page.keyboard.press("b");
-  await settled();
-  // Enter on a line without a call: nothing; right: to the first call.
-  r0 = await R();
-  let r1 = r0.rd.step === null ? await press("Enter") : r0;
-  check(r1.sig === r0.sig && r1.t === r0.t && !r1.choosing, "Enter on a line without a call: nothing");
-  r1 = await press("ArrowRight");
-  check(r1.rd.step === 0, "right from the first line: the first call");
-  // Right to the last call of the entry (two of them on one line), left to the first.
-  const nRoot = Number((/sur (\d+)/.exec(r1.progress) || [0, 0])[1]);
-  r1 = await callWalk(1);
-  check(r1.rd.step === nRoot - 1, `right to the last call of the entry (${r1.rd.step + 1} of ${nRoot})`);
-  r1 = await callWalk(-1);
-  check(r1.rd.step === 0, "left to the first call of the entry");
-  // To the virtual call of the entry, into it by the chooser: Escape closes the
-  // chooser alone; down and Enter take the second method, Ctrl+Z undoes it, 1 the first.
-  for (let g = 0; g < 50 && r1.rd.name !== "compileMultiSignal"; g++) r1 = await press("ArrowRight");
-  let r2 = await press("Enter");
-  let forked = false;
-  if (r2.choosing) {
-    forked = true;
-    const methods = r2.choosing;
-    check(methods.length > 1, `a virtual call: a choice among its methods (${methods.length})`);
-    r2 = await press("Escape");
-    check(!r2.choosing && r2.sig === r1.sig && r2.st.length === 1, "Escape closes the chooser, and only it");
-    await press("Enter");
-    await press("ArrowDown");
-    r2 = await press("Enter");
-    check(r2.st.length === 2 && r2.st[1].fn === methods[1], `down and Enter: the second method (${r2.st[1] && r2.st[1].fn})`);
-    r2 = await press("Control+z");
-    check(r2.sig === r1.sig, "Ctrl+Z: back before the call");
-    await press("Enter");
-    r2 = await press("1");
-    check(r2.st.length === 2 && r2.st[1].fn === methods[0], "1: the first method");
+  const linesFound = await seek("lines", "a card with comment lines in bubbles between its lines, a first line without a call and a line with several calls", DEEP,
+    async () => {
+      const ls = await drawnLines();
+      return ls.length > 0 && ls[0][1] === 0 && ls.some(([, c]) => c > 1) && ls.some(([i], j) => j > 0 && i - ls[j - 1][0] > 1);
+    });
+  if (linesFound) {
+    await rest();
+    await settled();
+    // In bubbles, then with the comments in place: every line in turn.
+    let r0 = await lineWalk(1);
+    r0 = await lineWalk(-1);
+    check(r0.rd.index === r0.shown[0], "back up on the first line");
+    commentSkips = skipped;
+    await page.keyboard.press("b");
+    await settled();
+    skipped = 0;
+    r0 = await lineWalk(1);
+    check(skipped === 0 && r0.shown.length === (await ev(() => window.maquette.noteInfo().lines)), "comments in place: every line in turn");
+    await lineWalk(-1);
+    await page.keyboard.press("b");
+    await settled();
+    // Enter on a line without a call: nothing; right: to the first call.
+    r0 = await R();
+    let r1 = r0.rd.step === null ? await press("Enter") : r0;
+    check(r1.sig === r0.sig && r1.t === r0.t && !r1.choosing, "Enter on a line without a call: nothing");
+    r1 = await press("ArrowRight");
+    check(r1.rd.step === 0, "right from the first line: the first call");
+    // Right to the last call of the card (several of them on one line), left to the first.
+    const nRoot = Number((/sur (\d+)/.exec(r1.progress) || [0, 0])[1]);
+    r1 = await callWalk(1);
+    check(r1.rd.step === nRoot - 1, `right to the last call of the card (${r1.rd.step + 1} of ${nRoot})`);
+    r1 = await callWalk(-1);
+    check(r1.rd.step === 0, "left to the first call of the card");
   }
-  check(forked, "a virtual call to choose on the way");
-  await settled();
-  // In the callee: right to the last call, left to the first.
-  r2 = await R();
-  const n = Number((/sur (\d+)/.exec(r2.progress) || [0, 0])[1]);
-  r2 = await callWalk(1);
-  check(r2.rd.step === n - 1, `right to the last call (${r2.rd.step + 1} of ${n})`);
-  r2 = await callWalk(-1);
-  check(r2.rd.step === 0, "left to the first call");
-  // From a line without a call: right to the first call after it, left to the last before.
-  const bare = await toBare();
-  if (bare) {
-    const l = bare.rd.line;
-    const a = await press("ArrowRight");
-    const b = await press("ArrowLeft");
-    check(a.rd.line > l && b.rd.line < l && b.rd.step === a.rd.step - 1, `right from line ${l}: the first call after it (${a.rd.line})`);
-    let c = await R();
-    for (let g = 0; g < 400 && c.rd.line !== l; g++) c = await press("ArrowDown");
-    const d = await press("ArrowLeft");
-    const e = await press("ArrowRight");
-    check(c.rd.line === l && d.rd.line < l && e.rd.line > l && e.rd.step === d.rd.step + 1, `left from line ${l}: the last call before it (${d.rd.line})`);
-    if (await toBare()) {
-      const f = await press("Enter");
-      check(f.sig === e.sig && !f.choosing, "Enter on a line without a call: nothing");
+  // The first virtual call: Enter offers a choice among its methods; Escape
+  // closes the chooser alone; down and Enter take the second method, Ctrl+Z
+  // undoes it, 1 the first.
+  let forked = false;
+  if (await seek("chooser", "a virtual call", DEEP, null)) {
+    await rest();
+    await settled();
+    const r1 = await R(), L = r1.st.length;
+    let r2 = await press("Enter");
+    if (r2.choosing) {
+      forked = true;
+      const methods = r2.choosing;
+      check(methods.length > 1, `a virtual call: a choice among its methods (${methods.length})`);
+      r2 = await press("Escape");
+      check(!r2.choosing && r2.sig === r1.sig && r2.st.length === L, "Escape closes the chooser, and only it");
+      await press("Enter");
+      await press("ArrowDown");
+      r2 = await press("Enter");
+      check(r2.st.length === L + 1 && r2.st[L].fn === methods[1], `down and Enter: the second method (${r2.st[L] && r2.st[L].fn})`);
+      r2 = await press("Control+z");
+      check(r2.sig === r1.sig, "Ctrl+Z: back before the call");
+      await press("Enter");
+      r2 = await press("1");
+      check(r2.st.length === L + 1 && r2.st[L].fn === methods[0], "1: the first method");
     }
   }
-  check(!!bare, "a line without a call in the callee");
-  // Enter on the line of a call: into it, the cursor of the caller on it; Escape
-  // back there, the call walked; a line moved, then Ctrl+Z: the line of the cursor again.
-  r2 = await press("ArrowLeft");                   // from the line without a call: the call before it
-  if (r2.rd.step === null) r2 = await press("ArrowRight");
-  const k = r2.rd.step;
-  let r3 = await press("Enter");
-  if (r3.choosing) r3 = await press("1");
-  check(r3.st.length === r2.st.length + 1 && r3.st[r3.st.length - 2].cursor === k, "Enter: into the call of the line");
-  await settled();
-  r3 = await press("Escape");
-  check(r3.st.length === r2.st.length && r3.st[r3.st.length - 1].cursor === k && r3.st[r3.st.length - 1].done && r3.rd.step === k,
-        "Escape: back on the line of the call, walked");
-  await settled();
-  await press("ArrowDown");
-  const moved = await press("ArrowDown");
-  let r4 = await press("Control+z");
-  check(r4.st.length === r3.st.length + 1, "Ctrl+Z: back in the call");
-  r4 = await press("Control+Shift+Z");
-  check(r4.sig === r3.sig && r4.rd.index === r3.rd.index && r4.rd.step === k,
-        `Ctrl+Shift+Z: the move replayed, the line of the call read again (not ${moved.rd.line})`);
+  check(forked, "a virtual call: Enter offers a choice among its methods");
+  // Then on a card with a line without a call between two calls: right to the
+  // last call, left to the first; from that line, right to the first call after
+  // it, left to the last before it; Enter into a call and out; the gamepad.
+  const bareFound = await seek("bare", "a card with a line without a call between two calls", DEEP, async () => {
+    const ls = await drawnLines(), first = ls.findIndex(([, c]) => c > 0), last = ls.map(([, c]) => c > 0).lastIndexOf(true);
+    return first >= 0 && ls.slice(first + 1, last).some(([, c]) => c === 0);
+  });
+  if (bareFound) {
+    await rest();
+    await settled();
+    let r2 = await R();
+    const n = Number((/sur (\d+)/.exec(r2.progress) || [0, 0])[1]);
+    r2 = await callWalk(1);
+    check(r2.rd.step === n - 1, `right to the last call (${r2.rd.step + 1} of ${n})`);
+    r2 = await callWalk(-1);
+    check(r2.rd.step === 0, "left to the first call");
+    // From a line without a call: right to the first call after it, left to the last before.
+    const bare = await toBare();
+    if (bare) {
+      const l = bare.rd.line;
+      const a = await press("ArrowRight");
+      const b = await press("ArrowLeft");
+      check(a.rd.line > l && b.rd.line < l && b.rd.step === a.rd.step - 1, `right from line ${l}: the first call after it (${a.rd.line})`);
+      let c = await R();
+      for (let g = 0; g < 400 && c.rd.line !== l; g++) c = await press("ArrowDown");
+      const d = await press("ArrowLeft");
+      const e = await press("ArrowRight");
+      check(c.rd.line === l && d.rd.line < l && e.rd.line > l && e.rd.step === d.rd.step + 1, `left from line ${l}: the last call before it (${d.rd.line})`);
+      if (await toBare()) {
+        const f = await press("Enter");
+        check(f.sig === e.sig && !f.choosing, "Enter on a line without a call: nothing");
+      }
+    }
+    check(!!bare, "a line without a call, between two calls");
+    // Enter on the line of a call: into it, the cursor of the caller on it; Escape
+    // back there, the call walked; a line moved, then Ctrl+Z: the line of the cursor again.
+    r2 = await press("ArrowLeft");                   // from the line without a call: the call before it
+    if (r2.rd.step === null) r2 = await press("ArrowRight");
+    const k = r2.rd.step;
+    let r3 = await press("Enter");
+    if (r3.choosing) r3 = await press("1");
+    check(r3.st.length === r2.st.length + 1 && r3.st[r3.st.length - 2].cursor === k, "Enter: into the call of the line");
+    await settled();
+    r3 = await press("Escape");
+    check(r3.st.length === r2.st.length && r3.st[r3.st.length - 1].cursor === k && r3.st[r3.st.length - 1].done && r3.rd.step === k,
+          "Escape: back on the line of the call, walked");
+    await settled();
+    await press("ArrowDown");
+    const moved = await press("ArrowDown");
+    let r4 = await press("Control+z");
+    check(r4.st.length === r3.st.length + 1, "Ctrl+Z: back in the call");
+    r4 = await press("Control+Shift+Z");
+    check(r4.sig === r3.sig && r4.rd.index === r3.rd.index && r4.rd.step === k,
+          `Ctrl+Shift+Z: the move replayed, the line of the call read again (not ${moved.rd.line})`);
+    // The gamepad, standard mapping: the cross as the arrows, A, B, X, Y.
+    await settled();
+    await ev(() => {
+      const pad = { buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+      window.__pad = pad;
+      Object.defineProperty(navigator, "getGamepads", { value: () => [pad], configurable: true });
+      window.dispatchEvent(new Event("gamepadconnected"));
+    });
+    const frames = () => ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const button = async (i) => {
+      await ev((j) => { window.__pad.buttons[j].pressed = true; }, i);
+      await frames();
+      await ev((j) => { window.__pad.buttons[j].pressed = false; }, i);
+      await frames();
+      return R();
+    };
+    const g0 = await R();
+    const g1 = await button(13);
+    check(g1.t === g0.t && g1.sig === g0.sig && g1.rd.index !== g0.rd.index, "gamepad, down: one line, not a move in time");
+    // Left, right, left: a call before, the next one (unless it was the last), the one before again.
+    const g2 = await button(14);
+    const last = g2.rd.step === Number((/sur (\d+)/.exec(g2.progress) || [0, 0])[1]) - 1;
+    const g2b = await button(15);
+    const g3 = await button(14);
+    check(g2.rd.step !== null && (last ? g2b.sig === g2.sig : g2b.rd.step === g2.rd.step + 1 && g2b.t === g2.t + 1)
+          && (g2b.rd.step === 0 ? g3.sig === g2b.sig : g3.rd.step === g2b.rd.step - 1 && g3.t === g2b.t + 1),
+          `gamepad, left and right: from call to call (${g2.rd.step}, ${g2b.rd.step}, ${g3.rd.step})`);
+    let g4 = await button(0);
+    if (g4.choosing) g4 = await button(0);
+    check(g4.st.length === g3.st.length + 1, "gamepad, A: into the call");
+    await settled();
+    const g5 = await button(1);
+    check(g5.st.length === g3.st.length && g5.st[g5.st.length - 1].done, "gamepad, B: out of it");
+    const g6 = await button(2);
+    const g7 = await button(3);
+    check(g6.t === g5.t - 1 && g7.sig === g5.sig, "gamepad, X and Y: back and forward in time");
+  }
   check(sameLine > 0, `right and left on a line with several calls (${sameLine})`);
   check(commentSkips > 0, `comment lines skipped in bubbles (${commentSkips})`);
-  // The gamepad, standard mapping: the cross as the arrows, A, B, X, Y.
-  await settled();
-  await ev(() => {
-    const pad = { buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
-    window.__pad = pad;
-    Object.defineProperty(navigator, "getGamepads", { value: () => [pad], configurable: true });
-    window.dispatchEvent(new Event("gamepadconnected"));
-  });
-  const frames = () => ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const button = async (i) => {
-    await ev((j) => { window.__pad.buttons[j].pressed = true; }, i);
-    await frames();
-    await ev((j) => { window.__pad.buttons[j].pressed = false; }, i);
-    await frames();
-    return R();
-  };
-  const g0 = await R();
-  const g1 = await button(13);
-  check(g1.t === g0.t && g1.sig === g0.sig && g1.rd.index !== g0.rd.index, "gamepad, down: one line, not a move in time");
-  // Left, right, left: a call before, the next one (unless it was the last), the one before again.
-  const g2 = await button(14);
-  const last = g2.rd.step === Number((/sur (\d+)/.exec(g2.progress) || [0, 0])[1]) - 1;
-  const g2b = await button(15);
-  const g3 = await button(14);
-  check(g2.rd.step !== null && (last ? g2b.sig === g2.sig : g2b.rd.step === g2.rd.step + 1 && g2b.t === g2.t + 1)
-        && (g2b.rd.step === 0 ? g3.sig === g2b.sig : g3.rd.step === g2b.rd.step - 1 && g3.t === g2b.t + 1),
-        `gamepad, left and right: from call to call (${g2.rd.step}, ${g2b.rd.step}, ${g3.rd.step})`);
-  let g4 = await button(0);
-  if (g4.choosing) g4 = await button(0);
-  check(g4.st.length === g3.st.length + 1, "gamepad, A: into the call");
-  await settled();
-  const g5 = await button(1);
-  check(g5.st.length === g3.st.length && g5.st[g5.st.length - 1].done, "gamepad, B: out of it");
-  const g6 = await button(2);
-  const g7 = await button(3);
-  check(g6.t === g5.t - 1 && g7.sig === g5.sig, "gamepad, X and Y: back and forward in time");
   console.log(`keys: ${lineMoves} lines, ${callMoves} calls (${sameLine} on the same line), ${commentSkips} skips of comment lines`);
+  console.log(`starting cards: ${starts.join("; ")}`);
 
   // B: the comments in place again, every line of the body; and back.
   await page.keyboard.press("b");
