@@ -49,20 +49,28 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .card.under .title { background: #f1f1f5; }
 .card.under:hover { box-shadow: 0 0 0 2px var(--gold), 0 6px 20px rgba(0,0,0,0.18); }
 .card.on-hidden:hover { box-shadow: 0 0 0 2px var(--gold), var(--edges), 0 6px 20px rgba(0,0,0,0.18); }
-/* a card below comes up whole while the pointer rests on its top band */
-.card.under.peek { z-index: 1000 !important; }
-/* the table: copies pinned where one puts them, over the page */
-#table { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
-#table .card { pointer-events: auto; }
-.card.pinned { transition: box-shadow 200ms; resize: both; overflow: hidden; min-width: 320px; min-height: 200px;
-               box-shadow: 0 8px 26px rgba(0,0,0,0.20); border-color: #b9b9c2; }
-.card.pinned.dragging { box-shadow: 0 26px 60px rgba(0,0,0,0.30); }
-.card.pinned .title { background: #f4f1e6; cursor: grab; }
-.card.pinned.dragging .title { cursor: grabbing; }
+/* a card below comes up whole while the pointer rests on its top band: over the
+   pile, under the cards laid on the table (z-index from 200) */
+.card.under.peek { z-index: 190 !important; }
+/* a card laid out of the pile, where it was put, over the pile: moved by its
+   band, resized by its corner; visited once the walk has left its function */
 .card .title { user-select: none; touch-action: none; }
+.card.top .title { cursor: grab; }
+.card.placed { transition: box-shadow 200ms; resize: both; overflow: hidden; min-width: 320px; min-height: 200px;
+               box-shadow: 0 8px 26px rgba(0,0,0,0.20); border-color: #b9b9c2; }
+.card.placed.under { cursor: auto; }
+.card.placed.under:hover { box-shadow: 0 8px 26px rgba(0,0,0,0.20); }
+.card.placed .title { background: #f4f1e6; cursor: grab; }
+.card.placed.dragging { box-shadow: 0 26px 60px rgba(0,0,0,0.30); }
+.card.placed.dragging .title { cursor: grabbing; }
+.card.visited { border-color: #cfcfd6; box-shadow: 0 4px 14px rgba(0,0,0,0.14); }
+.card.visited .title { background: #ececef; }
+.card.visited pre { opacity: 0.8; }
+.card.visited .ln a.call { color: inherit; border-bottom-color: transparent; cursor: text; }   /* no longer links */
 .card .title .pin { flex: none; align-self: center; font-size: 0.7rem; color: #6b5400; background: #f6ecc5;
                     border: 1px solid #e3d39b; border-radius: 9px; padding: 0 0.45rem; }
-#table .card .close { display: inline-block; }      /* a copy closes freely */
+.card .title .pin:empty { display: none; }
+.card.visited .title .pin { color: #4a4a52; background: #e2e2e8; border-color: #cbcbd3; }
 #tablebar[hidden] { display: none; }
 .card.leaving { pointer-events: none; }
 .card .title { display: flex; gap: 0.7rem; align-items: baseline; margin: -0.4rem -0.7rem 0; padding: 0.35rem 0.7rem 0.25rem;
@@ -83,6 +91,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 25rem; grid-template
 .card .title .close:hover { background: #ececf1; border-color: #d4d4db; color: #222; }
 .card .title .close:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .card:not(.top) .close, .card.root .close { display: none; }
+#pile .card.visited .close { display: inline-block; }   /* a visited card is taken away by its cross */
 .bar { height: 3px; background: #dedee3; border-radius: 2px; margin: 0.25rem 0; flex: none; }
 .bar > div { height: 100%; background: var(--gold); border-radius: 2px; }
 .why { color: #333; font-family: Georgia, serif; font-size: 0.85rem; }
@@ -156,7 +165,7 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 /* the chooser of a virtual call */
 .overlay { position: fixed; top: 5rem; left: 50%; transform: translateX(-50%); width: 38rem; max-width: 92vw;
            background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,0.2);
-           padding: 0.7rem 0.9rem; border-radius: 8px; z-index: 10; font-size: 0.88rem; max-height: 75vh; overflow-y: auto; }
+           padding: 0.7rem 0.9rem; border-radius: 8px; z-index: 5000; font-size: 0.88rem; max-height: 75vh; overflow-y: auto; }
 .overlay h2 { font-size: 1rem; margin: 0 0 0.3rem; }
 .overlay ol { padding-left: 1.6rem; margin: 0.4rem 0; }
 .overlay li { padding: 0.2rem 0.3rem; cursor: pointer; border-radius: 3px; }
@@ -175,5 +184,5 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 }
 @media (prefers-reduced-motion: reduce) {
   .nudge { animation: none; }
-  .card, .card.buried, #pile { transition: none; }
+  .card, .card.buried, .card.placed, #pile { transition: none; }
 }

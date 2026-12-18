@@ -13,9 +13,9 @@
   <p id="source"></p>
   <p class="keys">→ pas suivant · ↓ entrer dans l'appel · ↑ ou × sortir de la fonction · ← revenir en arrière (Maj+→ refaire) ·
     Espace lecture automatique · + − profondeur de la lecture · 1–9 choisir une méthode ·
-    glisser une bande, ou P : une copie sur la table ·
+    glisser une bande : déplacer la carte · R ranger ·
     B <button id="bubbles" type="button" class="switch" title="les commentaires dans le code, ou à part, dans des bulles (B)"></button>
-    <span id="tablebar" hidden>· <span id="tablecount"></span> <button id="unpin" type="button" class="switch">les retirer</button></span></p>
+    <span id="tablebar" hidden>· <span id="tablecount"></span> <button id="tidy" type="button" class="switch" title="remettre les cartes du parcours dans la pile, retirer les visitées (R)">ranger</button></span></p>
   <p class="warning">Simulation sur le texte : les conditions ne sont pas évaluées, et un appel virtuel n'est résolu que si
     la classe de l'objet est connue ; sinon c'est au lecteur de choisir. L'exécution réelle viendra de l'instrumentation.</p>
 </header>
@@ -23,7 +23,6 @@
   <section id="stage" aria-label="la pile des appels"><div id="pile"></div></section>
   <aside id="sheet" aria-label="le pas au curseur"></aside>
   <section id="trail" aria-label="le parcours"></section>
-  <div id="table" aria-label="la table : les copies épinglées"></div>
 </main>
 <div id="chooser" class="overlay" hidden></div>
 <script>const ARIANE_EMBEDDED_MODEL = /*__ARIANE_MODEL__*/null;</script>
