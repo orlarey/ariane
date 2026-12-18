@@ -64,7 +64,7 @@ construire :
 cmake -S FAUST/build -B /tmp/faust-cc -C FAUST/build/backends/regular.cmake -C extract/faust-targets.cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang
 ```
 
-Indexer le code (un peu plus de deux minutes sur quatre cœurs), puis construire le modèle et la
+Indexer le code (un peu plus de trois minutes sur quatre cœurs), puis construire le modèle et la
 page :
 
 ```bash
@@ -75,14 +75,22 @@ python3 extract/codeindex.py --compile-commands /tmp/faust-cc/compile_commands.j
 python3 extract/codemodel.py --index index.json --root FAUST --link https://github.com/grame-cncm/faust/blob/COMMIT/ --describe "faust BRANCHE COMMIT" --out code.json --html ariane-code.html
 ```
 
-L'index (`ariane-code/1`) garde, pour chaque fonction du projet, ses appels dans l'ordre du texte,
-leurs gardes et son commentaire ; pour chaque classe, sa place, son commentaire, ses bases et ses
-champs (nom, type tel qu'il est écrit, ligne) ; les variables globales (`gGlobal`) ; et, dans chaque
-corps, les références aux champs, aux variables globales et aux classes, marquées écrites quand le
-texte les affecte (`=`, affectation composée, `++`, `--`). Rien n'y est déduit. Le modèle
-(`ariane-model/2`) en garde la tranche : les fonctions atteintes depuis l'entrée, les classes
-qu'elles nomment ou dont elles touchent un champ, avec leurs bases, et pour chaque champ les
-fonctions de la tranche qui l'écrivent et celles qui le lisent.
+L'index (`ariane-code/2`) garde, pour chaque fonction du projet, ses appels dans l'ordre du texte,
+leurs gardes et son commentaire ; pour chaque classe, sa place, son commentaire, ses bases, ses
+champs (nom, type tel qu'il est écrit, ligne) et ses méthodes ; les variables globales (`gGlobal`),
+les typedefs, les énumérations et leurs constantes, les macros ; et, pour chaque fichier du projet,
+tous les noms que libclang résout en une déclaration du projet, avec ce qu'ils désignent, marqués
+écrits quand le texte les affecte (`=`, affectation composée, `++`, `--`). Rien n'y est déduit. Le
+modèle (`ariane-model/3`) en garde la tranche, fermée par les noms : les fonctions atteintes depuis
+l'entrée, puis le texte de la définition de tout ce qu'un texte gardé nomme (fonctions hors de la
+tranche ou de l'infrastructure, classes et leurs bases, typedefs, énumérations, variables
+globales, macros), les lignes de chaque fichier écrites une fois, et pour chaque champ les
+fonctions de la tranche qui l'écrivent et celles qui le lisent. Le juge `tests/liens.py` vérifie
+que chaque nom de ces textes mène bien à sa définition :
+
+```bash
+python3 tests/liens.py --model code.json --compile-commands /tmp/faust-cc/compile_commands.json --root FAUST --jobs 4
+```
 
 `--link` fait des emplacements des liens vers les lignes sur GitHub. `--entry` choisit une autre
 fonction de départ que `main`. `extract/infrastructure.txt` dit ce qui n'est pas un pas : les
@@ -142,7 +150,8 @@ web/             la page statique : index.html, ariane.css, ariane.js
 maquettes/       des manières de voir essayées sur un bout du compilateur : pile/ (la table à cartes)
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
-                 navigation.js (la navigation), pile.js (la maquette de la pile)
+                 liens.py (la systématicité des liens), navigation.js (la navigation),
+                 pile.js (la maquette de la pile)
 ```
 
 ## Tests

@@ -15,7 +15,8 @@
 //
 // The page reads two models. The phase model (ariane-model/0, extract/timetree.py)
 // is the tree of the -time markers, written out. The code model (ariane-model/1,
-// or /2 which adds the data and which this page reads as /1; extract/codemodel.py) holds the functions reachable from the entry point; the
+// or /2 which adds the data, or /3 which closes it under the names; this page
+// reads them as /1; extract/codemodel.py) holds the functions reachable from the entry point; the
 // tree of the text is too wide to be written out (every call unfolds the body of
 // its callee), so the page builds it on demand. Both are offered to the rest of
 // the page as the same lazy tree: a root, and children(n), computed once and kept.
@@ -208,6 +209,7 @@
       search(q) {
         const byName = [], byWord = [];
         F.forEach((f, i) => {
+          if (i >= (m.source.functions || F.length)) return;      // ariane-model/3: the slice only
           if (f.q.toLowerCase().includes(q)) byName.push(i);
           else if (f.c && f.c.toLowerCase().includes(q)) byWord.push(i);
         });
@@ -896,10 +898,22 @@
 
   // ---- loading -------------------------------------------------------------------------------
   function start(m) {
-    const code = m && (m.format === "ariane-model/1" || m.format === "ariane-model/2");
+    const code = m && /^ariane-model\/[123]$/.test(m.format);
     if (!m || (m.format !== "ariane-model/0" && !code)) {
-      showLoader("Ce fichier n'est pas un modèle Ariane (format ariane-model/0, /1 ou /2).");
+      showLoader("Ce fichier n'est pas un modèle Ariane (format ariane-model/0, /1, /2 ou /3).");
       return;
+    }
+    if (m.src) {        // ariane-model/3: the lines of the files are written once; each body takes its own
+      const runs = new Map();
+      for (const [fi, first, lines] of m.src) {
+        if (!runs.has(fi)) runs.set(fi, []);
+        runs.get(fi).push([first, lines]);
+      }
+      for (const f of m.functions) {
+        if (f.x) continue;
+        const run = (runs.get(f.f) || []).find(([first, lines]) => f.l >= first && f.e < first + lines.length);
+        f.x = run ? run[1].slice(f.l - run[0], f.e - run[0] + 1) : [];
+      }
     }
     $("loader").hidden = true;
     model = m;

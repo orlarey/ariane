@@ -33,7 +33,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
    Only the last five are shown: the deeper ones are hidden under the deepest card
    shown, which draws their paper edges (--edges) and says how many there are. */
 #pile { position: relative; transition: height 200ms; }
-.card { position: absolute; left: 0; top: 0; width: calc(100% - var(--shift, 0px)); height: var(--card-h);
+/* a card is as wide as 120 columns of code (--card-w, set by the script), or the table when narrower */
+.card { position: absolute; left: 0; top: 0; width: min(calc(100% - var(--shift, 0px)), var(--card-w, 100%)); height: var(--card-h);
         display: flex; flex-direction: column; background: var(--card); border: 1px solid #c9c9cf;
         border-radius: 8px; padding: 0.4rem 0.7rem 0.6rem; box-shadow: 0 2px 10px rgba(0,0,0,0.12);
         transition: left 200ms, top 200ms, box-shadow 200ms, opacity 200ms, visibility 0s;
@@ -66,6 +67,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
                border-radius: 8px 8px 0 0; min-height: 1.4rem; white-space: nowrap; overflow: hidden; }
 .card .title .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
 .card.top .title .name { font-size: 1.05rem; }
+.card .title .file { flex: 0 1 auto; min-width: 4rem; color: var(--muted); font: 11.5px ui-monospace, Menlo, Consolas, monospace;
+                     overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .card .title .where { color: #7a5c00; font: 11.5px ui-monospace, Menlo, Consolas, monospace; overflow: hidden;
                       text-overflow: ellipsis; }
 .card .title .progress { margin-left: auto; color: var(--muted); font-size: 0.75rem; }
@@ -83,16 +86,12 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .bar { height: 3px; background: #dedee3; border-radius: 2px; margin: 0.25rem 0; flex: none; }
 .bar > div { height: 100%; background: var(--gold); border-radius: 2px; }
 .why { color: #333; font-family: Georgia, serif; font-size: 0.85rem; }
-.why.missing { color: var(--missing); font-style: italic; font-family: inherit; font-size: 0.8rem; }
 .card .why { white-space: pre-wrap; max-height: 5.5rem; overflow-y: auto; margin: 0.2rem 0; flex: none; }
-/* the pourquoi of a card: a post-it stuck at its top, like the bubbles of the lines */
+/* the comment that goes with a card: a post-it stuck at its top, like the bubbles of the lines */
 .postit { flex: none; align-self: flex-start; max-width: 86%; max-height: 6.2rem; overflow-y: auto; margin: 0.3rem 0 0.15rem;
           box-sizing: border-box; padding: 0.3rem 0.6rem 0.4rem; white-space: pre-wrap;
           font: 12.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #2b2b2b;
           background: #fffdf4; border: 1px solid #e3d39b; border-radius: 8px; box-shadow: 0 3px 10px rgba(0,0,0,0.10); }
-.postit .head { font-size: 0.72rem; color: #8a7433; }
-.postit.missing { background: #fff6f6; border-color: #e7b9b9; color: #8b2f2f; }
-.postit.missing .head { color: var(--missing); font-style: italic; }
 .badges { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.2rem 0; flex: none; }
 .badge { font-size: 0.72rem; border-radius: 3px; padding: 0.05rem 0.35rem; background: #eef1f8; color: #334; }
 .badge.guess { background: #fdf0d5; color: #6b4e00; }
@@ -110,18 +109,33 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .ln a.call.done { color: #8a8a8f; border-bottom-color: #c7c7cc; }
 .ln a.call.here { font-weight: 700; background: #ffe17a; }
 .ln a.call:hover { background: #e8f0fe; }
-/* the data named in a body (fields, global variables, classes), in their own colour;
-   a name assigned there underlined in full. A link opens the card of its class. */
-.ln .data { color: #7b3fa0; }
-.ln a.data { text-decoration: none; border-bottom: 1px dotted #7b3fa0; cursor: pointer; }
-.ln a.data.write { border-bottom: 2px solid #7b3fa0; }
-.ln a.data:hover { background: #f3e8fa; }
-/* a data card: the declaration of a class, its fields for steps */
+/* every name that leads to a definition, in the colour of what it names: the data
+   (fields, global variables) and the types (classes, typedefs, enumerations) in
+   violet, the functions named without being called in blue, dashed, the constants
+   and the macros in teal; a local variable or a parameter stays as it is, a link
+   that shows itself under the pointer. A name assigned there is underlined in full. */
+.ln .name { text-decoration: none; color: inherit; }
+.ln a.name { cursor: pointer; }
+.ln .name.k-field, .ln .name.k-var, .ln .name.k-class, .ln .name.k-typedef, .ln .name.k-enum, .ln .name.k-method {
+  color: #7b3fa0; border-bottom: 1px dotted #b48fcf; }
+.ln .name.k-fn { color: #2a5db0; border-bottom: 1px dashed #8eaee0; }
+.ln .name.k-const, .ln .name.k-macro { color: #0b6e75; border-bottom: 1px dotted #7fb8bd; }
+.ln .name.k-local:hover { border-bottom: 1px dotted #999; }
+.ln .name.write { border-bottom-width: 2px; border-bottom-style: solid; }
+.ln .name.k-local.write { border-bottom: none; }
+.ln a.name:hover { background: #f0ecf6; }
+.ln .cm .name { color: inherit; border: none; }
+/* a declaration card: a class (its fields for steps), a typedef, an enumeration, a
+   global variable, a macro */
 .card.data { background: #fcf9fe; border-color: #cdb8dc; }
 .card.data.under .title { background: #f2ebf8; }
 .card.data pre { background: #fdfbfe; }
 .card .title .kind { flex: none; align-self: center; font-size: 0.68rem; color: #fff; background: #7b3fa0;
                      border-radius: 3px; padding: 0.02rem 0.35rem; }
+.card .title .kind.out { background: #8a8a93; }
+/* the width of 120 columns of code, measured by the script */
+.measure { position: absolute; visibility: hidden; white-space: pre; margin: 0; padding: 0; border: 0;
+           font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; }
 .ln a.call.field { color: #7b3fa0; border-bottom-color: #7b3fa0; }
 .ln a.call.field.here { background: #ead7f5; }
 
@@ -140,35 +154,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
                background: #f6f1df; border-radius: 3px; padding: 0.05rem 0.3rem; margin: 0.15rem 0; }
 .leader { position: absolute; z-index: 1; height: 0; border-top: 1px dotted #c9a73a; pointer-events: none; }
 .bubble[hidden], .leader[hidden] { display: none; }
-/* the post-it of the line read, on the card at the front: the call on the line
-   (where it goes, why, its steps, its conditions; the methods of a virtual call),
-   then the comments of the line */
-.bubble .call .head { color: #0b57d0; }
-.bubble .call .fn { margin: 0.1rem 0 0.15rem; }
-.bubble .call .why { font-size: 0.82rem; }
-.bubble .call .steps { margin: 0.15rem 0 0; font-size: 0.75rem; color: var(--muted); }
-.bubble .call .if { margin-top: 0.25rem; font-size: 0.72rem; color: #7a5c00; }
-.bubble .call .absent { margin: 0.2rem 0 0; font-size: 0.75rem; }
-.bubble .alts { margin: 0.2rem 0; padding-left: 1.4rem; }
-.bubble .alts li.alt { cursor: pointer; }
-.bubble .alts li.alt:hover { text-decoration: underline; }
-.bubble .call + .comment, .bubble .call + .data, .bubble .data + .comment, .bubble .field + .comment {
-  border-top: 1px dashed #e3d39b; margin-top: 0.35rem; padding-top: 0.3rem; }
-/* the data of the line read, in the post-it; the field of a data card, with the
-   functions that assign it and those that read it */
-.bubble .data .head, .bubble .field .head { color: #7b3fa0; }
-.bubble .field .fn { margin: 0.1rem 0 0.15rem; }
-.bubble .field .type { margin: 0.1rem 0; font-size: 0.78rem; color: var(--muted); }
-.bubble .field .if { margin-top: 0.25rem; font-size: 0.72rem; color: #5d3478; }
-.bubble .field .absent, .bubble .data .absent { margin: 0.2rem 0 0; font-size: 0.75rem; }
-.bubble code { display: inline; }
-.bubble .comment code { display: block; }
-.bubble .refs, .bubble .uses { margin: 0.15rem 0; padding-left: 1.4rem; }
-.bubble .refs li:not(.still), .bubble .uses li { cursor: pointer; }
-.bubble .refs li:not(.still):hover, .bubble .uses li:hover { text-decoration: underline; }
-.bubble .uses { max-height: 8.6rem; overflow-y: auto; font-size: 0.8rem; }
-.bubble .refs code, .bubble .field code { font: 11.5px ui-monospace, Menlo, Consolas, monospace; background: #f6f1df;
-                                         border-radius: 3px; padding: 0 0.2rem; }
+.bubble code { display: block; }
 header .switch { font: inherit; font-size: 0.78rem; padding: 0.05rem 0.45rem; border: 1px solid #c9b46a; border-radius: 10px;
                  background: #fffdf4; color: #6b5400; cursor: pointer; }
 header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9cf; color: #444; }

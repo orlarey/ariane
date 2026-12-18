@@ -26,14 +26,20 @@
 // comment is lost when the comments are put apart in bubbles (every line marked
 // that has some, the bubble of the cursor shown when its line has one, and B
 // gives all the lines back), and a long automatic walk raises no error.
-// The data (a model ariane-model/2): every reference to data of a body drawn
-// where the facts put it, as a link of its own (or under a call at the same
-// place); Shift+Enter or the post-it opens the card of its class, from the front,
-// its cursor on the field named, the post-it of the field saying what the facts
-// say (type, writers, readers); right and left from field to field; a writer or
-// a reader opened from it, read at a line where it uses the field; Escape back to
-// the field, then to the line of the reference, the call at the cursor untouched;
-// the automatic walk stops on a data card; all of it undone and replayed.
+// The names (a model ariane-model/3; with /2, the data named in the bodies):
+// every name of every text leads to its definition (rule Lien); every name of the
+// card at the front drawn where the facts put it, a link when it leads somewhere
+// (or under a call at the same place); a name followed (a click, Shift+Enter, the
+// choice of the links of the line) opens the card of its definition from the
+// front, read at the line of the definition (a field: the card of its class, its
+// cursor on the field), or moves the reading in the card itself (a local); in a
+// class card the functions that assign the field read, then those that read it,
+// are among the links of its line; one of them opened, read at a line where it
+// uses the field; Escape back to the field, then to the line of the name, the
+// call at the cursor untouched; the automatic walk stops on a data card; all of
+// it undone and replayed. No post-it of the line: a bubble holds comments only;
+// the post-it at the top of a card is its comment alone, or nothing; the band
+// names the file; a card is as wide as 120 columns of code, or the table.
 //
 //   node tests/pile.js pile.html
 //
@@ -202,10 +208,11 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   let drags = 0, tidies = 0, merges = 0, clicksByMouse = 0, clicksByPage = 0;
   let closes = 0, deepest = 0, outs = 0, rights = 0;
   // The comments apart: none lost; on the top card, the lines marked, the bubble of the cursor.
-  // The references to data of the card at the front: each drawn where the facts
-  // put it, the name as written, or under a call at the same place.
-  let refChecks = 0, refsSeen = 0;
-  const refsRight = async () => {
+  // The names of the card at the front: each drawn where the facts put it, the
+  // name as written, its kind, whether it is assigned there, a link when it leads
+  // somewhere; or under a call at the same place. No other name drawn.
+  let nameChecks = 0, namesSeen = 0;
+  const namesRight = async () => {
     const r = await ev(() => {
       const card = document.querySelector("#pile .card.top"), at = (a) => {
         const ln = a.closest(".ln"), tx = ln.querySelector(".tx");
@@ -213,16 +220,33 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
         for (const n of tx.childNodes) { if (n === a) break; col += n.textContent.length; }
         return ln.dataset.i + ":" + col;
       };
-      return { all: window.maquette.allRefs(),
-               drawn: [...card.querySelectorAll("pre .ln .data")].map((a) => at(a) + ":" + a.textContent),
+      return { all: window.maquette.names(), drawn: window.maquette.nameLinks(),
+               shown: [...card.querySelectorAll("pre .ln")].map((x) => Number(x.dataset.i)),
                calls: [...card.querySelectorAll("pre .ln a.call")].map(at) };
     });
-    const drawn = new Set(r.drawn), calls = new Set(r.calls);
-    const lost = r.all.filter(([off, col, , name, kind]) => !drawn.has(off + ":" + col + ":" + (kind === 2 ? name.split("::").pop() : name))
-                                                       && !calls.has(off + ":" + col));
-    check(lost.length === 0, `references to data drawn where the facts put them (${lost.length} not: ${JSON.stringify(lost.slice(0, 2))})`);
-    refChecks++;
-    refsSeen += r.all.length;
+    const calls = new Set(r.calls), shown = new Set(r.shown);
+    const key = (off, col, name, kind, write, link) => [off, col, name, kind, !!write, !!link].join(":");
+    const want = r.all.filter(([off, col]) => shown.has(off) && !calls.has(off + ":" + col))
+      .map(([off, col, , name, kind, write, dest]) => key(off, col, name, kind, write, dest));
+    const got = r.drawn.map(([off, col, text, kind, write, link]) => key(off, col, text, kind, write, link));
+    const g = new Set(got), w = new Set(want);
+    const lost = want.filter((x) => !g.has(x)), extra = got.filter((x) => !w.has(x));
+    check(lost.length === 0 && extra.length === 0,
+          `names drawn where the facts put them (${lost.length} not: ${lost.slice(0, 2)}; ${extra.length} more: ${extra.slice(0, 2)})`);
+    nameChecks++;
+    namesSeen += want.length;
+  };
+  // The card at the front: its band names its file; its post-it is its comment
+  // alone, or nothing; the bubble shown holds comments only; no wider than 120
+  // columns of code.
+  let bandChecks = 0;
+  const bandRight = async () => {
+    const b = await ev(() => window.maquette.band());
+    check(b.path === null || b.file === b.path, `the band names the file of the card (${b.file}, ${b.path})`);
+    check(b.postit === b.comment, `the post-it at the top: the comment alone, or nothing (${JSON.stringify((b.postit || "").slice(0, 40))})`);
+    check(b.bubble.every((c) => c === "comment"), `no post-it of the line: the bubble holds comments only (${b.bubble})`);
+    check(b.columns === null || b.width <= b.columns + 1, `a card no wider than 120 columns (${b.width} px, ${b.columns} px)`);
+    bandChecks++;
   };
   const all = await ev(() => window.maquette.comments());
   check(all.lines > 0 && all.attached === all.lines,
@@ -246,7 +270,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   const R = () => ev(() => ({
     rd: window.maquette.reading(), t: window.maquette.time().now, sig: window.maquette.signature(),
     st: window.maquette.state(), choosing: window.maquette.choosing(),
-    pi: window.maquette.postit(),
+    bubble: [...document.querySelectorAll("#pile .card.top .bubble:not([hidden]) > *")].map((x) => x.className),
     shown: [...document.querySelectorAll("#pile .card.top pre .ln")].map((x) => Number(x.dataset.i)),
     progress: (document.querySelector("#pile .card.top .progress") || {}).textContent || "",
   }));
@@ -269,9 +293,9 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(T1.frames.length === T0.frames.length - gone.size && T1.frames.every((g, i) => g.fn === kept[i]),
           `the front closed with the cards opened from it (by ${how}: ${T0.frames.length} -> ${T1.frames.length})`);
     const via = P0[P0.length - 1].via;
-    if (typeof via === "string") {                 // a data card opened by a reference: back at its line, the cursor untouched
+    if (typeof via === "string") {                 // a card opened by a name: back at its line, the cursor untouched
       check(P1.length === P0.length - 1 && front.fn === parent.fn && front.cursor === parent.cursor && front.done === parent.done
-            && P1[P1.length - 1].line !== null && f.parent !== null, `out of a data card: back at the line of the reference (by ${how})`);
+            && P1[P1.length - 1].line !== null && f.parent !== null, `out of a card opened by a name: back at the line of the name (by ${how})`);
     } else if (parent.data) {                      // a card opened from a field: back on the field
       check(P1.length === P0.length - 1 && front.fn === parent.fn && front.cursor === via && !front.done && f.parent !== null,
             `out to a data card: back on the field (by ${how})`);
@@ -280,51 +304,50 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
             `out returns to the line of the call, the call walked (by ${how})`);
     }
   };
-  // A datum opened from the front: the refs of the line read, or a line further
-  // down that has some; in a data card, a function that uses the field, or the
-  // next field.
-  let dataOpens = 0, usesOpened = 0, fieldMoves = 0;
+  // A name followed from the front: one of the line read, or of a line further
+  // down; in a class card, sometimes a function that assigns or reads the field
+  // read, among the links of its line, or the next field.
+  let dataOpens = 0, usesOpened = 0, fieldMoves = 0, inCard = 0;
+  const followed = new Map();
   const dataMove = async () => {
-    const st = await ev(() => window.maquette.state()), T0 = await tree();
-    if (!st[st.length - 1].data) {
-      let refs = await ev(() => window.maquette.refs().filter((r) => r.opens));
-      if (!refs.length) {
-        const next = await ev(() => {
-          const i = window.maquette.reading().index, r = window.maquette.allRefs().find((x) => x[0] > i);
-          return r ? r[0] : null;
-        });
-        if (next === null) return 0;
-        for (let g = 0; g < 400; g++) {
-          const rd = await ev(() => window.maquette.reading());
-          if (rd.index >= next) break;
-          await page.keyboard.press("ArrowDown");
-        }
-        refs = await ev(() => window.maquette.refs().filter((r) => r.opens));
-        if (!refs.length) return 0;
-      }
-      const all = await ev(() => window.maquette.refs()), idx = all.map((x, k) => (x.opens ? k : -1)).filter((k) => k >= 0);
-      const ri = idx[Math.floor(random() * idx.length)], r = all[ri];
-      if (!(await ev((k) => window.maquette.openData(k), ri))) return 0;
-      const T1 = await tree(), f = T1.frames[T1.front], fld = await ev(() => window.maquette.field());
-      check(f.data && f.fn === r.opens && f.parent === T0.front, `a datum opened from the front: the card of ${r.opens}, laid on it`);
-      if (r.kind === "field") check(!!fld && fld.fact.name === r.field, `its cursor on the field ${r.field} (${fld && fld.fact.name})`);
-      dataOpens++;
-      return 1;
-    }
+    const T0 = await tree(), t0 = (await ev(() => window.maquette.time())).now;
     const fld = await ev(() => window.maquette.field());
-    const write = random() < 0.5, ids = fld && fld.fact ? (write ? fld.fact.w : fld.fact.r) : [];
-    if (ids.length) {
-      const j = Math.floor(random() * Math.min(ids.length, 5));
-      if (!(await ev(([w, k]) => window.maquette.use(w, k), [write, j]))) return 0;
-      const T1 = await tree(), f = T1.frames[T1.front];
-      const rd = await ev(() => window.maquette.reading()), refs = await ev(() => window.maquette.allRefs());
-      const onLine = refs.some(([off, , , name, kind, w]) => off === rd.index && kind === 0 && name === fld.fact.name && (!write || w));
-      check(!f.data && f.fn === ids[j] && f.parent === T0.front && (onLine || !refs.some(([, , , name, kind]) => kind === 0 && name === fld.fact.name)),
-            `a ${write ? "writer" : "reader"} of ${fld.fact.name} opened from its post-it, read where it uses it (${f.fn}, l. ${rd.line})`);
-      usesOpened++;
-      return 1;
+    if (!fld || !fld.fact || random() < 0.4) {
+      const rd = await ev(() => window.maquette.reading());
+      const names = (await ev(() => window.maquette.names())).map((x, k) => [x, k]).filter(([x]) => x[6] !== null && x[0] >= rd.index);
+      if (!names.length) return 0;
+      const [x, k] = names[Math.floor(random() * Math.min(names.length, 12))];
+      const [card, sort, line] = x[6];
+      if (!(await ev((j) => window.maquette.follow(j), k))) return 0;
+      const T1 = await tree(), rd1 = await ev(() => window.maquette.reading()), t1 = (await ev(() => window.maquette.time())).now;
+      const f = T1.frames[T1.front];
+      if (T1.front === T0.front) {               // in the card itself: a local, a name at its own definition, a field of the class
+        check(f.fn === card && rd1.line === line && T1.frames.length === T0.frames.length,
+              `${x[3]} (${x[4]}) followed in its own card: to l. ${line} (${rd1.line})`);
+        inCard++;
+      } else {
+        check(f.fn === card && f.parent === T0.front && rd1.line === line && t1 === t0 + 1,
+              `${x[3]} (${x[4]}) followed: the card of its definition, ${card} (${sort}), laid on the front, read at l. ${line} (${f.fn}, l. ${rd1.line})`);
+        dataOpens++;
+      }
+      followed.set(x[4], (followed.get(x[4]) || 0) + 1);
+      return t1 - t0;
     }
-    const t0 = (await ev(() => window.maquette.time())).now;
+    const ls = await ev(() => window.maquette.links());
+    const uses = ls.map((x, k) => [x, k]).filter(([x]) => x.what === "writer" || x.what === "reader");
+    check(uses.map(([x]) => x.what + " " + x.name).join() === fld.fact.w.map((q) => "writer " + q).concat(fld.fact.r.map((q) => "reader " + q)).join(),
+          `the writers then the readers of ${fld.fact.name}, among the links of its line, as the facts say`);
+    if (uses.length) {
+      const [u, j] = uses[Math.floor(random() * Math.min(uses.length, 5))], write = u.what === "writer";
+      if (!(await ev((k) => window.maquette.link(k), j))) return 0;
+      const T1 = await tree(), f = T1.frames[T1.front];
+      const rd = await ev(() => window.maquette.reading()), names = await ev(() => window.maquette.names());
+      const onLine = names.some(([off, , , name, kind, w]) => off === rd.index && kind === "field" && name === fld.fact.name && (!write || w));
+      check(!f.data && f.fn === u.name && f.parent === T0.front && (onLine || !names.some(([, , , name, kind]) => kind === "field" && name === fld.fact.name)),
+            `a ${u.what} of ${fld.fact.name} opened from the links of its line, read where it uses it (${f.fn}, l. ${rd.line})`);
+      usesOpened++;
+      return (await ev(() => window.maquette.time())).now - t0;
+    }
     await ev(() => window.maquette.item(1));
     const t1 = (await ev(() => window.maquette.time())).now;
     if (t1 > t0) fieldMoves++;
@@ -449,7 +472,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     }
     await layoutRight();
     if (i % 4 === 0) await bubblesRight();
-    if (i % 4 === 2) await refsRight();
+    if (i % 4 === 2) { await namesRight(); await bandRight(); }
   }
   const end = await sig();
   const { now } = await ev(() => window.maquette.time());
@@ -643,63 +666,127 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   check(!tr.placed && (await sig()) === w0.sig, "R: the trail back in its place");
   await layoutRight();
 
-  // The data, from the start of the walk: down to the first line of the entry that
-  // names a field; Shift+Enter (a choice when the line names several); the card
-  // of its class, its post-it; right and left; a writer or a reader opened from
-  // it; Escape twice; space on a data card; Ctrl+Z back to the start, and forward.
+  // The names, from the start of the walk. With ariane-model/3, every name of
+  // every text leads to its definition; from the entry, a name of each kind in it
+  // followed, by a click on the first, and back by Escape. Then the data: down to
+  // the first line of the entry that names a field; Shift+Enter (a choice when the
+  // line has several links); the card of its class, its cursor on the field; right
+  // and left; a writer or a reader of the field, among the links of its line;
+  // Escape twice; space on a data card; Ctrl+Z back to the start, and forward.
   for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
-  const hasData = (await ev(() => window.maquette.model())).fields > 0;   // ariane-model/2
+  const info = await ev(() => window.maquette.model());
+  if (info.format === "ariane-model/3") {
+    const cl = await ev(() => window.maquette.closed());
+    check(cl.names > 0 && cl.lost === 0,
+          `every name of the ${cl.texts} texts leads to its definition (${cl.names} names, ${cl.lost} nowhere: ${JSON.stringify(cl.nowhere.slice(0, 3))})`);
+    console.log(`the model closed: ${cl.texts} texts, ${cl.names} names, ${cl.lost} leading nowhere`);
+    await rest();
+    await settled();
+    const k0 = await R(), names = await ev(() => window.maquette.names()), seen = new Set();
+    let clicked = false;
+    for (let k = 0; k < names.length; k++) {
+      const [off, col, , name, kind, , dest] = names[k];
+      if (!dest || seen.has(kind)) continue;
+      seen.add(kind);
+      // The first by a click on the link drawn there, the others by follow().
+      const marked = !clicked && await ev(([i, c]) => {
+        for (const a of document.querySelectorAll(`#pile .card.top pre .ln[data-i="${i}"] a.name`)) {
+          let x = 0;
+          for (const n of a.closest(".tx").childNodes) { if (n === a) break; x += n.textContent.length; }
+          if (x === c) { a.dataset.judge = "1"; return true; }
+        }
+        return false;
+      }, [off, col]);
+      if (marked) {
+        const a = await page.$('#pile .card.top a.name[data-judge="1"]');
+        await a.scrollIntoViewIfNeeded();
+        await a.click();
+        clicked = true;
+      } else await ev((j) => window.maquette.follow(j), k);
+      const k1 = await R(), T1 = await tree();
+      const f = T1.frames[T1.front];
+      if (kind === "local" || dest[0] === k0.st[0].fn) {
+        check(T1.frames.length === 1 && f.fn === dest[0] && k1.rd.line === dest[2] && k1.t === k0.t,
+              `${name} (${kind}) followed in the entry: the reading to l. ${dest[2]} (${k1.rd.line}), no move in time`);
+      } else {
+        check(T1.frames.length === 2 && f.fn === dest[0] && f.parent === 0 && k1.rd.line === dest[2] && k1.t === k0.t + 1,
+              `${name} (${kind}) followed: the card of ${dest[0]} (${dest[1]}), laid on the entry, read at l. ${dest[2]} (${f.fn}, l. ${k1.rd.line})`);
+        await namesRight();
+        await bandRight();
+        await settled();
+        const k2 = await press("Escape");
+        await settled();
+        check(k2.st.length === 1 && k2.rd.line === k0.rd.line + off - k0.rd.index && k2.st[0].cursor === k0.st[0].cursor,
+              `Escape: back on the entry, at the line of ${name}`);
+        for (let t = k2.t; t > k0.t; t--) await page.keyboard.press("Control+z");
+      }
+      await rest();
+    }
+    check(seen.has("fn") && seen.has("class") && seen.has("local"), `names of several kinds followed from the entry (${[...seen]})`);
+    check(clicked, "a name followed by a click");
+    check((await sig()) === k0.sig, "the names followed, then undone: the walk as it was");
+  }
+  for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
+  const hasData = info.fields > 0;
   if (hasData) {
     await rest();
     await settled();
     const d0 = await R();
-    await refsRight();
-    let lineRefs = [];
+    await namesRight();
+    let lineLinks = [];
     for (let g = 0; g < 400; g++) {
-      lineRefs = await ev(() => window.maquette.refs());
-      if (lineRefs.some((x) => x.kind === "field" && x.opens)) break;
+      lineLinks = await ev(() => window.maquette.links());
+      if (lineLinks.some((x) => x.what === "name" && x.kind === "field" && x.opens)) break;
       await page.keyboard.press("ArrowDown");
     }
-    const dLine = await R(), fieldAt = lineRefs.find((x) => x.kind === "field" && x.opens), openable = lineRefs.filter((x) => x.opens);
+    const dLine = await R(), fi = lineLinks.findIndex((x) => x.what === "name" && x.kind === "field" && x.opens), fieldAt = lineLinks[fi];
     check(!!fieldAt, `a line of the entry that names a field (l. ${dLine.rd.line})`);
-    check((await ev(() => document.querySelectorAll("#pile .card.top .bubble .data li").length)) === lineRefs.length,
-          "the post-it of the line lists its data");
+    check(dLine.bubble.every((c) => c === "comment"), "no post-it of the line: the bubble holds comments only");
     let d1 = await press("Shift+Enter");
-    if (openable.length > 1) {
-      check(!!d1.choosing && d1.choosing.join() === openable.map((x) => x.name).join(), `several data on the line: a choice (${d1.choosing})`);
-      d1 = await press(String(openable.indexOf(fieldAt) + 1));
-    } else check(!d1.choosing, "one datum on the line: no choice");
+    if (lineLinks.length > 1) {
+      check(!!d1.choosing && d1.choosing.join() === lineLinks.map((x) => x.name).join(), `several links on the line: a choice (${d1.choosing})`);
+      if (fi < 9) d1 = await press(String(fi + 1));
+      else { await ev((k) => window.maquette.choose(k), fi); d1 = await R(); }
+    } else check(!d1.choosing, "one link on the line: no choice");
     await settled();
-    let dT = await tree(), dF = await ev(() => window.maquette.field());
-    check(dT.frames[dT.front].data && dT.frames[dT.front].fn === fieldAt.opens && dT.frames[dT.front].parent === 0 && d1.t === d0.t + 1,
-          `Shift+Enter: the card of ${fieldAt.opens}, laid on the entry, one move`);
-    check(!!dF.fact && dF.fact.name === fieldAt.field && d1.rd.line === dF.fact.line, `its cursor on the field ${fieldAt.field}, its line read`);
-    check(!!dF.shown && dF.shown.name === dF.fact.name && dF.shown.type === dF.fact.type
-          && dF.shown.w.join() === dF.fact.w.join() && dF.shown.r.join() === dF.fact.r.join(),
-          "the post-it of the field says its type, its writers and its readers, as the facts do");
+    const dT = await tree(), dF = await ev(() => window.maquette.field()), dB = await ev(() => window.maquette.band());
+    check(dT.frames[dT.front].data && dT.frames[dT.front].fn === fieldAt.opens.card && dT.frames[dT.front].parent === 0 && d1.t === d0.t + 1,
+          `Shift+Enter: the card of ${fieldAt.opens.card}, laid on the entry, one move`);
+    check(!!dF && !!dF.fact && dF.fact.name === fieldAt.name && d1.rd.line === dF.fact.line && fieldAt.opens.line === dF.fact.line,
+          `its cursor on the field ${fieldAt.name}, its line read`);
+    check(dB.kind[0] === "classe" && dB.name === fieldAt.opens.card.split("::").pop(), `the band of a class card: ${dB.kind} ${dB.name}`);
     await layoutRight();
+    await bandRight();
     let d2 = await press("ArrowRight");
     const dF2 = await ev(() => window.maquette.field());
     d2 = await press("ArrowLeft");
     const dF3 = await ev(() => window.maquette.field());
     check(dF2.k === dF.k + 1 && dF3.k === dF.k && d2.t === d1.t + 2, `right and left: from field to field (${dF2.fact.name}, ${dF3.fact.name})`);
+    const ls = await ev(() => window.maquette.links());
+    check(ls.filter((x) => x.what === "writer" || x.what === "reader").map((x) => x.what + " " + x.name).join()
+          === dF.fact.w.map((q) => "writer " + q).concat(dF.fact.r.map((q) => "reader " + q)).join(),
+          "the writers then the readers of the field, among the links of its line, as the facts say");
     const dWrite = dF.fact.w.length > 0, dUsers = dWrite ? dF.fact.w : dF.fact.r;
-    const li = await page.$(`#pile .card.top .bubble .uses.${dWrite ? "w" : "r"} li`);
-    check(!!li, "a function that uses the field, in the post-it");
-    if (li) {
-      await li.scrollIntoViewIfNeeded();
-      await li.click();
+    const uj = ls.findIndex((x) => x.what === (dWrite ? "writer" : "reader"));
+    check(uj >= 0, "a function that uses the field, among the links of its line");
+    if (uj >= 0) {
+      let d3 = await press("Shift+Enter");
+      if (ls.length > 1) {
+        if (uj < 9) d3 = await press(String(uj + 1));
+        else { await ev((k) => window.maquette.choose(k), uj); d3 = await R(); }
+      }
       await settled();
-      const d3 = await R(), refs = await ev(() => window.maquette.allRefs());
+      d3 = await R();
+      const nm = await ev(() => window.maquette.names());
       check(d3.st.length === 3 && d3.st[2].fn === dUsers[0] && !d3.st[2].data && d3.st[1].data
-            && refs.some(([off, , , name, kind, w]) => off === d3.rd.index && kind === 0 && name === dF.fact.name && (!dWrite || w)),
-            `a click on ${dUsers[0]}: its card, laid on the data card, read where it ${dWrite ? "assigns" : "names"} ${dF.fact.name}`);
+            && nm.some(([off, , , name, kind, w]) => off === d3.rd.index && kind === "field" && name === dF.fact.name && (!dWrite || w)),
+            `${dUsers[0]}, from the links of the field: its card, laid on the class card, read where it ${dWrite ? "assigns" : "names"} ${dF.fact.name}`);
       await layoutRight();
-      await refsRight();
+      await namesRight();
       const d4 = await press("Escape");
       await settled();
       const dF4 = await ev(() => window.maquette.field());
-      check(d4.st.length === 2 && d4.st[1].data && dF4.k === dF.k, "Escape: back on the data card, on the field");
+      check(d4.st.length === 2 && d4.st[1].data && dF4.k === dF.k, "Escape: back on the class card, on the field");
     }
     await page.keyboard.press(" ");
     await page.waitForTimeout(600);
@@ -707,7 +794,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     const d5 = await press("Escape");
     await settled();
     check(d5.st.length === 1 && d5.rd.line === dLine.rd.line && d5.st[0].cursor === dLine.st[0].cursor && !d5.st[0].done,
-          "Escape again: back on the entry, at the line of the reference, its cursor untouched");
+          "Escape again: back on the entry, at the line of the name, its cursor untouched");
     await layoutRight();
     const dEnd = await R();
     for (let t = dEnd.t; t > d0.t; t--) await page.keyboard.press("Control+z");
@@ -715,7 +802,22 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     for (let t = d0.t; t < dEnd.t; t++) await page.keyboard.press("Control+Shift+Z");
     check((await sig()) === dEnd.sig, "Ctrl+Shift+Z: the data replayed");
     await layoutRight();
-  } else console.log("no data in this model (" + (await ev(() => window.maquette.model().format)) + "): the data cards not judged");
+  } else console.log("no data in this model (" + info.format + "): the data cards not judged");
+
+  // On a wide table, a card is 120 columns of code wide: a text no wider fits in it.
+  {
+    const v = page.viewportSize();
+    await page.setViewportSize({ width: 1800, height: v.height });
+    await page.keyboard.press("r");
+    await settled();
+    const b = await ev(() => window.maquette.band());
+    check(b.columns !== null && Math.abs(b.width - b.columns) <= 1 && b.table > b.columns,
+          `a card on a wide table: 120 columns wide (${b.width} px, ${b.columns} px, the table ${b.table} px)`);
+    check(b.longest > 120 || !b.overflow, `its ${b.longest} columns fit in it`);
+    await page.setViewportSize(v);
+    await page.keyboard.press("r");
+    await settled();
+  }
 
   // The keys, from the start of the walk.
   for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
@@ -730,8 +832,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
       check(b.t === a.t && b.sig === a.sig, "up and down leave the walk and the time as they were");
       check(b.rd.marked === b.rd.index, `the line marked is the line read (${b.rd.marked}, ${b.rd.index})`);
       check(b.rd.here === null || b.rd.here === b.rd.step, "the call marked is the call of the line");
-      check(b.rd.step === null ? b.pi === null : !!b.pi && b.pi.k === b.rd.step && b.pi.head.startsWith("l. " + b.rd.line + " · "),
-            `the post-it of the line says its call, or nothing on a line without one: ${JSON.stringify(b.pi)}`);
+      check(b.bubble.every((c) => c === "comment"), `no post-it of the line: the bubble holds comments only (${b.bubble})`);
       if (b.rd.index === a.rd.index) {             // at the end, nothing moves
         check(b.rd.index === (dir > 0 ? b.shown[b.shown.length - 1] : b.shown[0]), "up and down stop at the last line and the first");
         return b;
@@ -806,7 +907,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   if (r2.choosing) {
     forked = true;
     const methods = r2.choosing;
-    check(!!r1.pi && r1.pi.methods.join() === methods.slice(0, 9).join(), `the post-it of a virtual call lists its methods (${r1.pi && r1.pi.methods.length})`);
+    check(methods.length > 1, `a virtual call: a choice among its methods (${methods.length})`);
     r2 = await press("Escape");
     check(!r2.choosing && r2.sig === r1.sig && r2.st.length === 1, "Escape closes the chooser, and only it");
     await press("Enter");
@@ -913,16 +1014,16 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     on: window.maquette.bubbles(), info: window.maquette.noteInfo(),
     shown: document.querySelectorAll("#pile .card.top pre .ln").length,
     comments: document.querySelectorAll("#pile .card .bubble .comment").length,
-    pi: window.maquette.postit(), rd: window.maquette.reading(),
+    bubbles: document.querySelectorAll("#pile .card .bubble:not([hidden])").length,
   }));
   check(!inPlace.on && inPlace.shown === inPlace.info.lines && inPlace.comments === 0,
         `B: comments in place, ${inPlace.shown} of ${inPlace.info.lines} lines, none in a post-it`);
-  check(inPlace.rd.step === null ? inPlace.pi === null : !!inPlace.pi && inPlace.pi.k === inPlace.rd.step,
-        "B: the post-it of the line read still says its call");
+  check(inPlace.bubbles === 0, "B: no bubble, and no post-it of the line");
   await page.keyboard.press("b");
   check(await ev(() => window.maquette.bubbles()), "B again: bubbles");
-  console.log(`data: ${dataOpens} data cards opened, ${usesOpened} uses opened from a field, ${fieldMoves} field moves; ` +
-              `${refChecks} cards checked for their ${refsSeen} references to data`);
+  console.log(`names: ${dataOpens} cards opened by a name, ${inCard} names followed in their own card ` +
+              `(${[...followed].map(([k, n]) => k + " " + n).join(", ")}), ${usesOpened} uses opened from a field, ${fieldMoves} field moves; ` +
+              `${nameChecks} cards checked for their ${namesSeen} names, ${bandChecks} for their band, post-it and width`);
   console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
               `${bubbleChecks} cards checked for marks and bubbles`);
   console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step; ` +

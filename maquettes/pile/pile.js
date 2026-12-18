@@ -29,12 +29,13 @@
 // A press on a card brings its pile over the others. R makes one pile again, and
 // puts the trail back in its place.
 //
-// Everything about a card is on the card: its pourquoi on a post-it at its top;
-// on the card at the front, a post-it at the line read says the call on it (where
-// it goes, why, its steps, its conditions; the methods of a virtual call). The
-// comments are shown apart from the code by default: the code alone, each
-// comment in that post-it, beside the line it goes with (B shows them in place
-// again). What concerns no card is in the header, and the time in the trail.
+// Everything about a card is on the card: its band says what it is and the file
+// of its text; the comment that goes with it is a post-it at its top (none when
+// it has none). The comments of the lines are shown apart from the code by
+// default: the code alone, each comment in a post-it beside the line it goes
+// with, at the line read and on the line the pointer rests on (B shows them in
+// place again). What concerns no card is in the header, and the time in the
+// trail. A card is as wide as 120 columns of code, or the table when narrower.
 //
 // Keys, on the card at the front. Up and down move the reader from line to line
 // (the lines shown: in bubbles, the comment lines are skipped); that is a view,
@@ -49,18 +50,21 @@
 // calls down to a depth limit. Every state is kept, so any move is undone
 // exactly, and the trail is a time line one can click.
 //
-// The data too are cards (with a model ariane-model/2). In a function card, the
-// names of the fields, of the global variables (gGlobal) and of the classes of the
-// model are links of their own colour (a field assigned there underlined in full);
-// the post-it of the line read lists them. A click on one, or Shift+Enter (with a
-// choice when the line names several), opens the card of its class, laid on the
-// card it is opened from, in the same tree: its lines are the declaration of the
-// class, its cursor is on a field (the one named). In a data card, up and down
-// move from line to line, right and left from field to field; the post-it of the
-// line read says the field: its type, and the functions of the slice that assign
-// it and that read it; a click on one opens it, laid on the data card, read at
-// the line where it uses the field. Enter opens the class of the type of the
-// field. The automatic walk never enters a data card, and stops on one.
+// Every name is a link (ariane-model/3): a name that libclang resolves leads to
+// the definition of what it names, the same wherever it is written, in a body
+// or in a declaration. The name of a call of the walk goes into it (Enter); any
+// other name opens the card of its definition, laid on the card it is opened
+// from, read at the line of the definition: the body of a function, the
+// declaration of a class (at a field, at a method declared without a body), of
+// a typedef, of an enumeration (at a constant), of a global variable, of a
+// macro. A local variable or a parameter, or a name at its own definition,
+// moves the reading to its line, in the card itself (a local of the body that
+// declares a class, named in that class: the card of that body). Shift+Enter offers the
+// links of the line read (1–9), and on a field of a class the functions of the
+// slice that assign it and that read it. Escape comes back to the line of the
+// name. In a class card, up and down move from line to line, right and left from
+// field to field; Enter opens the class of the type of the field. The automatic
+// walk never enters a declaration card, and stops on one.
 //
 // The model is inlined by extract/codemodel.py --page, or read from model.json
 // beside the page.
@@ -97,57 +101,169 @@
   else boot((hot && hot.data) || {});
 
   function start(M, saved) {
-  if (!M || (M.format !== "ariane-model/1" && M.format !== "ariane-model/2")) {
-    $("pile").textContent = "Cette maquette lit un modèle du code (ariane-model/1 ou /2), inclus par extract/codemodel.py --page ou posé à côté d'elle (model.json).";
+  if (!M || !/^ariane-model\/[123]$/.test(M.format)) {
+    $("pile").textContent = "Cette maquette lit un modèle du code (ariane-model/1, /2 ou /3), inclus par extract/codemodel.py --page ou posé à côté d'elle (model.json).";
     return;
   }
   const F = M.functions;
   const C = M.classes || [];
-  const FD = M.fields || [], V = M.variables || [];     // ariane-model/2: the data of the slice
-  // A card shows a unit: a function (its rank in F), or a class, its data
-  // (F.length + its rank in C), whose lines are its declaration and whose steps
-  // are its fields.
+  const FD = M.fields || [], V = M.variables || [];     // ariane-model/2 and /3: the data
+  const T = M.typedefs || [], E = M.enums || [], KS = M.constants || [], X = M.macros || [], G = M.methods || [];
+  // ariane-model/3: the lines of the files are written once; each text takes its own.
+  if (M.src) {
+    const runs = new Map();
+    for (const [fi, first, lines] of M.src) {
+      if (!runs.has(fi)) runs.set(fi, []);
+      runs.get(fi).push([first, lines]);
+    }
+    const text = (r) => {
+      for (const [first, lines] of runs.get(r.f) || []) {
+        if (r.l >= first && r.e < first + lines.length) return lines.slice(r.l - first, r.e - first + 1);
+      }
+      return null;
+    };
+    for (const list of [F, C, V, T, E, X]) for (const r of list) if (!r.x) { const x = text(r); if (x) r.x = x; }
+  }
+  // A card shows a unit: a function (its rank in F), or a declaration (from
+  // F.length on): a class, whose steps are its fields; and with ariane-model/3 a
+  // typedef, an enumeration, a global variable, a macro.
   const NF = F.length;
+  const D = [], first = new Map();          // the declarations; the unit of the first of each sort
+  for (const [sort, list] of [["classe", C], ["typedef", T], ["énumération", E], ["variable globale", V], ["macro", X]]) {
+    if (sort !== "classe" && !M.src) continue;
+    first.set(sort, NF + D.length);
+    list.forEach((rec, i) => D.push({ sort, rec, i }));
+  }
+  const unitOf = (sort, i) => first.get(sort) + i;
+  const classUnit = (k) => unitOf("classe", k);
   const isData = (u) => u >= NF;
-  const U = (u) => (u >= NF ? C[u - NF] : F[u]);
-  const shortName = (u) => (isData(u) ? C[u - NF].q.split("::").pop() : F[u].n);
+  const isClass = (u) => u >= NF && D[u - NF].sort === "classe";
+  const U = (u) => (u >= NF ? D[u - NF].rec : F[u]);
+  const sortOf = (u) => (u >= NF ? D[u - NF].sort : "fonction");
+  const shortName = (u) => (isData(u) ? U(u).q.split("::").pop() : F[u].n);
 
   // ---- the facts --------------------------------------------------------------------
   const stepCache = new Map();
   // The steps of a body: its calls to functions of the model. The steps of a
-  // class: its fields, where their names are written in its declaration (d: the field).
+  // class: its fields, where their names are written in its declaration (d: the
+  // field). Another declaration has none.
   function steps(fn) {
     if (!stepCache.has(fn)) {
       const rec = U(fn);
-      stepCache.set(fn, isData(fn)
+      stepCache.set(fn, isClass(fn)
         ? (rec.d || []).filter((i) => FD[i].a).map((i) => ({ n: FD[i].n, l: rec.l + FD[i].a[0], a: FD[i].a, d: i }))
-        : rec.s.filter((s) => s.t !== undefined));
+        : isData(fn) ? [] : rec.s.filter((s) => s.t !== undefined));
     }
     return stepCache.get(fn);
   }
-  // The references of a body to the data of the model, in the order of the text:
-  // the line (off: in the body; l: in the file), where the name is written (col,
-  // len), what it names (kind: 0 a field, 1 a global variable, 2 a class; target)
-  // and whether the text assigns it there (write).
-  const refCache = new Map();
-  function drefs(fn) {
-    if (!refCache.has(fn)) {
-      refCache.set(fn, isData(fn) ? [] : (F[fn].d || []).map(([off, col, len, kind, target, w], i) =>
-        Object.freeze({ i, off, l: F[fn].l + off, col, len, kind, target, write: !!w })));
+  // The names of a text that lead somewhere, in the order of the text: the line
+  // (off: in the text; l: in the file), where the name is written (col, len,
+  // name), what it names (kind, see KINDS; target: its rank in the table of its
+  // kind, for a local the line of its declaration) and whether the text assigns
+  // it there (write). ariane-model/3: every name libclang resolves, taken from
+  // the names of the file; ariane-model/2: the data named in a body.
+  const KINDS = ["field", "var", "class", "fn", "method", "typedef", "enum", "const", "macro", "local"];
+  const IDENT = /[A-Za-z_][A-Za-z_0-9]*/y;
+  const byFile = new Map((M.names || []).map(([fi, flat]) => [fi, flat]));
+  const fileNames = new Map();
+  function namesOfFile(fi) {         // [{ l, col, kind, target, write }], by line
+    if (!fileNames.has(fi)) {
+      const flat = byFile.get(fi) || [], out = [];
+      let l = 0;
+      for (let j = 0; j + 3 < flat.length; j += 4) {
+        l += flat[j];
+        const kind = flat[j + 2] >> 1;
+        out.push({ l, col: flat[j + 1], kind, target: kind === 9 ? l + flat[j + 3] : flat[j + 3], write: (flat[j + 2] & 1) === 1 });
+      }
+      fileNames.set(fi, out);
     }
-    return refCache.get(fn);
+    return fileNames.get(fi);
+  }
+  const nameCache = new Map();
+  function namesOf(u) {
+    if (!nameCache.has(u)) {
+      const rec = U(u), out = [];
+      const push = (off, col, kind, target, write) => {
+        const text = rec.x[off];
+        if (text === undefined) return;
+        IDENT.lastIndex = col;
+        const m = IDENT.exec(text);
+        if (m) out.push(Object.freeze({ i: out.length, off, l: rec.l + off, col, len: m[0].length, name: m[0], kind, target, write }));
+      };
+      if (M.names) {
+        const all = namesOfFile(rec.f), last = rec.l + rec.x.length - 1;
+        let lo = 0, hi = all.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid].l < rec.l) lo = mid + 1; else hi = mid; }
+        for (let j = lo; j < all.length && all[j].l <= last; j++) push(all[j].l - rec.l, all[j].col, all[j].kind, all[j].target, all[j].write);
+      } else if (!isData(u)) {
+        for (const [off, col, , kind, target, w] of F[u].d || []) push(off, col, kind, target, !!w);
+      }
+      nameCache.set(u, out);
+    }
+    return nameCache.get(u);
   }
   const isRef = (via) => !!via && via.kind !== undefined;
-  // The class card a reference opens, and the field its cursor goes to: a field,
-  // in its class; a class; a global variable, in the class of its type. None for
-  // a variable whose type is not a class of the model.
-  function dataTarget(r) {
-    const t = r.kind === 0 ? { k: FD[r.target].k, field: r.target }
-      : r.kind === 2 ? { k: r.target, field: null }
-      : V[r.target].k === undefined ? null : { k: V[r.target].k, field: null };
-    return t && C[t.k] && C[t.k].x ? t : null;
+  // The innermost function of the model whose text, in file fi, holds lines a and b.
+  const fnSpans = new Map();
+  function enclosingFn(fi, a, b) {
+    if (!fnSpans.has(fi)) fnSpans.set(fi, F.map((rec, u) => [rec, u]).filter(([rec]) => rec.f === fi && rec.x));
+    let best = null;
+    for (const [rec, u] of fnSpans.get(fi)) {
+      const e = rec.l + rec.x.length - 1;
+      if (rec.l <= Math.min(a, b) && Math.max(a, b) <= e && (best === null || e - rec.l < best[1])) best = [u, e - rec.l];
+    }
+    return best === null ? null : best[0];
   }
-  const refName = (r) => (r.kind === 0 ? FD[r.target].n : r.kind === 1 ? V[r.target].n : C[r.target].q);
+  // Where a name leads (rule Lien): the card of the definition of what it names
+  // (u), the line read there (line, in the file), and the field of a class card
+  // (field). The card itself for a local. Null when the model does not hold it.
+  function defOf(r, u) {
+    let d = null;
+    const t = r.target;
+    switch (r.kind) {
+      case 0: d = { u: classUnit(FD[t].k), line: FD[t].l, field: t }; break;
+      case 1: d = V[t].x ? { u: unitOf("variable globale", t), line: V[t].l }        // ariane-model/2: the class of its type
+        : V[t].k === undefined ? null : { u: classUnit(V[t].k), line: C[V[t].k].l }; break;
+      case 2: d = { u: classUnit(t), line: C[t].l }; break;
+      case 3: d = { u: t, line: F[t].l }; break;
+      case 4: d = { u: classUnit(G[t].k), line: G[t].l }; break;
+      case 5: d = { u: unitOf("typedef", t), line: T[t].l }; break;
+      case 6: d = { u: unitOf("énumération", t), line: E[t].l }; break;
+      case 7: d = { u: unitOf("énumération", KS[t].e), line: KS[t].l }; break;
+      case 8: d = { u: unitOf("macro", t), line: X[t].l }; break;
+      case 9: {                  // in the text itself; or in the body that declares it, for a class declared there
+        const rec = U(u);
+        if (t >= rec.l && t < rec.l + rec.x.length) d = { u, line: t };
+        else { const w = M.src ? enclosingFn(rec.f, t, r.l) : null; d = w === null ? null : { u: w, line: t }; }
+        break;
+      }
+      default: return null;
+    }
+    const rec = d && U(d.u);
+    if (!rec || !rec.x || d.line < rec.l || d.line >= rec.l + rec.x.length) return null;
+    return d;
+  }
+  // What a name names, in words.
+  function nameSays(r) {
+    const t = r.target;
+    switch (r.kind) {
+      case 0: return "champ de " + C[FD[t].k].q + " : " + FD[t].t;
+      case 1: return "variable globale : " + V[t].t;
+      case 2: return "classe " + C[t].q;
+      case 3: return (F[t].o === 2 ? "fonction de l'infrastructure " : F[t].o === 1 ? "fonction hors de la tranche " : "fonction ") + F[t].q;
+      case 4: return "méthode de " + C[G[t].k].q + ", déclarée sans corps dans le projet";
+      case 5: return "typedef " + T[t].q;
+      case 6: return "énumération " + E[t].q;
+      case 7: return "constante de l'énumération " + E[KS[t].e].q;
+      case 8: return "macro";
+      case 9: return "variable locale ou paramètre, déclaré l. " + t;
+      default: return "";
+    }
+  }
+  const nameHow = (r) => (r.kind === 0 ? (r.write ? "champ écrit" : "champ lu")
+    : r.kind === 1 ? (r.write ? "variable globale écrite" : "variable globale lue")
+    : ["", "", "classe nommée", "fonction nommée", "méthode déclarée", "typedef nommé", "énumération nommée",
+       "constante nommée", "macro nommée", ""][r.kind]);
   function phases(fn) {          // the -time phases of a body, as line ranges
     if (isData(fn)) return [];
     const out = [], open = [];
@@ -196,7 +312,7 @@
   // The rank of what opened a card among the steps of its parent ("d" and the
   // rank for a reference to data), and back.
   const viaRank = (fn, via) => (isRef(via) ? "d" + via.i : steps(fn).indexOf(via));
-  const viaAt = (fn, k) => (typeof k === "string" && k[0] === "d" ? drefs(fn)[Number(k.slice(1))] : steps(fn)[k]) || null;
+  const viaAt = (fn, k) => (typeof k === "string" && k[0] === "d" ? namesOf(fn)[Number(k.slice(1))] : steps(fn)[k]) || null;
   const lastStep = (fn) => Math.max(0, steps(fn).length - 1);
   const state = (frames, front) => Object.freeze({ frames: Object.freeze(frames), front });
 
@@ -424,37 +540,54 @@
 
   // ---- the data ----------------------------------------------------------------------------
   // A card opened from the card at the front f, by via (a step, a field of a data
-  // card, a reference to data), its caller written as caller; if it is open from
-  // there already, it comes to the front, read at the line asked.
+  // card, a name), its caller written as caller; if it is open from there
+  // already, it comes to the front, read where it is asked (cursor, line).
   function openCard(f, caller, via, u, extra) {
     const S = cur();
     const frames = S.frames.map((g) => (g.id === f.id ? caller : g));
     const open = S.frames.find((g) => g.parent === f.id && g.via === via && g.fn === u);
     if (open) {
-      const again = extra.line !== undefined && extra.line !== open.line ? with_(open, { line: extra.line }) : open;
+      let again = extra.cursor !== undefined && extra.cursor !== open.cursor ? at(open, extra.cursor) : open;
+      if (extra.line !== undefined && extra.line !== again.line) again = with_(again, { line: extra.line });
       return commit(state(frames.map((g) => (g.id === open.id ? again : g)), open.id));
     }
     const c = frame(u, Object.assign({ via, parent: f.id }, extra));
     return commit(state(frames.concat([c]), c.id));
   }
-  // A reference to data in the function card at the front: the card of its
-  // class, the cursor on the field named (the first field for a class or a
-  // variable); the caller read at the line of the reference.
-  function openData(r) {
-    const f = top(), t = r && dataTarget(r);
-    if (!t || isData(f.fn)) { nudge(); return false; }
-    const u = NF + t.k, ss = steps(u);
-    const cursor = t.field === null ? 0 : Math.max(0, ss.findIndex((s) => s.d === t.field));
-    const where = ", l. " + r.l + " de " + F[f.fn].q;
-    const how = r.kind === 0 ? (r.write ? "champ écrit" : "champ lu") + where
-      : r.kind === 1 ? "par " + V[r.target].n + " (" + V[r.target].t + ")" + where : "classe nommée" + where;
-    return openCard(f, with_(f, { line: r.off }), r, u, { cursor, how });
+  // A name followed, from the card at the front (rule Lien): to the definition of
+  // what it names. In the text itself (a local, a name at its own definition),
+  // the reading moves to its line; in a class card, to the field named. Else the
+  // card of the definition is laid on the card at the front, read at the line of
+  // the definition (a class card at the field named; a body at its first call
+  // from there), the card at the front read at the line of the name.
+  function follow(r) {
+    const f = top(), d = r && defOf(r, f.fn);
+    if (!d) { nudge(); return false; }
+    if (d.u === f.fn) {
+      const k = d.field !== undefined ? steps(f.fn).findIndex((s) => s.d === d.field) : -1;
+      if (k >= 0) { goToStep(k); return true; }
+      reading = { p: cur(), i: d.line - U(f.fn).l };
+      markCursor();
+      return true;
+    }
+    const rec = U(d.u), ss = steps(d.u);
+    let cursor = 0, line = d.line - rec.l;
+    if (d.field !== undefined) {
+      cursor = Math.max(0, ss.findIndex((s) => s.d === d.field));
+      line = null;
+    } else if (!isData(d.u) && ss.length) {
+      cursor = ss.findIndex((s) => s.l >= d.line);
+      if (cursor < 0) cursor = lastStep(d.u);
+    }
+    const extra = { cursor, line, how: nameHow(r) + ", l. " + r.l + " de " + U(f.fn).q };
+    if (!isData(d.u)) Object.assign(extra, { dyn: F[d.u].k === undefined ? null : F[d.u].k, sure: false });
+    return openCard(f, with_(f, { line: r.off }), r, d.u, extra);
   }
   // In a data card, Enter on a field whose type is a class of the model: its card.
   function openType(f, k) {
     const s = steps(f.fn)[k], fd = FD[s.d];
     if (fd.y === undefined || !C[fd.y].x) { nudge(); return false; }
-    return openCard(f, k === f.cursor && f.line === null ? f : at(f, k), s, NF + fd.y, { how: "type du champ " + fd.n + " : " + fd.t });
+    return openCard(f, k === f.cursor && f.line === null ? f : at(f, k), s, classUnit(fd.y), { how: "type du champ " + fd.n + " : " + fd.t });
   }
   // From the data card at the front, a function of the slice that assigns
   // (write) or reads its field k: its card, laid on the data card, read at the
@@ -462,7 +595,7 @@
   function openUse(u, k, write) {
     const f = top(), s = steps(f.fn)[k];
     if (!isData(f.fn) || !s || !F[u]) { nudge(); return false; }
-    const uses = drefs(u).filter((r) => r.kind === 0 && r.target === s.d);
+    const uses = namesOf(u).filter((r) => r.kind === 0 && r.target === s.d);
     const r = uses.find((x) => x.write === write) || uses[0];
     const ss = steps(u);
     let cursor = r ? ss.findIndex((x) => x.l >= r.l) : 0;
@@ -471,25 +604,54 @@
       { cursor, line: r ? r.off : null, dyn: F[u].k === undefined ? null : F[u].k, sure: false,
         how: (write ? "écrit " : "lit ") + s.n + (r ? ", l. " + r.l : "") });
   }
-  // The data named on the line read of a function card, once each, in the order
-  // of the text (a name assigned anywhere on the line counted as written).
-  function lineRefs(f) {
-    const i = readingIndex(f), byKey = new Map();
-    for (const r of drefs(f.fn)) {
-      if (r.off !== i) continue;
-      const key = r.kind + ":" + r.target, was = byKey.get(key);
-      if (!was || (r.write && !was.write)) byKey.set(key, r);
+  // The links of the line read, once each (by where they lead), in the order of
+  // the text: the calls of the walk on it, and the names; not those that lead to
+  // the line read itself (a name at its own definition). A name assigned
+  // anywhere on the line is said written.
+  function lineLinks(f) {
+    const i = readingIndex(f), no = U(f.fn).l + i, items = [];
+    const calls = isData(f.fn) ? [] : steps(f.fn).map((s, k) => ({ s, k })).filter(({ s }) => s.l === no);
+    const callCols = new Set(calls.filter(({ s }) => s.a && s.a[0] === i).map(({ s }) => s.a[1]));
+    for (const { s, k } of calls) items.push({ col: s.a && s.a[0] === i ? s.a[1] : -1, call: k, key: "appel " + k });
+    for (const r of namesOf(f.fn)) {
+      if (r.off !== i || callCols.has(r.col)) continue;
+      const d = defOf(r, f.fn);
+      if (!d || (d.u === f.fn && d.line === no && d.field === undefined)) continue;
+      if (d.u === f.fn && d.field !== undefined && steps(f.fn).some((s) => s.d === d.field && s.l === no)) continue;
+      items.push({ col: r.col, r, key: d.u + ":" + d.line + ":" + (d.field === undefined ? "" : d.field) });
     }
-    return [...byKey.values()];
+    items.sort((a, b) => a.col - b.col);
+    const out = [], byKey = new Map();
+    for (const it of items) {
+      const was = byKey.get(it.key);
+      if (!was) { byKey.set(it.key, it); out.push(it); } else if (it.r && it.r.write && !was.r.write) was.r = it.r;
+    }
+    return out;
   }
-  // Shift+Enter: the data named on the line read; with several, a choice.
-  function openLineData() {
-    const f = top();
-    const rs = isData(f.fn) ? [] : lineRefs(f).filter((r) => dataTarget(r));
-    if (!rs.length) { nudge(); return false; }
-    if (rs.length === 1) return openData(rs[0]);
-    offer("Données de la ligne " + rs[0].l, "Choisir la donnée dont ouvrir la carte (1–9, ↑ ↓ et Entrée ; Échap annule).",
-      rs.map((r) => [refLabel(r)]), rs.map(refName), (i) => openData(rs[i]));
+  // On the field read in a class card: the functions of the slice that assign it, then those that read it.
+  function fieldUses(f) {
+    const k = isClass(f.fn) ? selectedStep(f) : null;
+    if (k === null) return [];
+    const fd = FD[steps(f.fn)[k].d];
+    return (fd.w || []).map((u) => ({ use: u, write: true, k })).concat((fd.r || []).map((u) => ({ use: u, write: false, k })));
+  }
+  const takeLink = (it) => (it.call !== undefined ? enter(undefined, it.call) : it.r ? follow(it.r) : openUse(it.use, it.k, it.write));
+  function linkLabel(it) {
+    if (it.call !== undefined) {
+      const s = steps(top().fn)[it.call];
+      return [el("b", {}, s.n), Array.isArray(s.t) ? " — appel virtuel, " + s.t.length + " méthodes possibles" : " — appel de " + F[s.t].q];
+    }
+    if (it.r) return [el("b", {}, it.r.name), " — " + nameSays(it.r) + (it.r.write ? " · écrit ici" : "")];
+    return [el("b", {}, F[it.use].q), it.write ? " — écrit ce champ" : " — lit ce champ"];
+  }
+  const linkName = (it) => (it.call !== undefined ? steps(top().fn)[it.call].n : it.r ? it.r.name : F[it.use].q);
+  // Shift+Enter: the links of the line read; with several, a choice.
+  function openLineLinks() {
+    const f = top(), items = lineLinks(f).concat(fieldUses(f));
+    if (!items.length) { nudge(); return false; }
+    if (items.length === 1) return takeLink(items[0]);
+    offer("Liens de la ligne " + (U(f.fn).l + readingIndex(f)), "Choisir où aller (1–9, ↑ ↓ et Entrée ; Échap annule).",
+      items.map(linkLabel), items.map(linkName), (i) => takeLink(items[i]));
     return false;
   }
 
@@ -530,29 +692,26 @@
     void s.offsetWidth;
     s.classList.add("nudge");
   }
-  const why = (fn, full) => (U(fn).p
-    ? el("div", { class: "why" }, full ? U(fn).c : firstSentence(U(fn).c))
-    : el("div", { class: "why missing" }, "pourquoi manquant"));
-  // The pourquoi of a card, as a post-it stuck at its top, always in sight: the
-  // comment that goes with the function, or the note that it lacks one.
-  const whyNote = (fn) => (U(fn).p
-    ? el("div", { class: "postit" }, el("div", { class: "head" }, "pourquoi"), el("div", { class: "text" }, U(fn).c))
-    : el("div", { class: "postit missing" }, el("div", { class: "head" }, "pourquoi manquant"),
-        U(fn).c ? el("div", { class: "text" }, "trop court : « " + U(fn).c + " »") : null));
+  const why = (fn, full) => (U(fn).c ? el("div", { class: "why" }, full ? U(fn).c : firstSentence(U(fn).c)) : null);
+  // The comment that goes with a card, as a post-it stuck at its top, always in
+  // sight; nothing when it has none.
+  const whyNote = (fn) => (U(fn).c ? el("div", { class: "postit" }, el("div", { class: "text" }, U(fn).c)) : null);
   const progress = (f) => {
     const n = steps(f.fn).length;
     return n ? (f.cursor + (f.done ? 1 : 0)) / n : 1;
   };
   const progressText = (f) => {
     const n = steps(f.fn).length;
-    if (isData(f.fn)) return n === 0 ? "aucun champ" : "champ " + (f.cursor + 1) + " sur " + n;
+    if (isData(f.fn)) return !isClass(f.fn) ? "" : n === 0 ? "aucun champ" : "champ " + (f.cursor + 1) + " sur " + n;
     return n === 0 ? "aucun pas" : "pas " + (f.cursor + 1) + " sur " + n;
   };
 
   function render() {
     $("source").textContent = [M.source.describe, "entrée : " + F[M.source.entry].q,
       M.source.functions + " fonctions dans la tranche, " + M.source.with_pourquoi + " avec un pourquoi"
-      + (M.fields ? ", " + C.length + " classes, " + FD.length + " champs" : "")].join(" · ");
+      + (M.src ? " ; modèle fermé par les noms : " + F.length + " fonctions, " + C.length + " classes, " + T.length + " typedefs, "
+          + E.length + " énumérations, " + V.length + " variables globales, " + X.length + " macros"
+        : M.fields ? ", " + C.length + " classes, " + FD.length + " champs" : "")].join(" · ");
     $("bubbles").textContent = bubbles ? "Commentaires : en bulles" : "Commentaires : dans le code";
     $("bubbles").setAttribute("aria-pressed", bubbles ? "true" : "false");
     renderPile();
@@ -606,6 +765,16 @@
   // and thinner as d grows, never quite gone.
   const GREEN = "30, 150, 80";
   const threadEdge = (d) => `${[3, 2.5, 2, 2, 1.5][d] || 1.5}px solid rgba(${GREEN}, ${[1, 0.62, 0.42, 0.3, 0.22][d] || 0.16})`;
+  // A card is as wide as COLUMNS columns of code with their line numbers, or as
+  // the table when it is narrower: measured once, in the font of the lines.
+  const COLUMNS = 120;
+  {
+    const probe = el("pre", { class: "measure" }, "0".repeat(COLUMNS));
+    document.body.append(probe);
+    const w = probe.getBoundingClientRect().width;
+    probe.remove();
+    if (w > 0) $("pile").style.setProperty("--card-w", Math.ceil(w + 110) + "px");
+  }
 
   // The piles kept up to date with the cards open: a card new on the table goes
   // on the pile of the card it was opened from; the front on top of its pile, and
@@ -649,10 +818,10 @@
       if (e.target.closest(".close") || c.id === cur().front) return;
       stopIt(e);
       clearTimeout(timer);
-      const link = c.el.classList.contains("covered") ? null : e.target.closest("a.call, a.data");
+      const link = c.el.classList.contains("covered") ? null : e.target.closest("a.call, a.name");
       stop();
       focus(c.id);
-      if (link && link.classList.contains("data")) openData(drefs(top().fn)[Number(link.dataset.r)]);
+      if (link && link.classList.contains("name")) follow(namesOf(top().fn)[Number(link.dataset.r)]);
       else if (link) goToStep(Number(link.dataset.k));
     }, true);
     // Peek: the pointer resting on the top band of a covered card brings it up whole.
@@ -854,11 +1023,16 @@
     const scroll = pre ? pre.scrollTop : null;
     if (pre) resized.unobserve(pre);
     card.replaceChildren();
-    const where = s ? "l. " + s.l + " · " + s.n : data ? "aucun champ" : "aucun appel";
+    const where = s ? "l. " + s.l + " · " + s.n : isClass(fn) ? "aucun champ" : data ? "" : "aucun appel";
+    const path = M.files && M.files[rec.f], last = rec.l + rec.x.length - 1;
+    const out = !data && rec.o ? (rec.o === 2 ? "infrastructure" : "hors tranche") : null;
     card.append(el("div", { class: "title" },
-      data ? el("span", { class: "kind", title: "une carte de données : la déclaration d'une classe, ses champs" }, "données") : null,
+      data ? el("span", { class: "kind", title: "une carte de déclaration : " + sortOf(fn) }, sortOf(fn)) : null,
+      out ? el("span", { class: "kind out", title: rec.o === 2 ? "une fonction de l'infrastructure : ses appels ne sont pas des pas"
+        : "une fonction que le déroulé depuis l'entrée n'atteint pas" }, out) : null,
       el("span", { class: "name" }, rec.q),
-      el("span", { class: "where" }, where),
+      path ? el("span", { class: "file", title: path + ", lignes " + rec.l + " à " + last }, path) : null,
+      where ? el("span", { class: "where" }, where) : null,
       f.done && !data ? el("span", { class: "walked", title: "appel déjà parcouru : Entrée y entre de nouveau" }, "✓ parcouru") : null,
       el("span", { class: "hidden-below" }),
       el("span", { class: "progress" }, progressText(f)),
@@ -876,7 +1050,8 @@
       badges.append(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, g));
     }
     if (badges.childNodes.length) card.append(badges);
-    card.append(whyNote(fn));
+    const note = whyNote(fn);
+    if (note) card.append(note);
     const lines = linesOf(f);
     card.append(lines);
     lines.dataset.fn = fn;
@@ -1051,7 +1226,7 @@
     const links = new Map();
     const link = (off, x) => { if (!links.has(off)) links.set(off, []); links.get(off).push(x); };
     for (const s of ss) if (s.a) link(s.a[0], [s.a[1], s.a[2], index.get(s), null]);
-    for (const r of drefs(f.fn)) link(r.off, [r.col, r.len, null, r]);
+    for (const r of namesOf(f.fn)) link(r.off, [r.col, r.len, null, r]);
     const ph = phases(f.fn);
     const sp = split(f.fn);
     const pre = el("pre", { class: bubbles ? "bubbles" : "" });
@@ -1107,116 +1282,19 @@
       if (line && pre.isConnected) showNote(pre, Number(pre.dataset.fn), line, !line.classList.contains("cur"));
     }
   });
-  // The call on the line the reader is on, in the card at the front: its part of the post-it.
-  function callNote(f) {
-    const k = selectedStep(f), ss = steps(f.fn);
-    if (k === null) return null;
-    const s = ss[k], r = resolve(s, f);
-    const box = el("div", { class: "call", "data-k": String(k) }, el("div", { class: "head" },
-      "l. " + s.l + " · " + (r.choices ? "appel virtuel de " + s.n : "appel") + (s.r ? " (passée comme valeur)" : "")));
-    if (r.choices) {
-      box.append(el("p", {}, "Appel virtuel : " + r.choices.length + " méthodes possibles ; "
-        + (r.hint ? "l'objet est au moins un " + r.hint + ", sans plus de certitude" : "la classe de l'objet n'est pas connue")
-        + ". Entrée ouvre le choix."));
-      const ol = el("ol", { class: "alts" });
-      r.choices.slice(0, 9).forEach((m, i) => ol.append(el("li", { class: "alt", onclick: (e) => { e.stopPropagation(); enter(i, k); } }, F[m].q)));
-      box.append(ol);
-      if (r.choices.length > 9) box.append(el("p", { class: "absent" }, "… et " + (r.choices.length - 9) + " autres, dans le choix"));
-    } else {
-      box.append(el("p", { class: "fn" }, el("b", {}, F[r.fn].q), r.how ? el("span", { class: "absent" }, " — " + r.how) : null));
-      box.append(why(r.fn, false));
-      const n = steps(r.fn).length;
-      box.append(el("p", { class: "steps" }, (n ? n + " pas" : "aucun pas") + (onPile(r.fn) ? " ; déjà sur le chemin : récursion" : "")));
-    }
-    if (s.g) box.append(el("div", { class: "if" }, "si, dans le texte (non évalué) :"), guardList(s.g));
-    if (k === f.cursor && f.done) box.append(el("p", { class: "absent" }, "déjà parcouru : Entrée y entre de nouveau"));
-    if (k === ss.length - 1) {
-      const p = pile(), caller = p.length > 1 ? p[p.length - 2] : null;
-      box.append(el("p", { class: "absent" }, caller
-        ? "dernier appel de la fonction ; Échap ramène dans " + U(caller.fn).q + (isData(caller.fn) ? ", sur le champ" : ", sur la ligne de l'appel")
-        : "dernier appel de la fonction d'entrée : la simulation finit ici"));
-    }
-    return box;
-  }
-  // A reference to data, said: its name, what it is, assigned or read there.
-  function refLabel(r) {
-    const rw = r.write ? " · écrit ici" : " · lu ici";
-    if (r.kind === 0) {
-      const fd = FD[r.target];
-      return el("span", {}, el("b", {}, fd.n), " — champ de " + C[fd.k].q + " : ", el("code", {}, fd.t), rw);
-    }
-    if (r.kind === 1) {
-      const v = V[r.target];
-      return el("span", {}, el("b", {}, v.n), " — variable globale : ", el("code", {}, v.t), rw,
-        v.c ? el("span", { class: "absent" }, " — " + firstSentence(v.c)) : null);
-    }
-    const c = C[r.target];
-    return el("span", {}, el("b", {}, c.q), " — classe", c.p ? el("span", { class: "absent" }, " — " + firstSentence(c.c)) : null);
-  }
-  // The data named on the line read, in the function card at the front: its part of the post-it.
-  function dataNote(f) {
-    const rs = lineRefs(f);
-    if (!rs.length) return null;
-    const ol = el("ol", { class: "refs" });
-    for (const r of rs) {
-      const li = el("li", { class: "ref" + (dataTarget(r) ? "" : " still") }, refLabel(r));
-      if (dataTarget(r)) li.addEventListener("click", (e) => { e.stopPropagation(); stop(); openData(r); });
-      ol.append(li);
-    }
-    const n = rs.filter((r) => dataTarget(r)).length;
-    return el("div", { class: "data" }, el("div", { class: "head" }, "l. " + rs[0].l + " · données"), ol,
-      n ? el("p", { class: "absent" }, "Maj+Entrée ouvre " + (n > 1 ? "le choix" : "sa carte") + " ; un clic aussi") : null);
-  }
-  // The field on the line read, in the data card at the front: its part of the
-  // post-it. Its type, and the functions of the slice that assign it (=, a
-  // compound assignment, ++, --) and those that name it without assigning it.
-  function fieldNote(f) {
-    const k = selectedStep(f);
-    if (k === null) return null;
-    const s = steps(f.fn)[k], fd = FD[s.d];
-    const box = el("div", { class: "field", "data-k": String(k) },
-      el("div", { class: "head" }, "l. " + s.l + " · champ" + (fd.s ? " statique" : "") + " de " + C[fd.k].q),
-      el("p", { class: "fn" }, el("b", {}, fd.n), " : ", el("code", {}, fd.t)));
-    if (fd.y !== undefined) {
-      box.append(el("p", { class: "type" }, "de la classe " + C[fd.y].q + (C[fd.y].x ? " ; Entrée ouvre sa carte" : "")));
-    }
-    const w = fd.w || [], r = fd.r || [];
-    if (!w.length && !r.length) {
-      box.append(el("p", { class: "absent" }, "aucune fonction de la tranche ne le nomme"));
-      return box;
-    }
-    const uses = (ids, write) => {
-      const n = ids.length, fs = n > 1 ? " fonctions" : " fonction";
-      const head = el("div", { class: "if" }, n
-        ? (write ? "écrit par " + n + fs + " (affectation, ++, --) :" : "lu par " + n + fs + " (nommé sans affectation) :")
-        : (write ? "écrit par aucune fonction de la tranche" : "lu par aucune fonction de la tranche"));
-      const ol = el("ol", { class: "uses " + (write ? "w" : "r") });
-      for (const u of ids) {
-        const li = el("li", { class: "use" }, F[u].q);
-        li.addEventListener("click", (e) => { e.stopPropagation(); stop(); openUse(u, k, write); });
-        ol.append(li);
-      }
-      return n ? [head, ol] : [head];
-    };
-    box.append(...uses(w, true), ...uses(r, false));
-    return box;
-  }
   function showNote(pre, fn, line, hover) {
     const bubble = pre.querySelector(".bubble"), leader = pre.querySelector(".leader");
     if (!bubble) return;
-    const sp = split(fn), rec = U(fn), f = top(), c = cards.get(f.id);
-    const atFront = !!c && c.el.contains(pre) && f.fn === fn;
+    const sp = split(fn), rec = U(fn);
     const at = pre.querySelector(".ln.cur");
     // A line without comments under the pointer: the post-it of the line read stays.
     if (hover && line && (!bubbles || noteFor(sp, Number(line.dataset.i)) === null)) line = at;
     const i = line ? Number(line.dataset.i) : -1;
     const j = bubbles && i >= 0 ? noteFor(sp, i) : null;
-    const front = atFront && line && line === at
-      ? (isData(fn) ? [fieldNote(f)] : [callNote(f), dataNote(f)]).filter(Boolean) : [];
     pre.querySelectorAll(".ln.shown").forEach((x) => x.classList.remove("shown"));
-    if (j === null && !front.length) { bubble.hidden = true; leader.hidden = true; return; }
-    const parts = front.slice();
-    if (j !== null) {
+    if (j === null) { bubble.hidden = true; leader.hidden = true; return; }
+    const parts = [];
+    {
       const notes = sp.notes.get(j);
       const from = rec.l + notes[0], to = rec.l + notes[notes.length - 1];
       const head = "commentaire" + (to > from ? "s des l. " + from + "–" + to : " de la l. " + from)
@@ -1225,7 +1303,6 @@
         ...paragraphs(sp, notes).map((q) => el(q.code ? "code" : "p", {}, q.text))));
     }
     bubble.replaceChildren(...parts);
-    bubble.classList.toggle("of-call", front.length > 0);
     bubble.hidden = false;
     if (line !== at) line.classList.add("shown");
     const W = pre.clientWidth;
@@ -1413,7 +1490,7 @@
       if (col < pos || col + len > text.length) continue;
       plain(pos, col);
       const t = text.slice(col, col + len);
-      if (r) line.append(dataLink(r, t));
+      if (r) line.append(nameLink(r, t, f));
       else if (data) {
         line.append(el("a", { class: "call field", href: "#", "data-k": String(k), title: "ce champ",
           onclick: (e) => { e.preventDefault(); stop(); goToStep(k); } }, t));
@@ -1426,15 +1503,16 @@
     }
     plain(pos, text.length);
   }
-  // The name of a datum in a body: a link to the card of its class, when it has one.
-  function dataLink(r, t) {
-    const tg = dataTarget(r);
-    const what = r.kind === 0 ? "champ de " + C[FD[r.target].k].q + (r.write ? ", écrit ici" : ", lu ici")
-      : r.kind === 1 ? "variable globale : " + V[r.target].t + (r.write ? ", écrite ici" : ", lue ici") : "classe";
-    const cls = "data " + ["field", "var", "class"][r.kind] + (r.write ? " write" : "");
-    if (!tg) return el("span", { class: cls, title: what }, t);
-    return el("a", { class: cls, href: "#", "data-r": String(r.i), title: what + " ; ouvrir la carte de " + C[tg.k].q + " (Maj+Entrée)",
-      onclick: (e) => { e.preventDefault(); stop(); openData(r); } }, t);
+  // A name in the lines: a link to the definition of what it names (rule Lien),
+  // in the colour of its kind; a name assigned there underlined in full.
+  function nameLink(r, t, f) {
+    const d = defOf(r, f.fn);
+    const cls = "name k-" + KINDS[r.kind] + (r.write ? " write" : "");
+    const says = nameSays(r) + (r.write ? " ; écrit ici" : "");
+    if (!d) return el("span", { class: cls, title: says }, t);
+    return el("a", { class: cls, href: "#", "data-r": String(r.i),
+      title: says + (d.u === f.fn ? " ; aller à sa ligne" : " ; ouvrir sa définition") + " (Maj+Entrée : les liens de la ligne)",
+      onclick: (e) => { e.preventDefault(); stop(); follow(r); } }, t);
   }
 
   // ---- the state of the table, in the header ------------------------------------------------
@@ -1492,7 +1570,7 @@
       r.setAttribute("fill", sp.t0 > now ? "#ececf0" : live.has(sp.id) && sp.t1 >= now ? "#f2c94c"
         : isData(sp.fn) ? "#cdb3e0" : F[sp.fn].p ? "#c9ccd6" : "#e8b4ae");
       const title = document.createElementNS(ns, "title");
-      title.textContent = (isData(sp.fn) ? "données : " : "") + U(sp.fn).q;
+      title.textContent = (isData(sp.fn) ? sortOf(sp.fn) + " : " : "") + U(sp.fn).q;
       r.append(title);
       svg.append(r);
       if (width > 46) {
@@ -1518,7 +1596,7 @@
     $("trail").replaceChildren(el("div", { class: "title", title: "glisser : déplacer le parcours ; son bord droit l'élargit, une fois déplacé ; R le remet à sa place" },
       el("span", { class: "name" }, "Le parcours"),
       el("span", { class: "count" }, "état " + (now + 1) + " sur " + T + (T > now + 1 ? ", " + (T - now - 1) + " défait" + (T - now - 1 > 1 ? "s" : "") : "") + " · "),
-      "le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les pourquoi manquants, en violet les cartes de données, en gris clair ce qui a été défait. Un clic y ramène."), svg);
+      "le temps de gauche à droite, le chemin du front de haut en bas ; en jaune le chemin actuel, en rose les fonctions sans commentaire qui dise à quoi elles servent, en violet les déclarations, en gris clair ce qui a été défait. Un clic y ramène."), svg);
   }
 
   // ---- the chooser of a virtual call ------------------------------------------------------------
@@ -1563,7 +1641,7 @@
     if (name !== "play") stop();
     const moves = {
       up: () => moveLine(-1), down: () => moveLine(1), left: () => item(-1), right: () => item(1),
-      open: openSelected, data: openLineData, close: out, undo: back, redo: forward, play: toggle,
+      open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
       bubbles: toggleBubbles, tidy,
     };
@@ -1683,68 +1761,89 @@
       const c = b && !b.hidden && b.querySelector(".comment");
       return c ? c.textContent : null;
     },
-    // The call in the post-it of the card at the front: its line, its rank among the steps, its head and function.
-    postit: () => {
-      const b = document.querySelector("#pile .card.top .bubble");
-      const c = b && !b.hidden && b.querySelector(".call");
-      if (!c) return null;
-      const fn = c.querySelector(".fn b");
-      return { k: Number(c.dataset.k), head: c.querySelector(".head").textContent, fn: fn ? fn.textContent : null,
-               methods: [...c.querySelectorAll(".alts li")].map((x) => x.textContent), below: b.classList.contains("below") };
-    },
     // The comments of the card at the front: how many lines carry some, how many
     // lines it has, whether the line read has a bubble to show.
     noteInfo: () => {
       const f = top(), sp = split(f.fn), i = readingIndex(f);
       return { notes: sp.notes.size, lines: U(f.fn).x.length, cursorNote: noteFor(sp, i) !== null };
     },
-    // The data named on the line read of the function card at the front, as the
-    // post-it lists them: name, kind, assigned there, the class whose card it opens.
-    refs: () => {
-      const f = top();
-      return isData(f.fn) ? [] : lineRefs(f).map((r) => {
-        const t = dataTarget(r);
-        return { name: refName(r), kind: ["field", "var", "class"][r.kind], write: r.write, line: r.l, opens: t ? C[t.k].q : null,
-                 field: r.kind === 0 ? FD[r.target].n : null };
-      });
-    },
-    // The i-th of them opened, as by a click.
-    openData: (i) => { const r = lineRefs(top())[i]; return r ? openData(r) : false; },
-    // Every reference to data of the function card at the front, as the facts say: [line, col, len, name].
-    allRefs: () => drefs(top().fn).map((r) => [r.off, r.col, r.len, refName(r), r.kind, r.write]),
-    // The links of data drawn in the card at the front: [line, col, text, kind, write].
-    dataLinks: () => {
+    // The links of the line read of the card at the front, as Shift+Enter offers them.
+    links: () => lineLinks(top()).concat(fieldUses(top())).map((it) => (it.call !== undefined
+      ? { what: "call", name: steps(top().fn)[it.call].n, k: it.call }
+      : it.r ? { what: "name", name: it.r.name, kind: KINDS[it.r.kind], write: it.r.write, line: it.r.l, i: it.r.i,
+                 opens: (() => { const d = defOf(it.r, top().fn); return d ? { card: U(d.u).q, sort: sortOf(d.u), line: d.line } : null; })() }
+        : { what: it.write ? "writer" : "reader", name: F[it.use].q })),
+    // A link of the line read taken, by its rank among them.
+    link: (j) => { const its = lineLinks(top()).concat(fieldUses(top())); return its[j] ? takeLink(its[j]) : false; },
+    // Every name of the card at the front, as the facts say: [line, col, len, name, kind, write], and where it leads.
+    names: () => namesOf(top().fn).map((r) => {
+      const d = defOf(r, top().fn);
+      return [r.off, r.col, r.len, r.name, KINDS[r.kind], r.write, d ? [U(d.u).q, sortOf(d.u), d.line] : null];
+    }),
+    // The i-th name of the card at the front followed, as by a click.
+    follow: (i) => { const r = namesOf(top().fn)[i]; return r ? follow(r) : false; },
+    // The names drawn in the card at the front: [line, col, text, kind, write, a link].
+    nameLinks: () => {
       const c = cards.get(top().id);
-      return c ? [...c.el.querySelectorAll("pre .ln .data")].map((a) => {
+      return c ? [...c.el.querySelectorAll("pre .ln .name")].map((a) => {
         const ln = a.closest(".ln"), tx = ln.querySelector(".tx");
         let col = 0;
         for (const n of tx.childNodes) { if (n === a) break; col += n.textContent.length; }
-        return [Number(ln.dataset.i), col, a.textContent, ["field", "var", "class"].find((k) => a.classList.contains(k)),
+        return [Number(ln.dataset.i), col, a.textContent, KINDS.find((k) => a.classList.contains("k-" + k)),
                 a.classList.contains("write"), a.tagName === "A"];
       }) : [];
     },
-    // The field of the data card at the front, as its post-it says it, and as the facts say it.
+    // The field of the class card at the front, as the facts say it.
     field: () => {
       const f = top();
-      if (!isData(f.fn)) return null;
-      const k = selectedStep(f), b = document.querySelector("#pile .card.top .bubble"), x = b && !b.hidden && b.querySelector(".field");
-      const fd = k === null ? null : FD[steps(f.fn)[k].d];
+      if (!isClass(f.fn)) return null;
+      const k = selectedStep(f), fd = k === null ? null : FD[steps(f.fn)[k].d];
       return { cls: U(f.fn).q, k, fact: fd && { name: fd.n, type: fd.t, w: (fd.w || []).map((u) => F[u].q), r: (fd.r || []).map((u) => F[u].q),
-                                                 line: steps(f.fn)[k].l, y: fd.y === undefined ? null : C[fd.y].q },
-               shown: x ? { k: Number(x.dataset.k), head: x.querySelector(".head").textContent, name: x.querySelector(".fn b").textContent,
-                            type: x.querySelector(".fn code").textContent,
-                            w: [...x.querySelectorAll(".uses.w li")].map((li) => li.textContent),
-                            r: [...x.querySelectorAll(".uses.r li")].map((li) => li.textContent) } : null };
+                                                 line: steps(f.fn)[k].l, y: fd.y === undefined ? null : C[fd.y].q } };
     },
-    // From the data card at the front, the j-th function that assigns (write) or reads its field at the line read.
+    // From the class card at the front, the j-th function that assigns (write) or reads its field at the line read.
     use: (write, j) => {
       const f = top(), k = selectedStep(f);
-      if (!isData(f.fn) || k === null) return false;
+      if (!isClass(f.fn) || k === null) return false;
       const fd = FD[steps(f.fn)[k].d], ids = (write ? fd.w : fd.r) || [];
       return ids[j] === undefined ? false : openUse(ids[j], k, write);
     },
-    // The data of the model: how many classes, fields, variables; whether this is a model with data.
-    model: () => ({ format: M.format, functions: NF, classes: C.length, fields: FD.length, variables: V.length }),
+    // The card at the front: its title band as drawn (and the file it should name),
+    // the post-it at its top (and the comment it should show), what the bubble
+    // shown holds; its width, the width of COLUMNS columns (--card-w) and of the
+    // table; its longest line, and whether its lines overflow the card.
+    band: () => {
+      const u = top().fn, rec = U(u), c = cards.get(top().id), b = c && c.el.querySelector(".title"), p = c && c.el.querySelector(".postit");
+      const pre = c && c.el.querySelector("pre");
+      return b ? { kind: [...b.querySelectorAll(".kind")].map((x) => x.textContent), name: b.querySelector(".name").textContent,
+                   file: b.querySelector(".file") ? b.querySelector(".file").textContent : null,
+                   path: M.files && rec.f !== undefined ? M.files[rec.f] : null,
+                   postit: p ? p.textContent : null, comment: rec.c || null,
+                   bubble: [...c.el.querySelectorAll(".bubble:not([hidden]) > *")].map((x) => x.className),
+                   width: c.el.offsetWidth, columns: parseFloat($("pile").style.getPropertyValue("--card-w")) || null,
+                   table: $("pile").clientWidth, longest: Math.max(0, ...rec.x.map((x) => x.length)),
+                   overflow: !!pre && pre.scrollWidth > pre.clientWidth + 1 } : null;
+    },
+    // Every name of every text of the model, as the page reads them: how many, and
+    // those that lead nowhere (rule Lien: none).
+    closed: () => {
+      let names = 0, texts = 0, lost = 0;
+      const nowhere = [];
+      for (let u = 0; u < NF + D.length; u++) {
+        if (!U(u).x) continue;
+        texts++;
+        for (const r of namesOf(u)) {
+          names++;
+          if (defOf(r, u)) continue;
+          lost++;
+          if (nowhere.length < 20) nowhere.push([sortOf(u), U(u).q, r.l, r.name, KINDS[r.kind]]);
+        }
+      }
+      return { texts, names, lost, nowhere };
+    },
+    // The model: what it holds.
+    model: () => ({ format: M.format, functions: NF, slice: M.source.functions, classes: C.length, fields: FD.length,
+                    variables: V.length, typedefs: T.length, enums: E.length, macros: X.length, declarations: D.length }),
     // Every line of comment of every body goes with one line of code.
     comments: () => {
       let functions = 0, lines = 0, attached = 0, noted = 0;

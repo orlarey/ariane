@@ -491,8 +491,31 @@ vaut dans le corps d'une fonction comme dans la déclaration d'une classe.
 ::: definition [Entité]
 Une **entité** est une déclaration du projet que libclang résout. Les noms qu'il ne résout pas ne
 désignent pas d'entité : ceux de la bibliothèque standard et des autres bibliothèques, et tout
-nom d'une branche de `#if` que la compilation n'a pas retenue. Ils sont montrés tels quels.
+nom d'une branche de `#if` que la compilation n'a pas retenue. Ne sont pas non plus des entités
+les espaces de noms, les paramètres de patron et les étiquettes. Ces noms sont montrés tels quels.
 :::
+
+Ce que libclang résout appelle quatre précisions, pour qu'un nom désigne toujours une
+déclaration écrite dans le texte :
+
+Un constructeur
+:   dans `Foo(x)`, `new Foo(x)` et `using Foo::Foo;`, `Foo` désigne la classe. L'appel du
+    constructeur, quand il est un pas, est dessiné au même endroit.
+
+Un patron
+:   le nom d'une instance d'un patron (`P<AudioType>`, `max<int>`, le champ `fNumTable` d'un
+    `ArrayNumInst<float>`) désigne le patron, ou le membre du patron : c'est leur texte qui est
+    écrit ; l'instance n'en a pas.
+
+Une macro
+:   un nom passé à une macro (`faustassert(isList(t))`) est là où il est écrit, bien que libclang
+    place son curseur sur la macro. Dans le corps d'une macro, le nom d'une macro la désigne (sa
+    dernière définition, comme libclang la résout) ; un autre nom n'y désigne rien, car chaque
+    usage de la macro peut le résoudre autrement.
+
+Une locale
+:   est déclarée dans un corps ; une classe déclarée dans ce corps peut la nommer
+    (`InstructionsCompiler::generateFIR::Ops` nomme les variables de `generateFIR`).
 
 Les sortes d'entités et les textes sont les constructeurs suivants (des identificateurs, donc sans accents) :
 
@@ -567,7 +590,8 @@ carte posée et un pas du parcours dans la table à cartes. Suivre une **référ
 détour : la définition s'ouvre, dans la fiche de la vue principale, ou sur une carte posée sur
 celle d'où l'on vient dans la table à cartes ; on en revient à la ligne du nom, par le précédent
 du navigateur ou par Échap. Le parcours automatique ne suit que les appels. La définition d'une
-locale est dans le texte même : la lecture se porte sur sa ligne, sans rien ouvrir.
+locale est dans le corps qui la déclare, le plus souvent le texte même : la lecture se porte alors
+sur sa ligne, sans rien ouvrir ; depuis une classe déclarée dans ce corps, le corps s'ouvre.
 
 Quatre choix en découlent :
 
@@ -590,11 +614,10 @@ Le clavier
 :   Entrée suit l'appel de la ligne lue. Maj+Entrée ouvre le choix parmi tous les liens de la
     ligne lue, de 1 à 9 dans l'ordre du texte ; s'il n'y en a qu'un, il s'ouvre sans choix.
 
-La maquette de la table à cartes ne suivait pas encore cette règle. Ses liens venaient de trois
-mécanismes séparés (les appels, les références aux données dans les corps, les champs dans les
-déclarations de classe), et chacun n'en couvrait qu'une partie. Sur le texte montré de
-`compile_scal.cpp`, `compile_scal.hh` et `compile.hh`, le 18 décembre 2026, 3 820 noms sur 16 603
-étaient des liens :
+Avant cette règle, la maquette de la table à cartes tirait ses liens de trois mécanismes séparés
+(les appels, les références aux données dans les corps, les champs dans les déclarations de
+classe), et chacun n'en couvrait qu'une partie. Sur le texte montré de `compile_scal.cpp`,
+`compile_scal.hh` et `compile.hh`, le 18 décembre 2026, 3 820 noms sur 16 603 étaient des liens :
 
 ```tsv
 le nom désigne	dans les corps	dont liens	dans les classes	dont liens
@@ -608,6 +631,28 @@ un typedef d'une classe (Tree → CTree)	748	0	249	0
 une énumération ou l'une de ses constantes	328	0	6	0
 une variable locale ou un paramètre	8986	0	177	0
 un typedef d'autre chose, ou une autre déclaration	50	0	6	0
+```
+
+Elle suit maintenant la règle. Le modèle de la tranche de `compileOCPP`, fermé par les noms,
+tient 7 354 fonctions (3 100 de la tranche, 2 893 hors de la tranche, 1 361 de
+l'infrastructure), 605 classes, 88 typedefs, 56 énumérations et leurs 831 constantes nommées, 155
+variables globales, 355 macros et 280 méthodes déclarées sans corps. Ses 126 801 lignes, prises
+dans 413 fichiers et écrites une fois, portent 226 999 noms, qui mènent tous à leur définition. Il
+pèse 11,2 Mo (2,2 Mo compressé) et se charge en entier. Le juge de la systématicité (voir « Les
+juges de l'outil ») les compte ainsi, le 18 décembre 2026 :
+
+```tsv
+le nom désigne	noms jugés	liens justes	non jugeables
+une fonction	41765	41765	2
+la déclaration d'une méthode sans corps	1209	1209	0
+un champ	30386	30386	45
+une variable globale	3218	3218	0
+une classe	19379	19379	1
+un typedef	9866	9866	4
+une énumération	1485	1485	0
+une constante d'énumération	5249	5249	0
+une macro	3398	3398	0
+une variable locale ou un paramètre	110850	110850	142
 ```
 
 ## Où l'on entre
@@ -764,9 +809,14 @@ La stabilité
 La systématicité des liens
 :   dans tout texte du modèle, chaque nom que libclang résout en une entité est un lien vers sa
     définition, de la sorte que disent les règles (Appel) et (Référence), et aucun autre nom n'est
-    un lien. Un second parcours de l'arbre de libclang, indépendant de l'extraction, compte les
-    noms et leurs cibles ; l'écart doit être nul. Sur la maquette, le 18 décembre 2026, il était de
-    12 783 noms sur 16 603 (voir « Les noms et leurs définitions »).
+    un lien. Le juge, `tests/liens.py`, relit le texte autrement que l'extraction : l'extraction
+    parcourt l'arbre de libclang, le juge prend chaque identificateur du texte avec le curseur que
+    `clang_annotateTokens` lui donne, et ne le juge que si ce curseur est sur l'identificateur
+    même. Un nom manquant, en trop ou faux compte dans l'écart, qui doit être nul. Avant la règle,
+    il était de 12 783 noms sur 16 603 ; le 18 décembre 2026, sur la tranche de `compileOCPP`, il
+    est nul pour les 226 805 noms jugés de 413 fichiers ; 194 liens ne sont pas jugeables, clang
+    ne donnant à leur lexème que l'expression ou la déclaration qui l'entoure (voir « Les noms et
+    leurs définitions »).
 
 # Le plan
 
@@ -794,8 +844,9 @@ Les étapes vont de la moins chère à la plus longue. Chacune donne déjà une 
 
 - La navigation : la largeur des pas par défaut, égale ou proportionnelle au temps ; ce qu'on
   voit des ancêtres et des voisins lointains ; l'affectation des boutons de la manette.
-- La taille du modèle fermé par les noms, définitions de l'infrastructure comprises, est à
-  mesurer. Si elle est trop grande pour une page, les définitions seront chargées à la demande,
+- La taille du modèle fermé par les noms : pour la tranche de `compileOCPP`, 11,2 Mo (2,2 Mo
+  compressé), qui se chargent en entier. Pour le compilateur entier (l'entrée `main`), elle reste
+  à mesurer ; si elle est trop grande pour une page, les définitions seront chargées à la demande,
   dans des fichiers statiques posés à côté de la page.
 - Ce qui compte comme infrastructure : tlib, interval, la bibliothèque standard, sans doute ;
   les utilitaires d'impression et les tables de propriétés, à décider. La liste doit être

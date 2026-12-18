@@ -15,20 +15,33 @@ A method names its class (`k`), and the classes their bases, so that a page
 can resolve a virtual call on the object itself (`s`) once it knows the class
 of the object.
 
-The data of the slice (ariane-model/2): the classes its bodies name, whose
-fields they touch, or of the global variables they use (`gGlobal`), with their
-bases; each with its lines
-(its declaration), its comment, its fields. A field (`fields`) has its class,
-its type as written, its line, the place of its name in the lines of its
-class, the class of its type when the model has it, the functions of the
-slice that assign it (`w`) and those that use it without assigning it (`r`): a
-function that does both is in both lists. Each function lists its
-references to data (`d`): where the name is written in its lines, and what it
-names (a field, a global variable, a class), assigned or not.
-For each kept function the model holds what the page shows: its name, its
+The model is closed under the names (ariane-model/3): every name of a text of
+the model that libclang resolves (see codeindex.py) leads to a text that the
+model holds, the definition of what it names: the body of a function, the
+declaration of a class (for a field, or a method without a body in the
+project), of an enumeration (for one of its constants), of a typedef, of a
+global variable, of a macro; for a local, the text that declares it (the text
+itself, or for a class declared in a body, that body). From the bodies of the
+slice, the texts are added
+until no name leads out; so the model also holds functions out of the slice,
+those of the infrastructure and those that a declaration names (`o`: 1 out of
+the slice, 2 of the infrastructure); they come after those of the slice, and
+their calls to functions out of the infrastructure are steps too.
+
+A class has its fields (`d`), its methods (`m`), its bases; a field (`fields`)
+its class, its type as written, its line, the place of its name in the lines
+of its class, the class of its type, the functions of the slice that assign it
+(`w`) and those that use it without assigning it (`r`): a function that does
+both is in both lists. The lines of the files are written once (`src`: runs of
+lines that the texts show; a text is a file and its first and last lines), and
+so are their names (`names`, by file: the line from the previous name, the
+column in characters, the kind times two plus one when the text assigns it
+there, and the target: its rank in the table of its kind, or for a local the
+line of its declaration from the name; see KINDS).
+For each function the model holds what the page shows: its name, its
 place, its comment and whether it says what the function is for (its pourquoi),
-its steps in the order of the text with their guards, and its lines, with the
-position of every call so that the page can make the name a link.
+its steps in the order of the text with their guards, and the position of
+every call so that the page can make the name a link.
 
   codemodel.py --index index.json --root FAUST_ROOT --out code.json [--html ariane-code.html]
 
@@ -43,6 +56,7 @@ import json
 import os
 import re
 import sys
+from bisect import bisect_left, bisect_right
 from collections import defaultdict, deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -141,6 +155,13 @@ class Sources:
         return self.files[path]
 
 
+# The kinds of the names, as the model numbers them: a field, a global variable,
+# a class, a function, a method declared without a body, a typedef, an
+# enumeration, one of its constants, a macro, a local variable or parameter.
+KINDS = {"m": 0, "v": 1, "c": 2, "f": 3, "g": 4, "t": 5, "e": 6, "k": 7, "x": 8, "l": 9}
+IDENT = re.compile(rb"~?[A-Za-z_][A-Za-z_0-9]*")
+
+
 def char_col(raw_line, byte_col):
     """libclang counts columns in bytes; the page counts characters."""
     return len(raw_line[:byte_col - 1].decode("utf-8", errors="replace"))
@@ -165,6 +186,10 @@ def name_position(step, raw_lines, first):
 def build(index, root, entry_name, infra, link, describe):
     functions = index["functions"]
     overriders = overriders_of(functions)
+    index_classes = index.get("classes", {})
+    index_vars = index.get("variables", {})
+    index_typedefs, index_enums, index_macros = index.get("typedefs", {}), index.get("enums", {}), index.get("macros", {})
+    usrs, index_names = index.get("usrs", []), index.get("names", {})
 
     def is_infra(f):
         return f["file"].startswith(tuple(infra))
@@ -174,10 +199,109 @@ def build(index, root, entry_name, infra, link, describe):
         raise SystemExit(f"entry {entry_name!r}: {len(entries)} functions of that name")
     entry = entries[0]
     kept = reachable(entry, functions, overriders, is_infra)
-
     sources = Sources(root)
+
+    # What holds a field, a method declared without a body, a constant.
+    field_owner, field_rec, method_owner, const_owner = {}, {}, {}, {}
+    for c, rec in index_classes.items():
+        for fd in rec.get("fields", []):
+            field_owner[fd["usr"]] = c
+            field_rec[fd["usr"]] = fd
+        for md in rec.get("methods", []):
+            if md["usr"] not in functions:
+                method_owner.setdefault(md["usr"], (c, md))
+    for e, rec in index_enums.items():
+        for k in rec.get("constants", []):
+            const_owner[k["usr"]] = (e, k)
+    tables = {"f": functions, "c": index_classes, "t": index_typedefs, "e": index_enums, "v": index_vars, "x": index_macros}
+
+    def definition(kind, key):
+        """The text a name leads to, as (table, usr): a body, the declaration of
+        a class (for a field, a method without a body), of an enumeration (for a
+        constant), of a typedef, a global variable, a macro. None for a local (its
+        definition is in the text itself) and for what the index does not hold."""
+        if kind == "l":
+            return None
+        usr = usrs[key]
+        if kind == "f":
+            if usr in functions:
+                return "f", usr
+            return ("c", method_owner[usr][0]) if usr in method_owner else None
+        if kind == "m":
+            return ("c", field_owner[usr]) if usr in field_owner else None
+        if kind == "k":
+            return ("e", const_owner[usr][0]) if usr in const_owner else None
+        return (kind, usr) if usr in tables.get(kind, ()) else None
+
+    # The names of each file, by line.
+    name_lines = {path: [r[0] for r in rs] for path, rs in index_names.items()}
+
+    def names_in(path, first, last):
+        rs = index_names.get(path, [])
+        lines = name_lines.get(path, [])
+        return rs[bisect_left(lines, first):bisect_right(lines, last)]
+
+    def place(table, usr):
+        rec = tables[table][usr]
+        return rec["file"], rec["line"], rec.get("end", rec["line"])
+
+    # A local named in a text nested in the body that declares it (a class
+    # declared in a body, a method of that class): the innermost function whose
+    # text holds both its declaration and the name.
+    fn_spans = defaultdict(list)
+    for u, f in functions.items():
+        fn_spans[f["file"]].append((f["line"], f["end"], u))
+
+    def enclosing(path, a, b):
+        best = None
+        for first, last, u in fn_spans.get(path, ()):
+            if first <= min(a, b) and max(a, b) <= last and (best is None or last - first < best[1] - best[0]):
+                best = (first, last, u)
+        return best[2] if best else None
+
+    # The model is closed under the names: from the bodies of the slice, every
+    # text named in a text of the model is in it; and with a body, its class and
+    # the functions its calls may run (a virtual call: the methods that override).
+    texts = {k: set() for k in tables}
+    queue = deque(("f", u) for u in sorted(kept))
+    while queue:
+        table, usr = queue.popleft()
+        if usr in texts[table]:
+            continue
+        texts[table].add(usr)
+        path, first, last = place(table, usr)
+        for r in names_in(path, first, last):
+            if r[2] == "l" and not first <= r[3] <= last:
+                u = enclosing(path, r[3], r[0])
+                if u is not None and u not in texts["f"]:
+                    queue.append(("f", u))
+                continue
+            d = definition(r[2], r[3])
+            if d is not None and d[1] not in texts[d[0]]:
+                queue.append(d)
+        if table == "f":
+            f = functions[usr]
+            if f.get("class") in index_classes:
+                queue.append(("c", f["class"]))
+            for s in f["steps"]:
+                for t in targets(s, functions, overriders):
+                    if not is_infra(functions[t]):
+                        queue.append(("f", t))
+        elif table == "c":
+            queue.extend(("c", b) for b in index_classes[usr]["bases"] if b in index_classes)
+
     files, file_index = [], {}
-    order = sorted(kept, key=lambda u: (functions[u]["file"], functions[u]["line"]))
+
+    def file_no(path):
+        if path not in file_index:
+            file_index[path] = len(files)
+            files.append(path)
+        return file_index[path]
+
+    # The functions: those of the slice first (the unfolding), then the others.
+    slice_order = sorted(kept, key=lambda u: (functions[u]["file"], functions[u]["line"]))
+    other_order = sorted(texts["f"] - kept, key=lambda u: (functions[u]["file"], functions[u]["line"]))
+    order = slice_order + other_order
     number = {u: i for i, u in enumerate(order)}   # a function is its rank in the model
     guards, guard_index = [], {}                     # a guard is its rank in the table of guards
 
@@ -187,127 +311,87 @@ def build(index, root, entry_name, infra, link, describe):
             guards.append(text)
         return guard_index[text]
 
-    # The classes of the kept methods, with their ancestors: a virtual call on the
-    # object itself is resolved by walking up from the class of the object. And
-    # the data of the slice: the classes its bodies name, whose fields they touch,
-    # or of the global variables they use; with their bases.
-    index_classes = index.get("classes", {})
-    index_vars = index.get("variables", {})
-    field_owner, field_rec = {}, {}
-    for c, rec in index_classes.items():
-        for fd in rec.get("fields", []):
-            field_owner[fd["usr"]] = c
-            field_rec[fd["usr"]] = fd
-    used_vars = set()
-    start = {functions[u]["class"] for u in kept if functions[u].get("class") in index_classes}
-    for u in kept:
-        for r in functions[u].get("refs", []):
-            if r["kind"] == "field" and r["target"] in field_owner:
-                start.add(field_owner[r["target"]])
-            elif r["kind"] == "class" and r["target"] in index_classes:
-                start.add(r["target"])
-            elif r["kind"] == "var" and r["target"] in index_vars:
-                used_vars.add(r["target"])
-                if index_vars[r["target"]].get("class") in index_classes:
-                    start.add(index_vars[r["target"]]["class"])
-    class_order, seen_classes = [], set()
-    stack = sorted(start)
-    while stack:
-        c = stack.pop()
-        if c in seen_classes or c not in index_classes:
-            continue
-        seen_classes.add(c)
-        class_order.append(c)
-        stack.extend(index_classes[c]["bases"])
-    class_order.sort(key=lambda c: (index_classes[c]["qname"], c))
+    def by_name(table):
+        return sorted(texts[table], key=lambda u: (tables[table][u]["qname"], u))
+    class_order = by_name("c")
     class_number = {c: i for i, c in enumerate(class_order)}
-    var_order = sorted(used_vars, key=lambda v: (index_vars[v]["qname"], v))
+    var_order, typedef_order, enum_order, macro_order = by_name("v"), by_name("t"), by_name("e"), by_name("x")
     var_number = {v: i for i, v in enumerate(var_order)}
+    typedef_number = {v: i for i, v in enumerate(typedef_order)}
+    enum_number = {v: i for i, v in enumerate(enum_order)}
+    macro_number = {v: i for i, v in enumerate(macro_order)}
     field_order = [fd["usr"] for c in class_order for fd in index_classes[c].get("fields", [])]
     field_number = {fu: i for i, fu in enumerate(field_order)}
-    readers, writers = defaultdict(set), defaultdict(set)
-    for u in kept:
-        for r in functions[u].get("refs", []):
-            if r["kind"] == "field" and r["target"] in field_number:
-                (writers if r.get("write") else readers)[r["target"]].add(number[u])
-    classes = []
-    for c in class_order:
-        ic = index_classes[c]
-        rec = {"q": ic["qname"], "b": [class_number[b] for b in ic["bases"] if b in class_number]}
-        if "file" in ic:
-            if ic["file"] not in file_index:
-                file_index[ic["file"]] = len(files)
-                files.append(ic["file"])
-            raw_lines = sources.lines(ic["file"])[ic["line"] - 1:ic["end"]]
-            rec["f"] = file_index[ic["file"]]
-            rec["l"] = ic["line"]
-            rec["x"] = [ln.decode("utf-8", errors="replace") for ln in raw_lines]
-            comment = clean_comment(ic.get("comment") or "")
-            if comment:
-                rec["c"] = comment
-            rec["p"] = 1 if has_pourquoi(comment) else 0
-            rec["d"] = [field_number[fd["usr"]] for fd in ic.get("fields", [])]
-            rec["m"] = sorted(number[u] for u in kept if functions[u].get("class") == c)
-        classes.append(rec)
-    fields = []
-    for fu in field_order:
-        fd, c = field_rec[fu], field_owner[fu]
-        ic = index_classes[c]
-        rec = {"n": fd["name"], "k": class_number[c], "t": fd["type"], "l": fd["line"]}
-        if "line" in ic:
-            raw_lines = sources.lines(ic["file"])[ic["line"] - 1:ic["end"]]
-            at = name_position({"name": fd["name"], "line": fd["line"], "col": fd["col"]}, raw_lines, ic["line"])
-            if at:
-                rec["a"] = at
-        if fd.get("class") in class_number:
-            rec["y"] = class_number[fd["class"]]
-        if fd.get("static"):
-            rec["s"] = 1
-        if writers.get(fu):
-            rec["w"] = sorted(writers[fu])
-        if readers.get(fu):
-            rec["r"] = sorted(readers[fu])
-        fields.append(rec)
-    variables = []
-    for v in var_order:
-        iv = index_vars[v]
-        rec = {"n": iv["name"], "q": iv["qname"], "t": iv["type"], "l": iv["line"]}
-        if iv["file"] not in file_index:
-            file_index[iv["file"]] = len(files)
-            files.append(iv["file"])
-        rec["f"] = file_index[iv["file"]]
-        if iv.get("class") in class_number:
-            rec["k"] = class_number[iv["class"]]
-        comment = clean_comment(iv.get("comment") or "")
+    methods, method_number, constants, constant_number = [], {}, [], {}
+
+    def declared(rec):
+        """The common part of a text: its file, its first and last lines, its comment."""
+        out = {"f": file_no(rec["file"]), "l": rec["line"], "e": rec.get("end", rec["line"])}
+        comment = clean_comment(rec.get("comment") or "")
         if comment:
-            rec["c"] = comment
-        variables.append(rec)
-    KIND = {"field": 0, "var": 1, "class": 2}
+            out["c"] = comment
+        return out
+
+    # Each name, as the model writes it: its kind and its target (see KINDS).
+    def target(r):
+        kind, key = r[2], r[3]
+        if kind == "l":
+            return KINDS["l"], key - r[0]               # the line of its declaration, from the name
+        usr = usrs[key]
+        if kind == "f":
+            if usr in number:
+                return KINDS["f"], number[usr]
+            if usr in method_owner and method_owner[usr][0] in class_number:
+                if usr not in method_number:
+                    c, md = method_owner[usr]
+                    method_number[usr] = len(methods)
+                    methods.append({"n": md["name"], "k": class_number[c], "l": md["line"]})
+                return KINDS["g"], method_number[usr]
+            return None
+        if kind == "m":
+            return (KINDS["m"], field_number[usr]) if usr in field_number else None
+        if kind == "k":
+            if usr not in const_owner or const_owner[usr][0] not in enum_number:
+                return None
+            if usr not in constant_number:
+                e, k = const_owner[usr]
+                constant_number[usr] = len(constants)
+                constants.append({"n": k["name"], "e": enum_number[e], "l": k["line"]})
+            return KINDS["k"], constant_number[usr]
+        numbers = {"c": class_number, "t": typedef_number, "e": enum_number, "v": var_number, "x": macro_number}[kind]
+        return (KINDS[kind], numbers[usr]) if usr in numbers else None
+
+    # The functions of the slice that assign a field, and those that name it
+    # without assigning it: from the names of their bodies (a body nested in
+    # another, a method of a local class, is its own).
+    readers, writers = defaultdict(set), defaultdict(set)
+    by_file = defaultdict(list)
+    for u in order:
+        by_file[functions[u]["file"]].append(u)
+    for path, us in by_file.items():
+        owner = {}
+        for u in sorted(us, key=lambda u: -(functions[u]["end"] - functions[u]["line"])):
+            for r in names_in(path, functions[u]["line"], functions[u]["end"]):
+                owner[(r[0], r[1])] = u
+        for r in index_names.get(path, []):
+            u = owner.get((r[0], r[1]))
+            if u in kept and r[2] == "m" and usrs[r[3]] in field_number:
+                (writers if len(r) > 4 else readers)[usrs[r[3]]].add(number[u])
 
     out = []
     for usr in order:
         f = functions[usr]
-        if f["file"] not in file_index:
-            file_index[f["file"]] = len(files)
-            files.append(f["file"])
         raw_lines = sources.lines(f["file"])[f["line"] - 1:f["end"]]
-        rec = {
-            "u": usr,
-            "n": f["name"],
-            "q": f["qname"],
-            "f": file_index[f["file"]],
-            "l": f["line"],
-            "x": [ln.decode("utf-8", errors="replace") for ln in raw_lines],
-        }
+        rec = {"u": usr, "n": f["name"], "q": f["qname"]}
+        rec.update(declared(f))
+        if usr not in kept:
+            rec["o"] = 2 if is_infra(f) else 1
         if f.get("class") in class_number:
             rec["k"] = class_number[f["class"]]
-        comment = clean_comment(f.get("comment") or "")
-        if comment:
-            rec["c"] = comment
-        rec["p"] = 1 if has_pourquoi(comment) else 0
+        rec["p"] = 1 if has_pourquoi(rec.get("c", "")) else 0
         steps = []
         for s in f["steps"]:
-            ts = [number[t] for t in targets(s, functions, overriders) if t in kept]
+            ts = [number[t] for t in targets(s, functions, overriders) if t in number and not is_infra(functions[t])]
             marker = s.get("marker") or s.get("marker_end")
             if not ts and marker is None:
                 continue
@@ -329,29 +413,93 @@ def build(index, root, entry_name, infra, link, describe):
                 step["me"] = s["marker_end"]
             steps.append(step)
         rec["s"] = steps
-        data = []
-        for r in f.get("refs", []):
-            target = (field_number.get(r["target"]) if r["kind"] == "field"
-                      else var_number.get(r["target"]) if r["kind"] == "var" else class_number.get(r["target"]))
-            if target is None:
-                continue
-            at = name_position(r, raw_lines, f["line"])
-            if at is None:
-                continue
-            data.append(at + [KIND[r["kind"]], target] + ([1] if r.get("write") else []))
-        if data:
-            rec["d"] = data
         out.append(rec)
 
-    commented = sum(r["p"] for r in out)
+    classes = []
+    for c in class_order:
+        ic = index_classes[c]
+        rec = {"q": ic["qname"], "b": [class_number[b] for b in ic["bases"] if b in class_number]}
+        rec.update(declared(ic))
+        rec["p"] = 1 if has_pourquoi(rec.get("c", "")) else 0
+        rec["d"] = [field_number[fd["usr"]] for fd in ic.get("fields", [])]
+        rec["m"] = sorted(number[u] for u in order if functions[u].get("class") == c)
+        classes.append(rec)
+    fields = []
+    for fu in field_order:
+        fd, c = field_rec[fu], field_owner[fu]
+        ic = index_classes[c]
+        rec = {"n": fd["name"], "k": class_number[c], "t": fd["type"], "l": fd["line"]}
+        raw_lines = sources.lines(ic["file"])[ic["line"] - 1:ic["end"]]
+        at = name_position({"name": fd["name"], "line": fd["line"], "col": fd["col"]}, raw_lines, ic["line"])
+        if at:
+            rec["a"] = at
+        if fd.get("class") in class_number:
+            rec["y"] = class_number[fd["class"]]
+        if fd.get("static"):
+            rec["s"] = 1
+        if writers.get(fu):
+            rec["w"] = sorted(writers[fu])
+        if readers.get(fu):
+            rec["r"] = sorted(readers[fu])
+        fields.append(rec)
+    variables = []
+    for v in var_order:
+        iv = index_vars[v]
+        rec = {"n": iv["name"], "q": iv["qname"], "t": iv["type"]}
+        rec.update(declared(iv))
+        if iv.get("class") in class_number:
+            rec["k"] = class_number[iv["class"]]
+        variables.append(rec)
+
+    def plain(order_, table):
+        recs = []
+        for u in order_:
+            r = tables[table][u]
+            rec = {"n": r["name"], "q": r["qname"]}
+            rec.update(declared(r))
+            recs.append(rec)
+        return recs
+    typedefs, enums, macros = plain(typedef_order, "t"), plain(enum_order, "e"), plain(macro_order, "x")
+
+    # The lines of the files that the texts of the model show, each once (a
+    # method defined in its class is in the text of both): runs of lines.
+    spans = defaultdict(list)
+    for table, done in texts.items():
+        for u in done:
+            path, first, last = place(table, u)
+            spans[path].append((first, last))
+    src, names = [], []
+    for path in sorted(spans, key=file_no):
+        raw = sources.lines(path)
+        runs = []
+        for first, last in sorted(spans[path]):
+            if runs and first <= runs[-1][1] + 1:
+                runs[-1][1] = max(runs[-1][1], last)
+            else:
+                runs.append([first, last])
+        for first, last in runs:
+            src.append([file_no(path), first, [ln.decode("utf-8", errors="replace") for ln in raw[first - 1:last]]])
+        # Its names in those lines: [line, from the previous name; char column; kind * 2 + write; target].
+        flat, prev = [], 0
+        for first, last in runs:
+            for r in names_in(path, first, last):
+                t = target(r)
+                text = raw[r[0] - 1] if r[0] - 1 < len(raw) else b""
+                if t is None or not IDENT.match(text, r[1] - 1):
+                    continue
+                flat += [r[0] - prev, char_col(text, r[1]), t[0] * 2 + (1 if len(r) > 4 else 0), t[1]]
+                prev = r[0]
+        names.append([file_no(path), flat])
+
+    commented = sum(r["p"] for r in out[:len(slice_order)])
     return {
-        "format": "ariane-model/2",
+        "format": "ariane-model/3",
         "kind": "code",
         "source": {
             "describe": describe,
             "link": link,
             "entry": number[entry],
-            "functions": len(out),
+            "functions": len(slice_order),
             "with_pourquoi": commented,
             "infrastructure": infra,
             "indexed": len(functions),
@@ -361,7 +509,14 @@ def build(index, root, entry_name, infra, link, describe):
         "classes": classes,
         "fields": fields,
         "variables": variables,
+        "typedefs": typedefs,
+        "enums": enums,
+        "constants": constants,
+        "macros": macros,
+        "methods": methods,
         "functions": out,
+        "src": src,
+        "names": names,
     }
 
 

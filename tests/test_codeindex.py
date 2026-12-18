@@ -1,5 +1,6 @@
 """Judge of the extraction of the text: codeindex.py on a small C++ file whose
-facts are known, then codemodel.py on its index.
+facts are known, then codemodel.py on its index, then the judge of the links
+(liens.py) on its model.
 
 Needs libclang and its Python bindings (pip install clang==18.1.8); skipped
 without them.
@@ -7,6 +8,7 @@ without them.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRACT = os.path.join(os.path.dirname(HERE), "extract")
 sys.path.insert(0, EXTRACT)
+from codemodel import KINDS  # noqa: E402
+
+IDENT = re.compile(rb"[A-Za-z_][A-Za-z_0-9]*")
 
 try:
     import clang.cindex  # noqa: F401
@@ -25,6 +30,11 @@ except ImportError:
 
 SAMPLE = r'''
 #include <string>
+#define TWICE(x) ((x) * 2)
+#define BASE 4
+#define TWICE_BASE TWICE(BASE)
+typedef int Count;
+enum Mode { kFast, kSlow };
 void startTiming(const char*);
 void endTiming(const char*);
 void runLater(void* (*f)(void*), void* arg);
@@ -32,6 +42,7 @@ void runLater(void* (*f)(void*), void* arg);
 struct Base {
     virtual ~Base() {}
     virtual void work() = 0;
+    void declared();
 };
 
 // Does the real work of a derived compiler, step by step.
@@ -55,6 +66,14 @@ struct State {
     static int instances;
 };
 int State::instances = 0;
+
+template <class T> struct Box { T value; T get() const; };
+template <class T> T Box<T>::get() const { return value; }
+
+struct Counter { explicit Counter(int n) : n(n) {} int n; };
+struct Named : Counter {
+    using Counter::Counter;
+};
 
 // The one state of the program.
 State* gState = nullptr;
@@ -88,6 +107,13 @@ void entry(Base* b, bool flag, int n)
         void go() { leaf(); }
     };
     Local().go();
+    Count c = TWICE(n);
+    Mode m = kFast;
+    b->declared();
+    Box<float> box{};
+    float v = box.value + TWICE_BASE;
+    v = box.get();
+    Named named(n);
 }
 '''
 
@@ -113,6 +139,7 @@ class CodeIndexTest(unittest.TestCase):
         with open(index, encoding="utf-8") as fh:
             cls.index = json.load(fh)
         cls.byname = {f["qname"]: f for f in cls.index["functions"].values()}
+        cls.lines = SAMPLE.split("\n")
 
         model = os.path.join(root, "model.json")
         infra = os.path.join(root, "infra.txt")
@@ -122,6 +149,11 @@ class CodeIndexTest(unittest.TestCase):
                        check=True, capture_output=True)
         with open(model, encoding="utf-8") as fh:
             cls.model = json.load(fh)
+
+        cls.judge = subprocess.run([sys.executable, os.path.join(HERE, "liens.py"), "--model", model,
+                                    "--compile-commands", os.path.join(root, "compile_commands.json"),
+                                    "--root", root, "--project", "src/", "--jobs", "1"],
+                                   capture_output=True, text=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -191,24 +223,70 @@ class CodeIndexTest(unittest.TestCase):
         self.assertEqual(V["gState"]["class"], state)
         self.assertIn("The one state", V["gState"]["comment"])
 
-    def test_data_references_and_writes(self):
-        refs = [(r["name"], r["kind"], bool(r.get("write"))) for r in self.byname["touch"]["refs"]
-                if r["kind"] != "class"]
-        self.assertEqual(refs, [
-            ("gState", "var", False), ("count", "field", True),       # gState->count = 3
-            ("gState", "var", False), ("count", "field", True),       # gState->count++
-            ("gState", "var", False), ("table", "field", True),       # gState->table[1] = 2
-            ("count", "field", True), ("gState", "var", False), ("count", "field", False),  # local.count += gState->count
-            ("gState", "var", False), ("name", "field", False),       # gState->name.size()
-            ("instances", "field", True),                              # State::instances = n
-            ("gState", "var", False), ("owner", "field", False),      # Derived* d = gState->owner
-        ])
-        classes = [r["name"] for r in self.byname["touch"]["refs"] if r["kind"] == "class"]
-        self.assertIn("State", classes)       # the parameter, and the qualifier
-        self.assertIn("Derived", classes)     # a local variable
-        for r in self.byname["touch"]["refs"]:   # each reference where its name is written
-            line = SAMPLE.split("\n")[r["line"] - 1]
-            self.assertEqual(line[r["col"] - 1:r["col"] - 1 + len(r["name"])], r["name"])
+    def names_on(self, text):
+        """The names the index gives a line of the sample: (identifier, kind, written)."""
+        line = self.lines.index(text) + 1
+        out = []
+        for r in self.index["names"]["src/sample.cpp"]:
+            if r[0] == line:
+                m = IDENT.match(self.lines[line - 1].encode(), r[1] - 1)
+                out.append((m.group().decode(), r[2], len(r) > 4))
+        return out
+
+    def test_names_and_writes(self):
+        self.assertEqual(self.names_on("void touch(State& local)"),
+                         [("touch", "f", False), ("State", "c", False), ("local", "l", False)])
+        self.assertEqual(self.names_on("    gState->count = 3;"), [("gState", "v", False), ("count", "m", True)])
+        self.assertEqual(self.names_on("    gState->count++;"), [("gState", "v", False), ("count", "m", True)])
+        self.assertEqual(self.names_on("    gState->table[1] = 2;"), [("gState", "v", False), ("table", "m", True)])
+        self.assertEqual(self.names_on("    local.count += gState->count;"),
+                         [("local", "l", False), ("count", "m", True), ("gState", "v", False), ("count", "m", False)])
+        self.assertEqual(self.names_on("    int n = gState->name.size();"),
+                         [("n", "l", False), ("gState", "v", False), ("name", "m", False)])
+        self.assertEqual(self.names_on("    State::instances = n;"),
+                         [("State", "c", False), ("instances", "m", True), ("n", "l", False)])
+        self.assertEqual(self.names_on("    Derived* d = gState->owner;"),
+                         [("Derived", "c", False), ("d", "l", False), ("gState", "v", False), ("owner", "m", False)])
+
+    def test_names_of_declarations(self):
+        self.assertEqual(self.names_on("    Count c = TWICE(n);"),
+                         [("Count", "t", False), ("c", "l", False), ("TWICE", "x", False), ("n", "l", False)])
+        self.assertEqual(self.names_on("    Mode m = kFast;"),
+                         [("Mode", "e", False), ("m", "l", False), ("kFast", "k", False)])
+        self.assertEqual(self.names_on("    b->declared();"), [("b", "l", False), ("declared", "f", False)])
+        self.assertEqual(self.names_on("    virtual ~Base() {}"), [("Base", "f", False)])
+        self.assertEqual(self.names_on("int State::instances = 0;"), [("State", "c", False), ("instances", "m", False)])
+        self.assertEqual(self.names_on("    Local().go();"), [("Local", "c", False), ("go", "f", False)])
+        self.assertEqual(self.names_on("    Named named(n);"), [("Named", "c", False), ("named", "l", False), ("n", "l", False)])
+        self.assertEqual(self.names_on("    using Counter::Counter;"), [("Counter", "c", False), ("Counter", "c", False)])
+
+    def test_names_through_templates_and_macros(self):
+        self.assertEqual(self.names_on("    float v = box.value + TWICE_BASE;"),
+                         [("v", "l", False), ("box", "l", False), ("value", "m", False), ("TWICE_BASE", "x", False)])
+        box = [c for c in self.index["classes"].values() if c["qname"] == "Box"][0]
+        line = self.lines.index("    float v = box.value + TWICE_BASE;") + 1
+        value = [r for r in self.index["names"]["src/sample.cpp"] if r[0] == line and r[2] == "m"][0]
+        self.assertEqual(self.index["usrs"][value[3]], box["fields"][0]["usr"])     # the field of the template
+        self.assertEqual(self.names_on("    v = box.get();"), [("v", "l", True), ("box", "l", False), ("get", "f", False)])
+        get = [u for u, f in self.index["functions"].items() if f["qname"] == "Box::get"][0]
+        line = self.lines.index("    v = box.get();") + 1
+        call = [r for r in self.index["names"]["src/sample.cpp"] if r[0] == line and r[2] == "f"][0]
+        self.assertEqual(self.index["usrs"][call[3]], get)       # the method of the template, defined out of it
+        self.assertEqual(self.names_on("#define TWICE_BASE TWICE(BASE)"),
+                         [("TWICE_BASE", "x", False), ("TWICE", "x", False), ("BASE", "x", False)])
+        self.assertEqual(self.names_on("#define TWICE(x) ((x) * 2)"), [("TWICE", "x", False)])
+
+    def test_declarations(self):
+        T = {r["qname"]: r for r in self.index["typedefs"].values()}
+        self.assertEqual(self.lines[T["Count"]["line"] - 1], "typedef int Count;")
+        E = {r["qname"]: r for r in self.index["enums"].values()}
+        self.assertEqual([k["name"] for k in E["Mode"]["constants"]], ["kFast", "kSlow"])
+        X = {r["qname"]: r for r in self.index["macros"].values()}
+        self.assertEqual(self.lines[X["TWICE"]["line"] - 1], "#define TWICE(x) ((x) * 2)")
+        V = {v["qname"] for v in self.index["variables"].values()}
+        self.assertNotIn("State::instances", V)      # a static field is a field, not a global
+        C = {c["qname"]: c for c in self.index["classes"].values()}
+        self.assertIn("declared", [md["name"] for md in C["Base"]["methods"]])
 
     # ---- the model ----
 
@@ -225,28 +303,48 @@ class CodeIndexTest(unittest.TestCase):
         self.assertEqual(F["leaf"]["c"], "The end of every path: does nothing, on purpose.")
         self.assertEqual(F["threaded"]["p"], 0)      # a banner names a group, not a purpose
 
+    def text(self, f, line):
+        """A line of a file of the model, from its runs of lines."""
+        for fno, first, lines in self.model["src"]:
+            if fno == f and first <= line < first + len(lines):
+                return lines[line - first]
+        return None
+
+    def model_names(self):
+        """The names of the model: [(file, line, column, kind, target, written)]."""
+        kinds = {v: k for k, v in KINDS.items()}
+        out = []
+        for fno, flat in self.model["names"]:
+            line = 0
+            for i in range(0, len(flat), 4):
+                dl, col, kw, target = flat[i:i + 4]
+                line += dl
+                kind = kinds[kw >> 1]
+                out.append((fno, line, col, kind, target + line if kind == "l" else target, kw & 1))
+        return out
+
     def test_model_links_are_on_names(self):
         F = self.model["functions"]
         entry = F[self.model["source"]["entry"]]
         for s in entry["s"]:
             if "a" in s:
                 off, col, n = s["a"]
-                self.assertEqual(entry["x"][off][col:col + n], s["n"])
+                self.assertEqual(self.text(entry["f"], entry["l"] + off)[col:col + n], s["n"])
 
     def test_model_data(self):
         m = self.model
-        self.assertEqual(m["format"], "ariane-model/2")
+        self.assertEqual(m["format"], "ariane-model/3")
         C = {c["q"]: i for i, c in enumerate(m["classes"])}
         for q in ("State", "Derived", "Base"):   # named by touch, or the base of one
             self.assertIn(q, C)
         state = m["classes"][C["State"]]
-        self.assertEqual(state["x"][0].strip(), "struct State {")
+        self.assertEqual(self.text(state["f"], state["l"]).strip(), "struct State {")
         self.assertIn("shared by the whole compilation", state["c"])
         fields = [m["fields"][i] for i in state["d"]]
         self.assertEqual([f["n"] for f in fields], ["count", "table", "name", "owner", "instances"])
         for f in fields:                          # each field where its name is written
             off, col, n = f["a"]
-            self.assertEqual(state["x"][off][col:col + n], f["n"])
+            self.assertEqual(self.text(state["f"], state["l"] + off)[col:col + n], f["n"])
             self.assertEqual(f["k"], C["State"])
         F = {f["n"]: f for f in fields}
         self.assertEqual(F["owner"]["y"], C["Derived"])
@@ -260,13 +358,42 @@ class CodeIndexTest(unittest.TestCase):
         self.assertEqual(F["name"]["r"], [touch])
         self.assertNotIn("w", F["name"])
         self.assertNotIn("r", F["table"])                  # its base assigned: a write only
-        body = m["functions"][touch]
-        names = {0: lambda t: m["fields"][t]["n"], 1: lambda t: m["variables"][t]["n"],
-                 2: lambda t: m["classes"][t]["q"]}
-        for off, col, n, kind, target, *write in body["d"]:
-            self.assertEqual(body["x"][off][col:col + n], names[kind](target))
-        writes = [m["fields"][t]["n"] for off, col, n, kind, t, *w in body["d"] if w]
+
+    def test_model_is_closed(self):
+        m = self.model
+        self.assertEqual([t["n"] for t in m["typedefs"]], ["Count"])
+        self.assertEqual([e["n"] for e in m["enums"]], ["Mode"])
+        self.assertEqual([k["n"] for k in m["constants"]], ["kFast", "kSlow"])   # named, in entry, in Mode
+        self.assertEqual([x["n"] for x in m["macros"]], ["BASE", "TWICE", "TWICE_BASE"])
+        self.assertEqual([(g["n"], m["classes"][g["k"]]["q"]) for g in m["methods"]], [("work", "Base"), ("declared", "Base")])   # pure virtual; declared only
+        Q = {f["q"]: f for f in m["functions"]}
+        self.assertNotIn("o", Q["entry"])
+        self.assertEqual(Q["Base::~Base"]["o"], 1)          # named, never called: out of the slice
+        n = m["source"]["functions"]
+        self.assertTrue(all("o" not in f for f in m["functions"][:n]))
+        self.assertTrue(all("o" in f for f in m["functions"][n:]))
+
+    def test_model_names_lead_to_their_definition(self):
+        m = self.model
+        tables = {"m": "fields", "v": "variables", "f": "functions", "g": "methods", "t": "typedefs",
+                  "e": "enums", "k": "constants", "x": "macros"}
+        names = self.model_names()
+        self.assertGreater(len(names), 40)
+        for fno, line, col, kind, target, write in names:
+            text = self.text(fno, line)
+            word = IDENT.match(text[col:].encode()).group().decode()
+            if kind == "l":
+                self.assertLessEqual(target, line)
+            elif kind == "c":
+                self.assertEqual(m["classes"][target]["q"].split("::")[-1], word)
+            else:
+                self.assertEqual(m[tables[kind]][target]["n"].lstrip("~"), word, (line, text))
+        writes = [m["fields"][t]["n"] for fno, line, col, kind, t, w in names if kind == "m" and w]
         self.assertEqual(writes, ["count", "count", "table", "count", "instances"])
+
+    def test_judge_of_the_links(self):
+        self.assertEqual(self.judge.returncode, 0, self.judge.stdout + self.judge.stderr)
+        self.assertIn("écart 0", self.judge.stdout)
 
 
 if __name__ == "__main__":
