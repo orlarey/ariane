@@ -617,7 +617,9 @@ Le clavier
     1 à 9 dans l'ordre du texte ; s'il n'y en a qu'un, il s'ouvre sans choix. Dans la table à
     cartes, ← et → marquent le lien précédent ou suivant dans l'ordre du texte, quelle que soit sa
     sorte, sauf les variables locales et les paramètres, qui ne mènent qu'à une ligne du même
-    texte ; Maj+← et Maj+→ ne s'arrêtent qu'aux appels. Tout ce qu'un clic atteint hors du texte
+    texte ; Maj+← et Maj+→ ne s'arrêtent qu'aux appels. Maj+↑ et Maj+↓, ou les flèches en haut et
+    en bas de la carte, passent à ce que la carte appelante ouvre avant ou après, par un lien de même
+    sorte, sans y revenir. Tout ce qu'un clic atteint hors du texte
     lu, les flèches et Entrée l'atteignent aussi.
 
 Avant cette règle, la maquette de la table à cartes tirait ses liens de trois mécanismes séparés

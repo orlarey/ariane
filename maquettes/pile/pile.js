@@ -51,6 +51,11 @@
 // calls down to a depth limit. Every state is kept, so any move is undone
 // exactly, and the trail is a time line one can click.
 //
+// Shift+Up and Shift+Down, or the arrows drawn at the top and at the bottom of the
+// card at the front, go to the card beside it: what its caller opens just before,
+// or just after, by a link of the same sort. It takes the place of the card at the
+// front, closed with the cards opened from it, in one move in time.
+//
 // The slash key searches a name: every name the model defines, but the locals. The
 // one taken opens, in one move in time, the cards of its shortest way from the
 // entry, with its own at the front; a card open already on that way is taken again.
@@ -318,7 +323,7 @@
   // of calls of a debugger.
   let nextId = 1;
   const frame = (fn, extra) => Object.freeze(Object.assign(
-    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "", parent: null, line: null, ref: null }, extra));
+    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "", parent: null, line: null, ref: null, instead: null }, extra));
   const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor, done: false, line: null, ref: null }));
   const with_ = (f, extra) => Object.freeze(Object.assign({}, f, extra));
   // The rank of what opened a card among the steps of its parent ("d" and the
@@ -579,15 +584,16 @@
   // Into the call k (the call at the cursor by default): the cursor of the caller
   // moves to it, in the same move. Its card, if it is open already (left open on
   // another path), comes to the front; else a new card is opened from the front.
-  function enter(choice, k) {
-    const S = cur(), f = top(), ss = steps(f.fn);
+  // The openers start from the current state, or from the state S that turn gives.
+  function enter(choice, k, S = cur()) {
+    const f = get(S.front, S), ss = steps(f.fn);
     if (k === undefined) k = f.cursor;
     const s = ss[k];
     if (!s) { nudge(); return false; }
-    if (isData(f.fn)) return openType(f, k);
+    if (isData(f.fn)) return openType(f, k, S);
     let r = resolve(s, f);
     if (r.choices) {
-      if (choice === undefined) { openChooser(s, r, k); return false; }
+      if (choice === undefined) { openChooser(s, r, k, S); return false; }
       const a = r.choices[choice];
       if (a === undefined) return false;
       r = { fn: a, dyn: F[a].k === undefined ? null : F[a].k, sure: true,
@@ -597,7 +603,7 @@
     const frames = S.frames.map((g) => (g.id === f.id ? caller : g));
     const open = S.frames.find((g) => g.parent === f.id && g.via === s && g.fn === r.fn);
     if (open) return commit(state(frames, open.id));
-    const c = frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how, parent: f.id });
+    const c = frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how, parent: f.id, instead: S.instead || null });
     return commit(state(frames.concat([c]), c.id));
   }
   function openSelected() {        // Enter: the link marked followed: to the definition of the name, or into the call of the line
@@ -618,8 +624,7 @@
   // A card opened from the card at the front f, by via (a step, a field of a data
   // card, a name), its caller written as caller; if it is open from there
   // already, it comes to the front, read where it is asked (cursor, line).
-  function openCard(f, caller, via, u, extra) {
-    const S = cur();
+  function openCard(f, caller, via, u, extra, S = cur()) {
     const frames = S.frames.map((g) => (g.id === f.id ? caller : g));
     const open = S.frames.find((g) => g.parent === f.id && g.via === via && g.fn === u);
     if (open) {
@@ -627,7 +632,7 @@
       if (extra.line !== undefined && (extra.line !== again.line || again.ref !== null)) again = with_(again, { line: extra.line, ref: null });
       return commit(state(frames.map((g) => (g.id === open.id ? again : g)), open.id));
     }
-    const c = frame(u, Object.assign({ via, parent: f.id }, extra));
+    const c = frame(u, Object.assign({ via, parent: f.id, instead: S.instead || null }, extra));
     return commit(state(frames.concat([c]), c.id));
   }
   // A name followed, from the card at the front (rule Lien): to the definition of
@@ -636,8 +641,8 @@
   // card of the definition is laid on the card at the front, read at the line of
   // the definition (a class card at the field named; a body at its first call
   // from there), the card at the front read at the name, marked.
-  function follow(r) {
-    const f = top(), d = r && defOf(r, f.fn);
+  function follow(r, S = cur()) {
+    const f = get(S.front, S), d = r && defOf(r, f.fn);
     if (!d) { nudge(); return false; }
     if (d.u === f.fn) {
       const k = d.field !== undefined ? steps(f.fn).findIndex((s) => s.d === d.field) : -1;
@@ -646,7 +651,7 @@
       markCursor();
       return true;
     }
-    return openCard(f, with_(f, { line: r.off, ref: r.i }), r, d.u, openedBy(r, d, f.fn));
+    return openCard(f, with_(f, { line: r.off, ref: r.i }), r, d.u, openedBy(r, d, f.fn), S);
   }
   // Where the card of the definition d is read: its cursor, its line.
   function readAt(d) {
@@ -667,16 +672,17 @@
     return isData(d.u) ? extra : Object.assign(extra, { dyn: F[d.u].k === undefined ? null : F[d.u].k, sure: false });
   }
   // In a data card, Enter on a field whose type is a class of the model: its card.
-  function openType(f, k) {
+  const typeOf = (s) => { const y = FD[s.d].y; return y === undefined || !C[y].x ? null : y; };
+  function openType(f, k, S) {
     const s = steps(f.fn)[k], fd = FD[s.d];
-    if (fd.y === undefined || !C[fd.y].x) { nudge(); return false; }
-    return openCard(f, k === f.cursor && f.line === null ? f : at(f, k), s, classUnit(fd.y), { how: "type du champ " + fd.n + " : " + fd.t });
+    if (typeOf(s) === null) { nudge(); return false; }
+    return openCard(f, k === f.cursor && f.line === null ? f : at(f, k), s, classUnit(fd.y), { how: "type du champ " + fd.n + " : " + fd.t }, S);
   }
   // From the data card at the front, a function of the slice that assigns
   // (write) or reads its field k: its card, laid on the data card, read at the
   // first line where it does so, its cursor on the first call from there on.
-  function openUse(u, k, write) {
-    const f = top(), s = steps(f.fn)[k];
+  function openUse(u, k, write, S = cur()) {
+    const f = get(S.front, S), s = steps(f.fn)[k];
     if (!isData(f.fn) || !s || !F[u]) { nudge(); return false; }
     const uses = namesOf(u).filter((r) => r.kind === 0 && r.target === s.d);
     const r = uses.find((x) => x.write === write) || uses[0];
@@ -685,8 +691,9 @@
     if (cursor < 0) cursor = lastStep(u);
     return openCard(f, k === f.cursor && f.line === null ? f : at(f, k), s, u,
       { cursor, line: r ? r.off : null, dyn: F[u].k === undefined ? null : F[u].k, sure: false,
-        how: (write ? "écrit " : "lit ") + s.n + (r ? ", l. " + r.l : "") });
+        how: (write ? WRITES : READS) + s.n + (r ? ", l. " + r.l : "") }, S);
   }
+  const WRITES = "écrit ", READS = "lit ";
   // The links of the line read, once each (by where they lead), in the order of
   // the text: the calls of the walk on it, and the names; not those that lead to
   // the line read itself (a name at its own definition). A name assigned
@@ -711,13 +718,12 @@
     return out;
   }
   // On the field read in a class card: the functions of the slice that assign it, then those that read it.
-  function fieldUses(f) {
-    const k = isClass(f.fn) ? selectedStep(f) : null;
+  function fieldUses(f, k = isClass(f.fn) ? selectedStep(f) : null) {
     if (k === null) return [];
     const fd = FD[steps(f.fn)[k].d];
     return (fd.w || []).map((u) => ({ use: u, write: true, k })).concat((fd.r || []).map((u) => ({ use: u, write: false, k })));
   }
-  const takeLink = (it) => (it.call !== undefined ? enter(undefined, it.call) : it.r ? follow(it.r) : openUse(it.use, it.k, it.write));
+  const takeLink = (it, S) => (it.call !== undefined ? enter(undefined, it.call, S) : it.r ? follow(it.r, S) : openUse(it.use, it.k, it.write, S));
   function linkLabel(it) {
     if (it.call !== undefined) {
       const s = steps(top().fn)[it.call];
@@ -735,6 +741,66 @@
     offer("Liens de la ligne " + (U(f.fn).l + readingIndex(f)), "Choisir où aller (1–9, ↑ ↓ et Entrée ; Échap annule).",
       items.map(linkLabel), items.map(linkName), (i) => takeLink(items[i]));
     return false;
+  }
+
+  // ---- from a card to the one beside it ---------------------------------------------------------
+  // What the caller of the card f opens just after it (d = 1), or just before it
+  // (d = -1), by a link of the same sort, in the order of the text. After a call,
+  // the next call; after a name, the next name that opens a card, the calls and the
+  // locals passed over; in a class card, after the class of a field, the next field
+  // whose type has its card, and after a function that assigns or reads a field, the
+  // next one in the list of that field. So the one after, then the one before, is
+  // the same card again. As a link of the line ({ call }, { r }, or { use, write, k });
+  // null at either end, for the entry, and for a card no link opened.
+  function beside(f, d) {
+    const p = f.parent === null || f.via === null ? null : get(f.parent);
+    if (!p) return null;
+    if (isRef(f.via)) {
+      const names = stopsOf(p.fn).filter((x) => x.r && defOf(x.r, p.fn).u !== p.fn), j = names.findIndex((x) => x.r === f.via);
+      const to = j >= 0 ? names[j + d] : stopFrom(names, f.via.off, f.via.col, d);
+      return to ? { r: to.r } : null;
+    }
+    const ss = steps(p.fn);
+    let k = ss.indexOf(f.via);
+    if (isData(p.fn) && !isData(f.fn)) {
+      const uses = fieldUses(p, k), write = f.how.startsWith(WRITES);
+      return uses[uses.findIndex((x) => x.use === f.fn && x.write === write) + d] || null;
+    }
+    do k += d; while (ss[k] && isData(p.fn) && typeOf(ss[k]) === null);
+    return ss[k] ? { call: k } : null;
+  }
+  // To that card, in one move: the card at the front closed, with the cards opened
+  // from it, and the other opened in its place (instead: the card it replaces, and
+  // which way), or brought to the front if it is open from there already.
+  function turn(d) {
+    const S = cur(), f = top(), it = beside(f, d);
+    if (!it) { nudge(); return false; }
+    const gone = subtree(S, f.id);
+    return takeLink(it, Object.freeze({ frames: S.frames.filter((g) => !gone.has(g.id)), front: f.parent, instead: { id: f.id, d } }));
+  }
+  // The arrow of a card to the one beside it: the line of the link in the caller,
+  // what it opens, and the condition of the text on it.
+  function besideArrow(f, d) {
+    const it = beside(f, d), p = it && get(f.parent), out = [];
+    if (!it) return null;
+    if (it.use !== undefined) out.push(el("b", {}, F[it.use].q), el("span", { class: "says" }, (it.write ? WRITES : READS) + steps(p.fn)[it.k].n));
+    else if (it.r) out.push(el("span", { class: "at" }, "l. " + it.r.l), el("b", {}, it.r.name), el("span", { class: "says" }, nameSays(it.r)));
+    else {
+      const s = steps(p.fn)[it.call];
+      out.push(el("span", { class: "at" }, "l. " + s.l));
+      if (isData(p.fn)) out.push(el("b", {}, C[typeOf(s)].q), el("span", { class: "says" }, "type du champ " + s.n));
+      else {
+        const r = resolve(s, p);
+        out.push(el("b", {}, r.choices ? s.n : F[r.fn].q));
+        if (r.choices) out.push(el("span", { class: "says" }, "appel virtuel, " + r.choices.length + " méthodes possibles"));
+        if (s.g) out.push(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, M.guards[s.g[s.g.length - 1]]));
+      }
+    }
+    const what = it.use !== undefined ? "la fonction" : it.r ? "le nom" : isData(p.fn) ? "le champ" : "l'appel";
+    return el("button", { class: "beside " + (d < 0 ? "before" : "after"), type: "button",
+      title: what + (d < 0 ? " d'avant" : " d'après") + " dans " + U(p.fn).q + ", à la place de cette carte (Maj+" + (d < 0 ? "↑" : "↓") + ")",
+      onclick: (e) => { e.stopPropagation(); command(d < 0 ? "beside up" : "beside down"); } },
+      el("span", { class: "arrow" }, d < 0 ? "↑" : "↓"), ...out);
   }
 
   // ---- the search of a name -------------------------------------------------------------------
@@ -1025,7 +1091,7 @@
   const VISIBLE = 5;               // the cards of a pile shown, the top one included
   const EDGE = 4, EDGES = 3;       // the paper edges of the hidden cards: step and most drawn
   const MARGIN = EDGE * EDGES;     // room kept up and left for those edges
-  const BRING = 650, TAKE = 380;   // ms to bring a card in from the right, to take one away
+  const BRING = 650, TAKE = 380, TURN = 300;   // ms to bring a card in from the right, to take one away, to slide one off its neighbour
   const cards = new Map();         // frame id -> { id, frame, el }: one card for each card open
   // The piles: id -> { left, top, w, h (null: the width of the table), z, order:
   // the ids of the cards put on it, from the bottom, from: the pile its first card
@@ -1074,12 +1140,22 @@
   new ResizeObserver(measureColumns).observe($("pile"));
 
   // The piles kept up to date with the cards open: a card new on the table goes
-  // on the pile of the card it was opened from; the front on top of its pile, and
+  // on the pile of the card it was opened from, or takes the place of the card it
+  // was opened instead of; the front on top of its pile, and
   // its pile over the others (the z of the piles kept 0..n-1, in their order).
   function arrange() {
     const S = cur();
     for (const f of S.frames) {
       if (heapOf.has(f.id) && heaps.has(heapOf.get(f.id))) continue;
+      const old = f.instead ? heapOf.get(f.instead.id) : undefined;
+      if (old !== undefined && heaps.has(old)) {       // the place of the card it replaces, in every order that keeps it
+        for (const h of heaps.values()) {
+          const i = h.order.indexOf(f.instead.id);
+          if (i >= 0) h.order.splice(i + 1, 0, f.id);
+        }
+        heapOf.set(f.id, old);
+        continue;
+      }
       const hp = f.parent === null ? undefined : heapOf.get(f.parent);
       const h = hp !== undefined && heaps.has(hp) ? hp : 0;
       if (!heaps.has(h)) heaps.set(h, firstHeap());
@@ -1142,10 +1218,20 @@
   function renderPile() {
     const S = cur(), live = framesOf(S), box = $("pile");
     if (!tableReady) { box.replaceChildren(); tableReady = true; }      // the word of the loading, if any
+    // From a card to the one beside it, and back in time: the one left slides away over the other.
+    const front = live.get(S.front);
+    let turned = false;
     for (const [id, c] of cards) {
       if (live.has(id)) continue;
       cards.delete(id);
-      takeAway(c.el);
+      const to = front.instead, was = c.frame.instead;
+      const d = to && to.id === id ? to.d : was && was.id === front.id ? -was.d : 0;
+      if (d) turned = true;
+      if (to && to.id === id) {                      // the place of the one it replaces, even if it was opened before, elsewhere
+        for (const h of heaps.values()) h.order = h.order.filter((x) => x !== front.id);
+        heapOf.delete(front.id);
+      }
+      takeAway(c.el, d);
     }
     arrange();
     const thread = new Map();                       // card -> its distance to the front, on the path of the front
@@ -1208,7 +1294,7 @@
       });
     });
     placeCards();
-    if (arrived) arrive(arrived);
+    if (arrived && !turned) arrive(arrived);
   }
 
   // Where every card lies: its pile's place, shifted by its rank among those shown.
@@ -1290,13 +1376,21 @@
     ], { duration: BRING });
   }
 
-  // A card closed is taken away to the right, lifted first, then gone.
-  function takeAway(card) {
+  // A card closed is taken away to the right, lifted first, then gone. Left for the
+  // one after (d = 1) or before (d = -1), it slides up, or down, over the card that
+  // takes its place, at once in sight and at work under it.
+  function takeAway(card, d) {
     card.querySelectorAll("pre").forEach((pre) => resized.unobserve(pre));
     sized.unobserve(card);
     card.classList.add("leaving");
     card.classList.remove("top");                   // the card on top is the one that stays
     if (reduced()) { card.remove(); return; }
+    if (d) {
+      card.style.zIndex = String(Number(card.style.zIndex) + 1);
+      card.animate([{ transform: "none", opacity: 1 }, { transform: `translateY(${-d * 40}%)`, opacity: 0 }],
+        { duration: TURN, easing: "ease-in", fill: "forwards" }).finished.then(() => card.remove(), () => card.remove());
+      return;
+    }
     const dx = window.innerWidth - card.getBoundingClientRect().left + 40;
     card.animate([
       { transform: "none", boxShadow: LAID, easing: "ease-out" },
@@ -1336,6 +1430,8 @@
       el("button", { class: "close", type: "button", "aria-label": "fermer la carte",
                      onclick: (e) => { e.stopPropagation(); stop(); close(f.id); } }, "×")));
     if (!data) card.append(el("div", { class: "bar" }, barFill(progress(f))));
+    const before = besideArrow(f, -1), after = besideArrow(f, 1);
+    if (before) card.append(before);
     const badges = el("div", { class: "badges" });
     if (f.how) badges.append(el("span", { class: "badge" + (f.how.startsWith("méthode choisie") ? " guess" : "") }, f.how));
     if (f.dyn !== null && !f.how.includes(C[f.dyn].q)) {
@@ -1351,6 +1447,7 @@
     if (note) card.append(note);
     const lines = linesOf(f);
     card.append(lines);
+    if (after) card.append(after);
     lines.dataset.fn = fn;
     resized.observe(lines);
     requestAnimationFrame(() => {        // marked by then (markLines)
@@ -1736,12 +1833,13 @@
     drag = null;
   }
   // A pile put back in the one it came out of: its cards, in their order, where
-  // the card it was made with has kept its place; the piles that came out of it
+  // the card it was made with has kept its place (and those it was replaced by,
+  // with it); the piles that came out of it
   // now come out of the other. The front is put on top when the piles are arranged.
   function putBack(id, home) {
-    const h = heaps.get(id), t = heaps.get(home), k = t.order.findIndex((x) => h.order.includes(x));
-    if (k < 0) t.order = t.order.concat(h.order);
-    else t.order.splice(k, 1, ...h.order);
+    const h = heaps.get(id), t = heaps.get(home), own = new Set(h.order), k = t.order.findIndex((x) => own.has(x));
+    const others = t.order.filter((x) => !own.has(x));
+    t.order = k < 0 ? others.concat(h.order) : others.slice(0, k).concat(h.order, others.slice(k));
     h.order.forEach((x) => { if (heapOf.get(x) === id) heapOf.set(x, home); });
     heaps.delete(id);
     for (const x of heaps.values()) if (x.from === id) x.from = home;
@@ -1941,10 +2039,10 @@
     $("chooser").replaceChildren(el("h2", {}, title), el("p", { class: "note" }, note), ol);
     $("chooser").hidden = false;
   }
-  function openChooser(s, r, k) {
+  function openChooser(s, r, k, S) {
     offer("Appel virtuel : " + s.n, (r.hint ? "L'objet est au moins un " + r.hint + ". " : "")
         + "Le texte ne dit pas quelle méthode s'exécute : choisir (1–9, ↑ ↓ et Entrée ; Échap annule).",
-      r.choices.map((a) => [el("b", {}, F[a].q), why(a, false)]), r.choices.map((a) => F[a].q), (i) => enter(i, k));
+      r.choices.map((a) => [el("b", {}, F[a].q), why(a, false)]), r.choices.map((a) => F[a].q), (i) => enter(i, k, S));
   }
   function take(i) { const p = pick; closeChooser(); return p(i); }
   function closeChooser() { choosing = null; pick = null; $("chooser").hidden = true; }
@@ -1966,6 +2064,7 @@
     }
     if (choosing) {
       const items = [...$("chooser").querySelectorAll("li")];
+      name = name.replace("beside ", "");
       if (name === "close") closeChooser();
       else if (name === "up" || name === "down") {
         chosen = (chosen + (name === "down" ? 1 : items.length - 1)) % items.length;
@@ -1978,7 +2077,7 @@
     if (name !== "play") stop();
     const moves = {
       up: () => moveLine(-1), down: () => moveLine(1), left: () => item(-1), right: () => item(1),
-      "step left": () => step(-1), "step right": () => step(1),
+      "step left": () => step(-1), "step right": () => step(1), "beside up": () => turn(-1), "beside down": () => turn(1),
       open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
       bubbles: toggleBubbles, tidy, find: openSearch,
@@ -1987,6 +2086,8 @@
   }
   const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
                  " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy", "/": "find" };
+  // Shift, or the left trigger held: from call to call, to the card beside, all the links of the line.
+  const withShift = (name) => ({ open: "data", left: "step left", right: "step right", up: "beside up", down: "beside down" }[name] || name);
   document.addEventListener("keydown", (e) => {
     // The search is open: up, down, Enter and Escape are its own, the rest is typed.
     if (searching) {
@@ -2007,7 +2108,7 @@
       return;
     }
     const plain = KEYS[e.key];
-    const name = !e.shiftKey ? plain : plain === "open" ? "data" : plain === "left" || plain === "right" ? "step " + plain : plain;
+    const name = e.shiftKey ? withShift(plain) : plain;
     if (name) { e.preventDefault(); command(name); }
     else if (choosing) e.preventDefault();
   });
@@ -2015,7 +2116,7 @@
   // The gamepad (standard mapping): the cross as the arrows, A opens, B closes,
   // X and Y back and forward in time, Start plays, the bumpers set the depth, the
   // right trigger opens the links of the line; the left trigger held, the cross
-  // goes from call to call.
+  // goes from call to call, and to the card beside.
   const PAD = { 12: "up", 13: "down", 14: "left", 15: "right", 0: "open", 1: "close", 2: "undo", 3: "redo",
                 9: "play", 4: "shallower", 5: "deeper", 7: "data" };
   const pad = { running: false, prev: {} };
@@ -2024,8 +2125,8 @@
     if (gp) {
       for (const [i, name] of Object.entries(PAD)) {
         const pressed = !!(gp.buttons[i] && gp.buttons[i].pressed);
-        const held = !!(gp.buttons[6] && gp.buttons[6].pressed) && (name === "left" || name === "right");
-        if (pressed && !pad.prev[i]) command(held ? "step " + name : name);
+        const held = !!(gp.buttons[6] && gp.buttons[6].pressed) && Number(i) >= 12;
+        if (pressed && !pad.prev[i]) command(held ? withShift(name) : name);
         pad.prev[i] = pressed;
       }
     }
@@ -2043,7 +2144,7 @@
   window.maquette = {
     next, out, back, forward, enter, play, stop,
     tick,
-    line: moveLine, item, step, open: openSelected,
+    line: moveLine, item, step, open: openSelected, turn,
     // The line the reader is on, and the link marked on it: a step (its rank), or a
     // name (link: its rank among the names of the text, the name, its kind).
     reading: () => {
@@ -2056,7 +2157,7 @@
     },
     // The path of the front, from the entry: each card, with the rank of the call
     // that opened it among the steps of its parent (via).
-    state: () => pile().map((f) => ({ fn: U(f.fn).q, data: isData(f.fn), cursor: f.cursor, done: f.done, line: f.line,
+    state: () => pile().map((f) => ({ fn: U(f.fn).q, unit: f.fn, how: f.how, data: isData(f.fn), cursor: f.cursor, done: f.done, line: f.line,
                                       dyn: f.dyn === null ? null : C[f.dyn].q, sure: f.sure,
                                       via: f.parent === null ? null : viaRank(get(f.parent).fn, f.via) })),
     // Every card open, in the order of opening: its function, the rank of its parent; and the rank of the front.
@@ -2137,9 +2238,9 @@
     // A link of the line read taken, by its rank among them.
     link: (j) => { const its = lineLinks(top()).concat(fieldUses(top())); return its[j] ? takeLink(its[j]) : false; },
     // Every name of the card at the front, as the facts say: [line, col, len, name, kind, write], and where it leads.
-    names: () => namesOf(top().fn).map((r) => {
-      const d = defOf(r, top().fn);
-      return [r.off, r.col, r.len, r.name, KINDS[r.kind], r.write, d ? [U(d.u).q, sortOf(d.u), d.line] : null];
+    names: (i) => namesOf((i === undefined ? top() : cur().frames[i]).fn).map((r) => {
+      const d = defOf(r, (i === undefined ? top() : cur().frames[i]).fn);
+      return [r.off, r.col, r.len, r.name, KINDS[r.kind], r.write, d ? [U(d.u).q, sortOf(d.u), d.line, d.u] : null];
     }),
     // The links the arrows stop at in the card at the front, in order: a step
     // ("k" and its rank) or a name ("r" and its rank).

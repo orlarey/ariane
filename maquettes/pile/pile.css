@@ -86,6 +86,22 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .card .title .close:hover { background: #ececf1; border-color: #d4d4db; color: #222; }
 .card .title .close:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .card.covered .close, .card.root .close { display: none; }
+/* the arrows of the card at the front, at its top and at its bottom: the cards beside it,
+   those its caller opens just before and just after; their room is kept on the other cards,
+   so that no line moves when a card comes to the front */
+.beside { flex: none; display: flex; gap: 0.55rem; align-items: baseline; width: 100%; box-sizing: border-box; margin: 0.15rem 0;
+          padding: 0.1rem 0.5rem; border: 1px solid #dcdce4; border-radius: 5px; background: #f4f4f9; color: #44444d;
+          font: 0.76rem/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+/* while the bottom of the card is below the window, the arrow stays at the bottom of the window */
+.beside.after { margin: 0.35rem 0 0; position: sticky; bottom: 0.4rem; z-index: 3; }
+.beside:hover { background: #e8f0fe; border-color: #a9c0ea; }
+.beside:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.beside .arrow { flex: none; font-weight: 700; color: #1e9650; }
+.beside .at { flex: none; color: #7a5c00; font: 11.5px ui-monospace, Menlo, Consolas, monospace; }
+.beside b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.beside .says { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.beside .badge { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.card:not(.top) .beside { visibility: hidden; }
 .bar { height: 3px; background: #dedee3; border-radius: 2px; margin: 0.25rem 0; flex: none; }
 .bar > div { height: 100%; background: var(--gold); border-radius: 2px; }
 .why { color: #333; font-family: Georgia, serif; font-size: 0.85rem; }

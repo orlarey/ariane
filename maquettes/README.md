@@ -75,6 +75,32 @@ la carte d'où elle avait été ouverte. Il n'y a pas d'état « fin de fonction
 appel n'a que des lignes à parcourir. La lecture automatique part du front, sort d'une fonction
 après son dernier appel, et n'entre pas de nouveau dans un appel parcouru.
 
+**D'une carte à sa voisine.** Les voisines d'une carte sont celles que sa carte appelante ouvre par
+un lien de même sorte, dans l'ordre du texte. La carte au front les nomme dans deux flèches : ↑ en
+haut, la précédente ; ↓ en bas, la suivante (au bas de la fenêtre tant que celui de la carte est plus
+bas). Un clic sur la flèche, ou Maj+↑ et Maj+↓, y va sans
+repasser par la carte appelante : la voisine prend la place de la carte au front, qui est fermée avec
+les cartes ouvertes depuis elle, et le curseur de la carte appelante va sur l'appel de la voisine.
+C'est un seul mouvement dans le temps : ⌘Z le défait. Ce qu'est la voisine suivante dépend de ce qui a
+ouvert la carte :
+
+- un appel : l'appel suivant, comme Maj+→ dans la carte appelante ;
+- un nom : le nom suivant qui ouvre une carte, sans s'arrêter aux appels ni aux locales ;
+- dans une carte de classe, le type d'un champ : le champ suivant dont le type a sa carte ;
+- un champ, pour une fonction qui l'écrit ou le lit : la fonction suivante de la liste de ce champ.
+
+Aller à la suivante puis à la précédente ramène donc à la même carte ; seule exception, une carte
+ouverte par un nom où ← → ne s'arrêtent pas (une locale, ou, par la recherche, un nom écrit sous un
+appel), dont les voisines sont celles des noms qui l'entourent. Un même texte appelé deux fois de
+suite donne deux voisines : la ligne diffère, et parfois la condition. La flèche dit la ligne de
+l'appel, ce qu'il ouvre et la condition du texte qui le garde, non évaluée : deux appels voisins dans le
+texte peuvent s'exclure à l'exécution. Quand la voisine est un appel virtuel dont la classe n'est pas
+connue, la flèche dit le nombre de méthodes et offre le même choix qu'Entrée ; y renoncer ne change
+rien. À la première et à la dernière voisine, la flèche manque, et la touche fait tressaillir la carte.
+L'entrée n'a pas de voisine, ni une classe ouverte par la recherche depuis une de ses méthodes. La carte
+quittée glisse vers le haut quand on va à la suivante, vers le bas quand on va à la précédente, et
+découvre sa voisine, déjà à sa place.
+
 **Tout nom mène à sa définition** (la règle Lien de la spécification). Dans une carte, chaque nom
 que clang résout vers une entité du projet est un lien, dans la couleur de sa sorte : violet pour
 un champ, une variable globale, une classe, un typedef, une énumération, une méthode déclarée sans
@@ -144,6 +170,7 @@ dans l'ordre où elles y ont été posées, la dernière dessus.
 | Entrée sur un nom trouvé par la recherche | on ouvre depuis l'entrée les cartes de son plus court chemin qui ne le sont pas, en un seul mouvement ; la dernière devient le front | chacune se pose sur celle d'où on l'ouvre |
 | clic sur une carte b | b devient le front ; rien n'est fermé | b passe sur le dessus de sa pile, et sa pile devant les autres |
 | Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru (sur le champ, dans une carte de classe ; sur le nom, pour une carte ouverte par un nom) | les cartes fermées quittent la table |
+| Maj+↑ ou Maj+↓, ou un clic sur une flèche du front c | c est fermée, avec les cartes ouvertes depuis elle ; sa voisine v est ouverte depuis le même parent, le curseur du parent sur son appel, et v devient le front ; si v est déjà ouverte de là, sur un autre chemin, c'est elle qui revient au front | v prend la place de c, dans la pile de c, même quand c en a été sortie ; déjà ouverte, elle reste où elle est |
 | la croix d'une autre carte | elle est fermée, avec les cartes ouvertes depuis elle | de même |
 | glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle, de sa largeur ; les cartes posées sur elle restent et se resserrent |
 | Maj + glisser, ou glisser une carte seule dans sa pile | rien | toute la pile se déplace |
@@ -161,7 +188,7 @@ Il en découle que :
 - seules les cartes du chemin du front ont un liseré, et il s'éclaircit à chaque pas vers l'entrée ;
 - déplacer des cartes ne change jamais le parcours ;
 - une pile ne se compose pas à la main : une carte n'y entre que si on l'ouvre depuis une carte de
-  cette pile, si on l'y remet, ou par R ;
+  cette pile, si elle y prend la place d'une voisine, si on l'y remet, ou par R ;
 - la disposition est indexée par l'identité des cartes : remonter le temps retrouve les cartes là
   où elles étaient.
 
@@ -213,6 +240,7 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | lien précédent, lien suivant : appels et noms, sauf les locales (au premier et au dernier, rien ne bouge) | ← → | croix à gauche, à droite |
 | appel précédent, appel suivant | Maj+← Maj+→ | gâchette gauche tenue, et croix à gauche, à droite |
 | suivre le lien marqué : entrer dans l'appel, ouvrir la définition du nom | Entrée | bouton A |
+| la carte voisine, à la place de la carte au front : la précédente, la suivante | Maj+↑ Maj+↓, ou un clic sur la flèche ↑ ou ↓ de la carte | gâchette gauche tenue, et croix en haut, en bas |
 | les liens de la ligne : un nom mène à sa définition (sur un champ, aussi ses écrivains et ses lecteurs) | Maj+Entrée, ou un clic sur le nom | gâchette droite |
 | dans une carte de classe : champ précédent, suivant ; la classe du type du champ | Maj+← Maj+→ ; Entrée | gâchette gauche tenue, et croix ; bouton A |
 | fermer la carte au front, avec les cartes ouvertes depuis elle : retour sur la ligne de l'appel | Échap, ou la croix × de la carte | bouton B |
@@ -287,6 +315,16 @@ ouvrir deux fois, et ⌘Z défait tout d'un coup ; au clavier, les lettres sont 
 choisissent sans que la carte bouge, la liste a exactement les noms qui contiennent les mots, dans
 l'ordre dit, et Entrée, un clic, Échap et un clic ailleurs font ce qu'ils disent.
 
+Puis d'une carte à sa voisine : le juge calcule de son côté, à partir du modèle, ce que la carte
+appelante ouvre avant et après, et vérifie que la flèche le nomme (sa ligne, sa condition) et que la
+touche ou le clic y va, en un mouvement, à la place de la carte quittée, dans sa pile, où qu'elle soit,
+les cartes ouvertes depuis elle fermées et les autres gardées. Il va ainsi de la première voisine à la
+dernière et revient, depuis des appels, des noms, des champs et des fonctions qui utilisent un champ ;
+renonce à un choix de méthode ; clique deux fois de suite sur la flèche, dans une fenêtre plus petite que
+la carte ; sort la carte de sa pile, passe à la voisine, revient, repart et remet la voisine dans la
+pile ; et retrouve une voisine déjà ouverte au lieu de l'ouvrir deux fois. Le parcours au hasard y va
+aussi.
+
 Un scénario vérifie plusieurs chemins à la fois, à partir d'un chemin de six cartes dont la troisième
 a encore un appel après celui qui a ouvert la quatrième : une carte sortie de sa pile, amenée au
 front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
@@ -326,7 +364,8 @@ de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a 
 bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une longue lecture
 automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
 raccourcit les deux parcours. `SCENES=0` laisse les scénarios, `SCENES=search` ne garde que celui de
-la recherche, `SCENES=others` que les autres, `WALK=0 TICKS=0` laisse les parcours : les
+la recherche, `SCENES=beside` que celui des voisines, `SCENES=others` que les autres, `WALK=0 TICKS=0`
+laisse les parcours : les
 parties, indépendantes, peuvent être lancées en même temps. Sur chaque carte du parcours au hasard,
 les arrêts de ← → sont comparés aux liens dessinés, sauf les locales et les noms à leur propre
 définition.

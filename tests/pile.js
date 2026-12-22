@@ -53,6 +53,15 @@
 // those that hold the words typed, in order; while it is open the arrows and the
 // letters are its own; a name taken opens its way in one move, undone at once, the
 // cards open already taken again and the others left open; taken again, nothing moves.
+// Shift+Up, Shift+Down and the arrows drawn at the top and at the bottom of the
+// card at the front: the card beside it, the one the model says its parent opens
+// just before or just after by a link of the same sort (the next call, the next
+// name that opens a card, the next field of a class with its card, the next
+// function that uses the field), named by the arrow with its line and its
+// condition; it takes the place of the card, in its pile, wherever that pile is,
+// the cards opened from the one left closed, in one move; the one after and the one
+// before are inverse; none at either end, none for the entry; a virtual call offers
+// its methods, and giving up changes nothing.
 // The scenarios after the walks assume nothing of the entry: each starts from a
 // card found from it, down its calls in the order of the text (the first method
 // at a choice), the first that has what the scenario needs, and counts from that
@@ -67,7 +76,7 @@ const { chromium } = require("playwright");
 const path = require("path");
 // WALK and TICKS shorten the random walk and the automatic walk (600, 1500).
 // SCENES=0 leaves the scenarios out, SCENES=search runs that of the search alone,
-// SCENES=others all but it; WALK=0 TICKS=0 leaves the walks out: the parts can then
+// SCENES=beside that of the cards beside alone, SCENES=others all but these two; WALK=0 TICKS=0 leaves the walks out: the parts can then
 // be run side by side.
 const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500), SCENES = process.env.SCENES !== "0", PART = process.env.SCENES;
 
@@ -513,6 +522,102 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     if (t1 > t0) fieldMoves++;
     return t1 - t0;
   };
+  // The card beside the one at the front, as the model says it, after (d = 1) or
+  // before (d = -1): how its parent opens it (via), what it may be (units), what its
+  // arrow says; null when there is none.
+  const besideWanted = (d) => ev((d) => {
+    const M = ARIANE_EMBEDDED_MODEL, F = M.functions, C = M.classes, FD = M.fields, m = window.maquette;
+    const T = m.tree(), st = m.state(), f = st[st.length - 1], p = st[st.length - 2], at = T.frames[T.front].parent;
+    if (!p || f.via === -1) return null;
+    const steps = (u) => (u < F.length ? F[u].s.filter((s) => s.t !== undefined) : C[u - F.length] ? (C[u - F.length].d || []).filter((i) => FD[i].a).map((i) => FD[i]) : []);
+    const ss = steps(p.unit), hasCard = (fd) => fd.y !== undefined && !!C[fd.y].x;
+    if (typeof f.via === "string") {               // by a name: the names that open another card, but the locals and the calls
+      const calls = new Set(ss.filter((s) => s.a).map((s) => s.a.slice(0, 2).join()));
+      const all = m.names(at).map((x, i) => ({ x, i })), own = Number(f.via.slice(1));
+      const l = all.filter(({ x, i }) => i === own || (x[6] && x[4] !== "local" && x[6][3] !== p.unit && !calls.has(x[0] + "," + x[1])));
+      l.sort((a, b) => a.x[0] - b.x[0] || a.x[1] - b.x[1]);
+      const to = l[l.findIndex(({ i }) => i === own) + d];
+      return to ? { sort: "name", via: "d" + to.i, units: [to.x[6][3]], line: to.x[6][2], says: [to.x[3]] } : null;
+    }
+    if (p.data && !f.data) {                       // by a field, a function that uses it: the writers, then the readers
+      const fd = ss[f.via], l = (fd.w || []).map((u) => ["écrit", u]).concat((fd.r || []).map((u) => ["lit", u]));
+      const to = l[l.findIndex(([w, u]) => u === f.unit && f.how.startsWith(w + " ")) + d];
+      return to ? { sort: "use", via: f.via, units: [to[1]], how: to[0], says: [F[to[1]].q, to[0] + " " + fd.n] } : null;
+    }
+    const l = ss.map((s, k) => ({ s, k })).filter(({ s }) => !p.data || hasCard(s)), to = l[l.findIndex(({ k }) => k === f.via) + d];
+    if (!to) return null;
+    if (p.data) return { sort: "type", via: to.k, units: [F.length + to.s.y], says: [C[to.s.y].q, to.s.n] };
+    return { sort: "call", via: to.k, units: [].concat(to.s.t), object: Array.isArray(to.s.t) && !!to.s.s,
+             says: ["l. " + to.s.l].concat(Array.isArray(to.s.t) ? [] : [F[to.s.t].q], to.s.g ? [M.guards[to.s.g[to.s.g.length - 1]]] : []) };
+  }, d);
+  // Whether the card at the front was opened by a link the arrows stop at: not a
+  // local, nor a name under a call, which no one after brings back to.
+  const byAStop = () => ev(() => {
+    const m = window.maquette, T = m.tree(), st = m.state(), via = st[st.length - 1].via, p = st[st.length - 2];
+    if (typeof via !== "string") return true;
+    const x = m.names(T.frames[T.front].parent)[Number(via.slice(1))];
+    return x[4] !== "local" && (p.data || !ARIANE_EMBEDDED_MODEL.functions[p.unit].s.some((s) => s.t !== undefined && s.a && s.a[0] === x[0] && s.a[1] === x[1]));
+  });
+  const arrows = () => ev(() => {
+    const say = (s) => { const x = document.querySelector("#pile .card.top .beside." + s); return x && getComputedStyle(x).visibility === "visible" ? x.textContent : null; };
+    return { "-1": say("before"), 1: say("after"), others: [...document.querySelectorAll("#pile .card:not(.top) .beside")].filter((x) => getComputedStyle(x).visibility === "visible").length };
+  });
+  // To the card beside, by `go` (the page, a key, the mouse); at a choice of methods,
+  // sometimes given up first, then one taken. True if a card was opened or brought back.
+  let turns = 0, turnEnds = 0, turnChoices = 0, turnBack = 0, turnClosed = 0, turnPlaces = 0;
+  const turnSorts = new Map();
+  const turnRight = async (d, go, how) => {
+    const want = await besideWanted(d), says = await arrows(), T0 = await tree(), P0 = await piles(), a = await R();
+    const what = `the card ${d > 0 ? "after" : "before"} ${a.st[a.st.length - 1].fn}, ${how}`;
+    check(says.others === 0, "the arrows on the card at the front only");
+    check(want ? says[d] !== null && want.says.every((w) => says[d].includes(w)) : says[d] === null, `${what}: named by its arrow (${says[d]}; ${want && want.says})`);
+    await go(d);
+    let b = await R();
+    if (!want) {
+      check(b.sig === a.sig && b.t === a.t && !b.choosing, `${what}: none, nothing moves`);
+      turnEnds++;
+      return false;
+    }
+    let method = null;
+    if (b.choosing) {
+      check(want.sort === "call" && want.units.length === b.choosing.length && b.sig === a.sig && b.t === a.t, `${what}: a choice among its methods (${b.choosing.length})`);
+      if (random() < 0.5) {
+        b = await press("Escape");
+        check(!b.choosing && b.sig === a.sig && b.t === a.t && (await tree()).frames.length === T0.frames.length, `${what}: the choice given up, nothing changed`);
+        await go(d);
+      }
+      const j = Math.floor(random() * Math.min(9, want.units.length));
+      method = want.units[j];
+      b = await press(String(j + 1));
+      turnChoices++;
+    }
+    const T1 = await tree(), P1 = await piles(), gone = subtreeOf(T0, T0.front), kept = T0.frames.map((_, i) => i).filter((i) => !gone.has(i));
+    const last = b.st[b.st.length - 1], was = T0.frames[T0.front], now = T1.frames[T1.front], par = b.st[b.st.length - 2];
+    check(b.t === a.t + 1 && b.st.length === a.st.length, `${what}: one move, as deep (${a.t} -> ${b.t}, ${a.st.length} -> ${b.st.length})`);
+    check(last.via === want.via && want.units.includes(last.unit) && (method === null || last.unit === method)
+          && (want.how === undefined || last.how.startsWith(want.how + " ")), `${what}: the one the model says (${last.fn} by ${last.via}; ${want.via})`);
+    if (want.line !== undefined) check(b.rd.line === want.line, `${what}: read at its definition (l. ${b.rd.line}, ${want.line})`);
+    check(kept.every((i, k) => T1.frames[k].fn === T0.frames[i].fn) && kept[now.parent] === was.parent, `${what}: from the same card, those opened from the one left closed, the others kept`);
+    check(want.sort === "call" || want.sort === "type" ? par.cursor === want.via && !par.done && par.line === null : want.sort === "use" || par.line !== null,
+          `${what}: the cursor of its parent on it (${par.cursor})`);
+    // Where it lies: opened, in the pile of the one left, at its place; open already, in its own. The other piles as they were.
+    const isNew = T1.frames.length === kept.length + 1, front = T1.front, place = new Map(kept.map((i, k) => [i, k]));
+    check(isNew || T1.frames.length === kept.length, `${what}: one card opened, or none (${T0.frames.length} -> ${T1.frames.length})`);
+    for (const q of P0) {
+      const left = q.cards.filter((i) => !gone.has(i)).map((i) => place.get(i)).filter((i) => i !== front), to = P1.find((x) => x.id === q.id);
+      const here = isNew ? q.cards.includes(T0.front) : q.cards.some((i) => place.get(i) === front);
+      const cards = left.concat(here ? [front] : []);
+      check(cards.length ? !!to && to.cards.join() === cards.join() && to.left === q.left && to.top === q.top : !to,
+            `${what}: in the pile of the one left (pile ${q.id}: ${q.cards} -> ${to && to.cards}; ${cards})`);
+    }
+    turns++;
+    if (!isNew) turnBack++;
+    if (gone.size > 1) turnClosed++;
+    if (P0.find((q) => q.cards.includes(T0.front)) !== P0.find((q) => q.cards.includes(was.parent))) turnPlaces++;
+    turnSorts.set(want.sort, (turnSorts.get(want.sort) || 0) + 1);
+    return true;
+  };
+  const byPage = (d) => ev((d) => window.maquette.turn(d), d), byKey = (d) => page.keyboard.press(d > 0 ? "Shift+ArrowDown" : "Shift+ArrowUp");
   for (let i = 0; i < WALK; i++) {
     const r = random();
     const before = await ev(() => window.maquette.state());
@@ -521,6 +626,16 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     const walked = before[before.length - 1].done;
     if (random() < 0.1) {
       moves += await dataMove();
+    } else if (random() < 0.1) {                   // to the card beside, and sometimes back to it
+      const d = random() < 0.7 ? 1 : -1, was = before[before.length - 1], stop = await byAStop();
+      if (await turnRight(d, byPage, "by the page")) {
+        moves++;
+        if (random() < 0.4 && await turnRight(-d, byPage, "by the page")) {
+          moves++;
+          const back = (await ev(() => window.maquette.state())).pop();
+          check(!stop || back.via === was.via && (back.unit === was.unit || turnChoices > 0), `to the card beside and back: the same call (${was.fn}, ${back.fn})`);
+        }
+      }
     } else if (walked && random() < 0.7) {
       if (await ev(() => window.maquette.next())) moves++;
       else { await ev(() => window.maquette.back()); backs++; }
@@ -671,6 +786,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     console.log(`names: ${dataOpens} cards opened by a name, ${inCard} names followed in their own card ` +
                 `(${[...followed].map(([k, n]) => k + " " + n).join(", ")}), ${usesOpened} uses opened from a field, ${fieldMoves} field moves, ${byArrows} names reached by the arrows and followed; ` +
                 `${nameChecks} cards checked for their ${namesSeen} names and the ${stopsSeen} links the arrows stop at, ${bandChecks} for their band, post-it and width`);
+    console.log(`cards beside: ${turns} moves from a card to the one beside it (${[...turnSorts].map(([k, n]) => k + " " + n).join(", ")}; ${turnChoices} choices of a method, ` +
+                `${turnBack} to a card open already, ${turnClosed} with cards opened from the one left, ${turnPlaces} in a pile of its own), ${turnEnds} ends`);
     console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
                 `${bubbleChecks} cards checked for marks and bubbles`);
     console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step; ` +
@@ -858,8 +975,162 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     console.log(`search: ${things.length} names, each with its way (${facts.hops} cards opened from the one before, ${facts.longest} cards at most, ` +
                 `${facts.edges} calls that make none shorter, ${facts.others} cards by a method that the class known does not run); ${again} taken (${sorts.size} sorts), ${opened} cards opened`);
   };
-  if (PART !== "others") await searchScene();
+  if (PART !== "others" && PART !== "beside") await searchScene();
   if (PART === "search") return finish();
+
+  // From a card to the one beside it.
+  const besideScene = async () => {
+    await page.reload();
+    await ready();
+    const none = await arrows(), e0 = await R();
+    check(none[1] === null && none[-1] === null, "the entry has no arrow");
+    check(!(await turnRight(1, byKey, "by the key")) && !(await turnRight(-1, byKey, "by the key")) && (await sig()) === e0.sig, "the entry has no card beside");
+    // Cards of every sort, opened by the search, from calls with several beside them, with a virtual one next, from names;
+    // then, from the card of a class, the class of a field, and the functions that use a field.
+    const facts = await ev(() => {
+      const M = ARIANE_EMBEDDED_MODEL, F = M.functions, C = M.classes, FD = M.fields, m = window.maquette, things = m.findable();
+      const calls = F.map((f) => f.s.filter((s) => s.t !== undefined)), out = { calls: [], virtual: [], names: [], types: [], uses: [] };
+      const hasCard = (i) => FD[i].a && FD[i].y !== undefined && C[FD[i].y].x;
+      things.forEach((x, i) => {
+        if (x.key !== null && !x.key.startsWith("0:")) return;
+        if (x.key !== null) {
+          const fd = FD[Number(x.key.slice(2))], w = fd.w || [], r = fd.r || [];
+          if (fd.a && w.length + r.length >= 3 && w.length + r.length <= 10 && w.some((u) => r.includes(u))) out.uses.push(i);
+          return;
+        }
+        const w = m.way(i), last = w && w[w.length - 1], p = w && w.length > 1 && w[w.length - 2][4];
+        if (x.sort === "classe" && last) {
+          const c = C[last[4] - F.length];
+          if (c && (c.d || []).filter(hasCard).length >= 2) out.types.push([i, (c.d || []).filter((k) => FD[k].a).findIndex(hasCard)]);
+        }
+        if (!p) return;
+        if (last[2] === "name") out.names.push(i);
+        if (last[2] !== "step" || last[5]) return;
+        const n = calls[p].length, next = calls[p][last[3] + 1];
+        if (n >= 4 && n <= 20) out.calls.push(i);
+        if (next && Array.isArray(next.t) && !next.s) out.virtual.push(i);
+      });
+      return out;
+    });
+    const some = (l) => l[Math.floor(random() * l.length)];
+    const fresh = async (i) => {
+      while ((await ev(() => window.maquette.time())).now > 0) await ev(() => window.maquette.back());
+      await ev((i) => window.maquette.goTo(i), i);
+    };
+    // Up to the first, down to the last, and up again to where it was: every card beside, once each.
+    const along = async (cap) => {
+      const a = await R(), t0 = turns, stop = await byAStop();
+      let up = 0, down = 0, back = 0;
+      while (up < cap && await turnRight(-1, byKey, "by the key")) up++;
+      await layoutRight();
+      while (down < up + cap && await turnRight(1, byKey, "by the key")) down++;
+      await layoutRight();
+      while (back < down - up && await turnRight(-1, byKey, "by the key")) back++;
+      const b = await R(), f = a.st[a.st.length - 1], g = b.st[b.st.length - 1];
+      check((!stop || g.via === f.via) && b.st.length === a.st.length, `up, down and back: the same place in ${a.st[a.st.length - 2].fn} (${f.via}, ${g.via})`);
+      await bandRight();
+      return turns - t0;
+    };
+    const walked = { calls: 0, virtual: 0, names: 0, types: 0, uses: 0 };
+    for (const [sort, n, cap] of [["calls", 4, 20], ["virtual", 2, 3], ["names", 4, 6]]) {
+      check(facts[sort].length > 0, `cards to start from: ${sort} (${facts[sort].length})`);
+      for (let k = 0; k < n && facts[sort].length; k++) { await fresh(some(facts[sort])); walked[sort] += await along(cap); }
+    }
+    for (let k = 0; k < 2 && facts.types.length; k++) {      // the class of a field, from the card of a class
+      const [i, step] = some(facts.types);
+      await fresh(i);
+      await ev((k) => { const m = window.maquette; for (let g = 0; g < 2000 && m.state().pop().cursor > 0; g++) m.step(-1); for (let g = 0; g < 2000 && m.state().pop().cursor < k; g++) m.step(1); m.enter(); }, step);
+      walked.types += await along(5);
+    }
+    for (let k = 0; k < 3 && facts.uses.length; k++) {       // a function that uses a field, from the card of its class
+      await fresh(some(facts.uses));
+      const n = await ev(() => { const l = window.maquette.links(), j = l.findIndex((x) => x.what === "writer"); return window.maquette.link(j) ? l.filter((x) => x.what === "writer" || x.what === "reader").length : 0; });
+      const m = await along(12);
+      check(n > 0 && m >= n - 1, `every function that uses the field, one after the other (${m} moves for ${n})`);
+      walked.uses += m;
+    }
+    check(walked.calls > 20 && walked.names > 0 && walked.uses > 0 && turnChoices > 0, `cards beside of every sort (${JSON.stringify(walked)}, ${turnChoices} choices)`);
+
+    // The arrows by the mouse, in a window too small for the whole card: in sight, and two clicks at once are two cards.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const middle = (await ev((l) => l.filter((i) => { const w = window.maquette.way(i), M = ARIANE_EMBEDDED_MODEL;
+      const ss = M.functions[w[w.length - 2][4]].s.filter((s) => s.t !== undefined), k = w[w.length - 1][3];
+      return k > 0 && k + 2 < ss.length && ss.slice(k - 1, k + 3).every((s) => !Array.isArray(s.t)); }), facts.calls));
+    check(middle.length > 0, "a call with two after it and one before");
+    if (middle.length) {
+      await fresh(some(middle));
+      const arrowAt = (s) => ev((s) => {
+        const x = document.querySelector("#pile .card.top .beside." + s), r = x.getBoundingClientRect(), y = r.top + r.height / 2;
+        const at = document.elementFromPoint(r.left + 60, y);
+        return { x: r.left + 60, y, seen: !!at && at.closest(".beside") === x && r.bottom <= innerHeight };
+      }, s);
+      const byMouse = (s) => async () => {
+        await rest();
+        await settled();
+        const p = await arrowAt(s);
+        check(p.seen, `the arrow ${s} in sight in the window (${Math.round(p.y)})`);
+        await page.mouse.click(p.x, p.y);
+      };
+      await turnRight(1, byMouse("after"), "by the mouse");
+      await turnRight(-1, byMouse("before"), "by the mouse");
+      await rest();
+      await settled();
+      const a = await R(), p = await arrowAt("after");
+      await page.mouse.click(p.x, p.y);
+      await page.mouse.click(p.x, p.y);
+      let b = await R();
+      check(b.t === a.t + 2 && b.st[b.st.length - 1].via === a.st[a.st.length - 1].via + 2, `two clicks on the arrow, at once: two cards further (${a.st[a.st.length - 1].via} -> ${b.st[b.st.length - 1].via})`);
+      b = await press("Control+z");
+      b = await press("Control+z");
+      check(b.sig === a.sig && b.t === a.t, "Ctrl+Z twice: back to the first card");
+      await layoutRight();
+      // The card out of its pile, let go apart: the one beside takes its place there; undone, the first card again there.
+      await page.setViewportSize({ width: 2000, height: 1100 });
+      await settled();
+      const T = await tree();
+      check(await dragBand(band(T.front), 700, 60, false), "the card at the front dragged out of its pile");
+      const P0 = await piles(), n0 = turnPlaces;
+      await turnRight(1, byKey, "by the key");
+      check(turnPlaces === n0 + 1 && (await piles()).length === P0.length, "out of its pile: the card beside in the same place");
+      await layoutRight();
+      await press("Control+z");
+      const P1 = await piles();
+      check(P1.map((q) => [q.id, q.left, q.top, q.cards]).join() === P0.map((q) => [q.id, q.left, q.top, q.cards]).join(), "Ctrl+Z: the first card where it was let go");
+      await turnRight(1, byKey, "by the key");
+      const home = P0.find((q) => q.id === P0.find((x) => x.cards.includes(T.front)).home), over = home.cards[home.cards.length - 1];
+      await dragOnto(band(T.front), titleOf(over), false, true);
+      check((await piles()).length === P0.length - 1, "the card beside put back in the pile the first came out of");
+      await layoutRight();
+      // A card opened from the front, the front clicked: the card beside closes both.
+      let c = await press("Enter");
+      if (c.choosing) c = await press("1");
+      if (c.st.length === a.st.length + 1) {
+        await clickCard((await tree()).frames[(await tree()).front].parent);
+        const n1 = turnClosed;
+        await turnRight(-1, byKey, "by the key");
+        check(turnClosed === n1 + 1, "the card opened from the one left closed with it");
+      }
+      // Two cards beside, both open: from the second, the one before is the first, brought back, and the second closed.
+      const T2 = await tree(), first = T2.front, n2 = turnBack;
+      await clickCard(T2.frames[first].parent);
+      await page.keyboard.press("Shift+ArrowRight");
+      c = await press("Enter");
+      if (c.choosing) c = await press("1");
+      check((await tree()).frames.length === T2.frames.length + 1, "two cards opened from the same one");
+      await settled();
+      await turnRight(-1, byKey, "by the key");
+      check(turnBack === n2 + 1 && (await tree()).front === first, "the card before, open already: brought back, not opened twice");
+      await layoutRight();
+      await page.keyboard.press("r");
+    }
+    await page.setViewportSize(size);
+    await settled();
+    check(errors.length === 0, "no page error");
+    console.log(`cards beside, by the keys: ${JSON.stringify(walked)}`);
+  };
+  if (PART !== "others") await besideScene();
+  if (PART === "beside") return finish();
 
   // A card to start a scenario from, found from the entry: back to the start of
   // the walk, then down the calls in the order of the text (the first method at
@@ -1361,7 +1632,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
       document.close();
     }, url);
     const fr = await (await host.waitForSelector("#f", { state: "attached" })).contentFrame();
-    await fr.waitForFunction(() => window.maquette && typeof window.maquette.band === "function" && window.maquette.band(), null, { timeout: 60000 });
+    // Nothing is drawn in a frame not shown: asked again by the clock, not at each frame drawn.
+    await fr.waitForFunction(() => window.maquette && typeof window.maquette.band === "function" && window.maquette.band(), null, { timeout: 60000, polling: 100 });
     await host.evaluate(() => { document.getElementById("f").style.cssText = "display:block; width:1800px; height:1000px; border:0"; });
     await host.waitForTimeout(300);
     const b = await fr.evaluate(() => window.maquette.band());
@@ -1587,6 +1859,22 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     if (g4.choosing) g4 = await button(0);
     check(g4.st.length === g3.st.length + 1, "gamepad, A: into the call");
     await settled();
+    // The left trigger held, down then up (up then down on the last): the card beside, and back; a choice given up.
+    const says = await arrows(), way = says[1] !== null ? [13, 12, 1] : says[-1] !== null ? [12, 13, -1] : null;
+    if (way) {
+      const trigger = (on) => ev((on) => { window.__pad.buttons[6].pressed = on; }, on), via = (x) => x.st[x.st.length - 1].via;
+      await trigger(true);
+      const h3 = await button(way[0]);
+      if (h3.choosing) await button(1);
+      else {
+        let h4 = await button(way[1]);
+        if (h4.choosing) { await trigger(false); h4 = await button(0); }
+        check(h3.t === g4.t + 1 && via(h3) === via(g4) + way[2] && via(h4) === via(g4) && h4.st.length === g4.st.length,
+              `gamepad, left trigger, up and down: the card beside, and back (${via(g4)}, ${via(h3)}, ${via(h4)})`);
+      }
+      await trigger(false);
+      await settled();
+    }
     const g5 = await button(1);
     check(g5.st.length === g3.st.length && g5.st[g5.st.length - 1].done, "gamepad, B: out of it");
     const g6 = await button(2);
