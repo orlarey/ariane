@@ -124,6 +124,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .ln .name.write { border-bottom-width: 2px; border-bottom-style: solid; }
 .ln .name.k-local.write { border-bottom: none; }
 .ln a.name:hover { background: #f0ecf6; }
+.ln a.name.here { font-weight: 700; background: #ffe17a; }      /* the link marked, as a call is */
 .ln .cm .name { color: inherit; border: none; }
 /* a declaration card: a class (its fields for steps), a typedef, an enumeration, a
    global variable, a macro */

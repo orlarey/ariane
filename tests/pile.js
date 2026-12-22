@@ -20,9 +20,12 @@
 // brings its pile over it, R puts it back in its place.
 // The keys: up and down go from line to line among the lines shown (the comment
 // lines skipped in bubbles), the walk and the time as they were; right and left
-// go from call to call in the order of the text, on one line too, and stop at
-// the first and the last; Enter goes into the call of the line and does nothing
-// on a line without one; Escape closes the chooser of a method first; Ctrl+Z and
+// go from link to link in the order of the text, once to each link drawn, calls
+// and names, but not to a local nor to a name at its own definition: on a name
+// the walk and the time stay, on a call the walk moves; with shift, from call to
+// call; they stop at the first and the last; Enter follows the link marked, into
+// the call or to the definition of the name (Escape: back on the name, marked),
+// and does nothing on a line without one; Escape closes the chooser of a method first; Ctrl+Z and
 // Ctrl+Shift+Z undo and redo; the gamepad does the same by its buttons. No
 // comment is lost when the comments are put apart in bubbles (every line marked
 // that has some, the bubble of the cursor shown when its line has one, and B
@@ -54,7 +57,9 @@
 const { chromium } = require("playwright");
 const path = require("path");
 // WALK and TICKS shorten the random walk and the automatic walk (600, 1500).
-const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500);
+// SCENES=0 leaves the scenarios out, WALK=0 TICKS=0 the walks: the two parts can
+// then be run side by side.
+const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500), SCENES = process.env.SCENES !== "0";
 
 (async () => {
   const file = process.argv[2];
@@ -63,10 +68,17 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // The lines of the card at the front, as drawn: each line shown, and the calls
+  // drawn on it (in the page, for the searches).
+  await page.addInitScript(() => {
+    window.__drawnLines = () => [...document.querySelectorAll("#pile .card.top pre .ln")]
+      .map((x) => [Number(x.dataset.i), x.querySelectorAll("a.call").length]);
+  });
   await page.goto(/^https?:/.test(file) ? file : "file://" + path.resolve(file));
   // The model may come after the page (model.json beside it): wait for the maquette.
-  await page.waitForFunction(() => window.maquette && typeof window.maquette.signature === "function",
+  const ready = () => page.waitForFunction(() => window.maquette && typeof window.maquette.signature === "function",
     null, { timeout: 60000 });
+  await ready();
   const ev = (f, a) => page.evaluate(f, a);
   const sig = () => ev(() => window.maquette.signature());
   let failures = 0;
@@ -221,7 +233,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   // The names of the card at the front: each drawn where the facts put it, the
   // name as written, its kind, whether it is assigned there, a link when it leads
   // somewhere; or under a call at the same place. No other name drawn.
-  let nameChecks = 0, namesSeen = 0;
+  let nameChecks = 0, namesSeen = 0, stopsSeen = 0;
   const namesRight = async () => {
     const r = await ev(() => {
       const card = document.querySelector("#pile .card.top"), at = (a) => {
@@ -245,6 +257,12 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
           `names drawn where the facts put them (${lost.length} not: ${lost.slice(0, 2)}; ${extra.length} more: ${extra.slice(0, 2)})`);
     nameChecks++;
     namesSeen += want.length;
+    // The arrows stop at every link drawn but the locals and the names at their
+    // own definition, in the order they are drawn; and at the calls that are not drawn.
+    const links = await drawnLinks(), stops = await ev(() => window.maquette.stops()), dr = new Set(links);
+    check(stops.filter((x) => dr.has(x)).join() === links.join() && stops.every((x) => dr.has(x) || x[0] === "k"),
+          `the arrows stop at the links drawn (${links.length} drawn, ${stops.length} stops)`);
+    stopsSeen += links.length;
   };
   // The card at the front: its band names its file; its post-it is its comment
   // alone, or nothing; the bubble shown holds comments only; no wider than 120
@@ -286,6 +304,74 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   }));
   const press = async (k) => { await page.keyboard.press(k); return R(); };
 
+  // The links the arrows must stop at in the card at the front, in the order they
+  // are drawn: every call (or field declared, in a class card) and every name that
+  // is a link, but the locals and the names that lead to their own line.
+  const drawnLinks = () => ev(() => {
+    const m = window.maquette, names = m.names(), rd = m.reading(), first = rd.line - rd.index, fn = m.state().slice(-1)[0].fn;
+    return [...document.querySelectorAll("#pile .card.top pre a.call, #pile .card.top pre a.name")].filter((a) => {
+      if (a.classList.contains("call")) return true;
+      if (a.classList.contains("k-local")) return false;
+      const [off, , , name, kind, , dest] = names[Number(a.dataset.r)];
+      const own = dest[0] === fn && (dest[2] === first + off
+        || (kind === "field" && [...a.closest(".ln").querySelectorAll("a.call.field")].some((x) => x.textContent === name)));
+      return !own;
+    }).map((a) => (a.classList.contains("call") ? "k" + a.dataset.k : "r" + a.dataset.r));
+  });
+  // The link marked, as said and as drawn; the time and the walk.
+  const atLink = () => ev(() => {
+    const m = window.maquette, rd = m.reading(), here = [...document.querySelectorAll("#pile .card.top pre a.here")];
+    const key = rd.link ? "r" + rd.link.i : rd.step !== null ? "k" + rd.step : null;
+    const pre = document.querySelector("#pile .card.top pre"), b = pre.getBoundingClientRect(), a = here[0] && here[0].getBoundingClientRect();
+    return { key, name: rd.name, link: rd.link, t: m.time().now, sig: m.signature(), line: rd.line, index: rd.index, marked: rd.marked,
+             drawn: key !== null && !!pre.querySelector(rd.link ? `a.name[data-r="${rd.link.i}"]` : `a.call[data-k="${rd.step}"]`),
+             here: here.map((x) => (x.classList.contains("call") ? "k" + x.dataset.k : "r" + x.dataset.r)),
+             at: here.length ? Number(here[0].closest(".ln").dataset.i) : rd.index,   // the line where the link marked is written
+             seen: !a || (a.left >= b.left - 1 && a.right <= b.right + 1), fn: m.state().slice(-1)[0].fn, depth: m.state().length };
+  });
+  // Left as far as it goes (or `cap` links), then right, then left again: each
+  // link drawn once, in its order, marked and in sight; the time moves on a call
+  // only; a call that is not drawn (an implicit constructor) is a stop as well.
+  let linkMoves = 0, namesStopped = 0, linkCards = 0;
+  const linkWalk = async (cap) => {
+    const want = await drawnLinks();
+    const run = async (dir) => {
+      const got = [];
+      let a = await atLink();
+      for (let g = 0; g < cap; g++) {
+        await page.keyboard.press(dir > 0 ? "ArrowRight" : "ArrowLeft");
+        const b = await atLink();
+        if (b.key === a.key && b.sig === a.sig && b.t === a.t) return { got, end: true };
+        const name = b.key !== null && b.key[0] === "r";
+        check(b.key !== null && b.depth === a.depth && b.fn === a.fn && b.marked === b.index, `an arrow marks a link of the card (${b.name}, l. ${b.line})`);
+        check(name ? b.t === a.t && b.sig === a.sig : b.t - a.t <= 1, `on ${b.name}: ${name ? "a name, the walk and the time stay" : "a call, one move at most"} (${a.t} -> ${b.t})`);
+        check(b.drawn ? b.here.join() === b.key : !name && b.here.length === 0, `the link marked is the one read (${b.here}, ${b.key})`);
+        check(b.seen, `${b.name}, l. ${b.line}: the link marked in sight`);
+        check(dir > 0 ? b.at >= a.at : b.at <= a.at, "from link to link in the order of the text");
+        if (b.drawn) got.push(b.key);
+        linkMoves++;
+        if (name) namesStopped++;
+        a = b;
+      }
+      return { got, end: false };
+    };
+    const inOrder = (got, order, whole, how) => {
+      const at = got.length ? order.indexOf(got[0]) : 0;
+      check(at >= 0 && order.slice(at, at + got.length).join() === got.join() && (!whole || got.length >= order.length - 1),
+            `${how}: every link drawn, once, in order (${got.length} of ${order.length}; ${got.slice(0, 3)} / ${order.slice(0, 3)})`);
+    };
+    const back = [...want].reverse();
+    const l0 = await run(-1), start = await atLink();
+    if (l0.end && start.drawn) check(start.key === want[0], `left as far as it goes: the first link drawn (${start.key}, ${want[0]})`);
+    const r = await run(1);
+    inOrder(r.got, want, l0.end && r.end, "right");
+    if (r.end) check(!r.got.length || r.got[r.got.length - 1] === want[want.length - 1], "right as far as it goes: the last link drawn");
+    const l = await run(-1);
+    inOrder(l.got, back, l0.end && r.end, "left");
+    linkCards++;
+    return want.length;
+  };
+
   // A random walk; a virtual call to choose takes the first method. Back from a
   // call, the walk mostly goes on past it, as a reader would, and sometimes
   // goes into it again; sometimes a card on the table is brought to the front,
@@ -317,11 +403,27 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   // A name followed from the front: one of the line read, or of a line further
   // down; in a class card, sometimes a function that assigns or reads the field
   // read, among the links of its line, or the next field.
-  let dataOpens = 0, usesOpened = 0, fieldMoves = 0, inCard = 0;
+  let dataOpens = 0, usesOpened = 0, fieldMoves = 0, inCard = 0, byArrows = 0;
   const followed = new Map();
   const dataMove = async () => {
     const T0 = await tree(), t0 = (await ev(() => window.maquette.time())).now;
     const fld = await ev(() => window.maquette.field());
+    // By the arrows: a few links on, or back; then Enter, if the last is a name.
+    if (random() < 0.4) {
+      const d = random() < 0.7 ? 1 : -1, n = 1 + Math.floor(random() * 6);
+      for (let k = 0; k < n; k++) await ev((d) => window.maquette.item(d), d);
+      const a = await atLink(), T1 = await tree();
+      check(T1.front === T0.front && T1.frames.length === T0.frames.length, "from link to link: in the same card");
+      if (a.link === null) return a.t - t0;
+      const dest = (await ev(() => window.maquette.names()))[a.link.i][6];
+      await ev(() => window.maquette.open());
+      const b = await atLink(), T2 = await tree();
+      if (dest[0] === a.fn && b.depth === a.depth) check(b.line === dest[2], `Enter on ${a.name}, that this card defines: to l. ${dest[2]} (${b.line})`);
+      else check(b.fn === dest[0] && b.line === dest[2] && b.t === a.t + 1 && T2.frames[T2.front].parent === T0.front,
+                 `Enter on ${a.name}: the card of ${dest[0]}, laid on the front, at l. ${dest[2]} (${b.fn}, l. ${b.line})`);
+      byArrows++;
+      return b.t - t0;
+    }
     if (!fld || !fld.fact || random() < 0.4) {
       const rd = await ev(() => window.maquette.reading());
       const names = (await ev(() => window.maquette.names())).map((x, k) => [x, k]).filter(([x]) => x[6] !== null && x[0] >= rd.index);
@@ -506,6 +608,24 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   }
   const depth = (await ev(() => window.maquette.state())).length;
   await layoutRight();
+  // The report of the walks, and the end.
+  const finish = async () => {
+    console.log(`names: ${dataOpens} cards opened by a name, ${inCard} names followed in their own card ` +
+                `(${[...followed].map(([k, n]) => k + " " + n).join(", ")}), ${usesOpened} uses opened from a field, ${fieldMoves} field moves, ${byArrows} names reached by the arrows and followed; ` +
+                `${nameChecks} cards checked for their ${namesSeen} names and the ${stopsSeen} links the arrows stop at, ${bandChecks} for their band, post-it and width`);
+    console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
+                `${bubbleChecks} cards checked for marks and bubbles`);
+    console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step; ` +
+                `${focuses} cards brought to the front (${clicksByMouse} clicks by the mouse, ${clicksByPage} by the page), ${branches} cards opened beside another path, ${closesOther} other cards closed), undone and replayed; ` +
+                `${drags} cards moved (${singleMerges} laid alone on a pile, ${wholeMerges} piles on a pile), ${merges} let go on a pile, ` +
+                `${tidies} times one pile; ${widthChecks} drags with every card as wide as it was; ${ticks} automatic steps, ${forks} choices; ` +
+                `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
+    if (errors.length) console.error(errors.slice(0, 3));
+    await browser.close();
+    process.exit(failures || errors.length ? 1 : 0);
+  };
+  if (!SCENES) return finish();
+
   // A card to start a scenario from, found from the entry: back to the start of
   // the walk, then down the calls in the order of the text (the first method at
   // a choice), at most `deep` cards (4, then 6, then 8), until found() holds for
@@ -514,20 +634,28 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   const starts = [];
   const seek = async (label, what, deeps, found) => {
     for (const deep of deeps) {
-      for (let t = (await ev(() => window.maquette.time())).now; t > 0; t--) await ev(() => window.maquette.back());
-      let hit = false;
-      for (let k = 0; k < 3000 && !hit; k++) {
-        if (found && await found()) { hit = true; break; }
-        const st = await ev(() => window.maquette.state());
-        if (st.length < deep && !st[st.length - 1].done && await ev(() => window.maquette.enter())) continue;
-        if (await ev(() => window.maquette.choosing())) {
-          if (!found) { await page.keyboard.press("Escape"); hit = true; break; }
-          await ev(() => window.maquette.choose(0));
-          continue;
+      // From a page loaded again: the trail, drawn at every move, holds this search
+      // alone. The whole search in the page; found() is sent there as its text: it
+      // names nothing of the judge.
+      await page.reload();
+      await ready();
+      const hit = await ev(([deep, text]) => {
+        const m = window.maquette, found = text && (0, eval)("(" + text + ")");
+        for (let k = 0; k < 3000; k++) {
+          if (found && found()) return true;
+          const st = m.state();
+          if (st.length < deep && !st[st.length - 1].done && m.enter()) continue;
+          if (m.choosing()) {
+            if (!found) return true;
+            m.choose(0);
+            continue;
+          }
+          if (!m.next()) return false;
         }
-        if (!(await ev(() => window.maquette.next()))) break;
-      }
+        return false;
+      }, [deep, found && String(found)]);
       if (!hit) continue;
+      if (!found) await page.keyboard.press("Escape");
       const st = await ev(() => window.maquette.state());
       starts.push(`${label} from ${st[st.length - 1].fn} (${st.length} cards)`);
       return true;
@@ -536,9 +664,6 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     return false;
   };
   const DEEP = [4, 6, 8];
-  // The lines of the card at the front, as drawn: each line shown, and the calls drawn on it.
-  const drawnLines = () => ev(() => [...document.querySelectorAll("#pile .card.top pre .ln")]
-    .map((x) => [Number(x.dataset.i), x.querySelectorAll("a.call").length]));
 
   // The table, several paths. One pile first; down to a path of six cards whose
   // third has a call after the one that opened the fourth, then Escape: five
@@ -546,11 +671,11 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   await page.keyboard.press("r");
   await settled();
   check((await piles()).length === 1, "R: one pile");
-  const six = await seek("paths", "a path of six cards, the third with a call after the one that opened the fourth", [6], () => ev(() => {
+  const six = await seek("paths", "a path of six cards, the third with a call after the one that opened the fourth", [6], () => {
     if (window.maquette.state().length < 6) return false;
     const p = document.querySelector('#pile .card:not(.leaving)[data-at="2"] .progress'), m = p && /pas (\d+) sur (\d+)/.exec(p.textContent);
     return !!m && Number(m[1]) < Number(m[2]);
-  }));
+  });
   if (six) {
     await rest();
     await page.keyboard.press("Escape");
@@ -585,7 +710,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     let opened = false;
     for (let k = 0; k < 40 && !opened; k++) {
       const a = await R();
-      const b = await press("ArrowRight");
+      const b = await press("Shift+ArrowRight");
       if (b.rd.step === a.rd.step) break;
       if (b.rd.step === via3) continue;
       await page.keyboard.press("Enter");
@@ -738,10 +863,10 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   }
   const kinds = ["fn", "class", "local"];
   if (info.format === "ariane-model/3"
-      && await seek("names", "a card that names a function, a class and a local", DEEP, () => ev((ks) => {
+      && await seek("names", "a card that names a function, a class and a local", DEEP, () => {
         const have = new Set(window.maquette.names().filter((x) => x[6]).map((x) => x[4]));
-        return ks.every((k) => have.has(k));
-      }, kinds))) {
+        return ["fn", "class", "local"].every((k) => have.has(k));
+      })) {
     await rest();
     await settled();
     const k0 = await R(), names = await ev(() => window.maquette.names()), seen = new Set();
@@ -787,6 +912,34 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     }
     check(kinds.every((k) => seen.has(k)), `names of several kinds followed from one card (${[...seen]})`);
     check(clicked, "a name followed by a click");
+    // The same by the keys: right to the first name of each kind the arrows stop
+    // at, Enter to its definition, Escape back on the name, marked, right again.
+    const links = await drawnLinks(), byKeys = new Set();
+    for (const key of links) {
+      if (key[0] !== "r") continue;
+      const [, , , name, kind, , dest] = names[Number(key.slice(1))];
+      if (byKeys.has(kind) || dest[0] === base.fn) continue;
+      byKeys.add(kind);
+      for (let g = 0, a = await atLink(); g < 2000; g++) { await page.keyboard.press("ArrowLeft"); const b = await atLink(); if (b.key === a.key && b.t === a.t) break; a = b; }
+      let m0 = await atLink();
+      for (let g = 0; g < 2000 && m0.key !== key; g++) { await page.keyboard.press("ArrowRight"); const b = await atLink(); if (b.key === m0.key && b.t === m0.t) break; m0 = b; }
+      check(m0.key === key, `right to ${name} (${kind}): ${m0.name}`);
+      await page.keyboard.press("Enter");
+      const m1 = await atLink();
+      check(m1.fn === dest[0] && m1.line === dest[2] && m1.depth === m0.depth + 1 && m1.t === m0.t + 1,
+            `Enter on ${name} (${kind}): the card of ${dest[0]}, read at l. ${dest[2]} (${m1.fn}, l. ${m1.line})`);
+      await settled();
+      await page.keyboard.press("Escape");
+      await settled();
+      const m2 = await atLink();
+      check(m2.key === key && m2.here.join() === key && m2.line === m0.line && m2.fn === base.fn, `Escape: back on ${name}, marked (${m2.key}, ${key})`);
+      await page.keyboard.press("ArrowRight");
+      const m3 = await atLink(), next = links[links.indexOf(key) + 1];
+      if (m3.drawn && next) check(m3.key === next, `right from ${name}: the link after it (${m3.key}, ${next})`);
+      for (let t = m3.t; t > k0.t; t--) await page.keyboard.press("Control+z");
+    }
+    check(byKeys.size > 0, `names followed by the keys (${[...byKeys]})`);
+    console.log(`names followed by the keys: ${[...byKeys].join(", ")}`);
     check((await sig()) === k0.sig, "the names followed, then undone: the walk as it was");
   }
   // In the card at the front, the first line that names a field: up to its first
@@ -805,7 +958,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   };
   const hasData = info.fields > 0;
   const lineLinks = hasData && await seek("data", "a card that names a field", DEEP,
-                                          () => ev(() => window.maquette.names().some((x) => x[4] === "field" && x[6])))
+                                          () => window.maquette.names().some((x) => x[4] === "field" && x[6]))
     ? await toFieldLine() : null;
   if (lineLinks) {
     await rest();
@@ -829,14 +982,16 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(dB.kind[0] === "classe" && dB.name === fieldAt.opens.card.split("::").pop(), `the band of a class card: ${dB.kind} ${dB.name}`);
     await layoutRight();
     await bandRight();
-    // Right, then left; on the last field, left, then right; a class of one field stays on it.
+    // With shift: right, then left; on the last field, left, then right; a class of one field stays on it.
     const nFields = Number((/sur (\d+)/.exec((await R()).progress) || [0, 0])[1]), dir = dF.k === nFields - 1 ? -1 : 1;
-    await press(dir > 0 ? "ArrowRight" : "ArrowLeft");
+    await press(dir > 0 ? "Shift+ArrowRight" : "Shift+ArrowLeft");
     const dF2 = await ev(() => window.maquette.field());
-    const d2 = await press(dir > 0 ? "ArrowLeft" : "ArrowRight");
+    const d2 = await press(dir > 0 ? "Shift+ArrowLeft" : "Shift+ArrowRight");
     const dF3 = await ev(() => window.maquette.field());
     if (nFields > 1) check(dF2.k === dF.k + dir && dF3.k === dF.k && d2.t === d1.t + 2, `right and left: from field to field (${dF2.fact.name}, ${dF3.fact.name})`);
     else check(dF2.k === dF.k && dF3.k === dF.k && d2.t === d1.t, "a class of one field: right and left stay on it");
+    await linkWalk(80);
+    for (let t = (await atLink()).t; t > d2.t; t--) await page.keyboard.press("Control+z");
     const ls = await ev(() => window.maquette.links());
     check(ls.filter((x) => x.what === "writer" || x.what === "reader").map((x) => x.what + " " + x.name).join()
           === dF.fact.w.map((q) => "writer " + q).concat(dF.fact.r.map((q) => "reader " + q)).join(),
@@ -938,11 +1093,11 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     }
     return a;
   };
-  // Right or left to the end, one call at a time; each a move in time.
+  // With shift, right or left to the end, one call at a time; each a move in time.
   const callWalk = async (dir) => {
     let a = await R();
     for (let g = 0; g < 3000; g++) {
-      const b = await press(dir > 0 ? "ArrowRight" : "ArrowLeft");
+      const b = await press(dir > 0 ? "Shift+ArrowRight" : "Shift+ArrowLeft");
       if (b.rd.step === a.rd.step) {
         check(b.t === a.t && b.sig === a.sig, "past the first call or the last, nothing moves");
         return b;
@@ -968,8 +1123,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     return null;
   };
   const linesFound = await seek("lines", "a card with comment lines in bubbles between its lines, a first line without a call and a line with several calls", DEEP,
-    async () => {
-      const ls = await drawnLines();
+    () => {
+      const ls = window.__drawnLines();
       return ls.length > 0 && ls[0][1] === 0 && ls.some(([, c]) => c > 1) && ls.some(([i], j) => j > 0 && i - ls[j - 1][0] > 1);
     });
   if (linesFound) {
@@ -992,14 +1147,15 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     r0 = await R();
     let r1 = r0.rd.step === null ? await press("Enter") : r0;
     check(r1.sig === r0.sig && r1.t === r0.t && !r1.choosing, "Enter on a line without a call: nothing");
-    r1 = await press("ArrowRight");
-    check(r1.rd.step === 0, "right from the first line: the first call");
+    r1 = await press("Shift+ArrowRight");
+    check(r1.rd.step === 0, "shift and right from the first line: the first call");
     // Right to the last call of the card (several of them on one line), left to the first.
     const nRoot = Number((/sur (\d+)/.exec(r1.progress) || [0, 0])[1]);
     r1 = await callWalk(1);
     check(r1.rd.step === nRoot - 1, `right to the last call of the card (${r1.rd.step + 1} of ${nRoot})`);
     r1 = await callWalk(-1);
     check(r1.rd.step === 0, "left to the first call of the card");
+    await linkWalk(1500);
   }
   // The first virtual call: Enter offers a choice among its methods; Escape
   // closes the chooser alone; down and Enter take the second method, Ctrl+Z
@@ -1031,8 +1187,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   // Then on a card with a line without a call between two calls: right to the
   // last call, left to the first; from that line, right to the first call after
   // it, left to the last before it; Enter into a call and out; the gamepad.
-  const bareFound = await seek("bare", "a card with a line without a call between two calls", DEEP, async () => {
-    const ls = await drawnLines(), first = ls.findIndex(([, c]) => c > 0), last = ls.map(([, c]) => c > 0).lastIndexOf(true);
+  const bareFound = await seek("bare", "a card with a line without a call between two calls", DEEP, () => {
+    const ls = window.__drawnLines(), first = ls.findIndex(([, c]) => c > 0), last = ls.map(([, c]) => c > 0).lastIndexOf(true);
     return first >= 0 && ls.slice(first + 1, last).some(([, c]) => c === 0);
   });
   if (bareFound) {
@@ -1044,17 +1200,22 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(r2.rd.step === n - 1, `right to the last call (${r2.rd.step + 1} of ${n})`);
     r2 = await callWalk(-1);
     check(r2.rd.step === 0, "left to the first call");
+    await linkWalk(1500);
+    // The walk along the links ends on the first one: a call, or a name before the first call.
+    let first = await atLink();
+    if (first.key !== "k0") { await page.keyboard.press("Shift+ArrowRight"); first = await atLink(); }
+    check(first.key === "k0", `shift and right from the first name: the first call (${first.key})`);
     // From a line without a call: right to the first call after it, left to the last before.
     const bare = await toBare();
     if (bare) {
       const l = bare.rd.line;
-      const a = await press("ArrowRight");
-      const b = await press("ArrowLeft");
+      const a = await press("Shift+ArrowRight");
+      const b = await press("Shift+ArrowLeft");
       check(a.rd.line > l && b.rd.line < l && b.rd.step === a.rd.step - 1, `right from line ${l}: the first call after it (${a.rd.line})`);
       let c = await R();
       for (let g = 0; g < 400 && c.rd.line !== l; g++) c = await press("ArrowDown");
-      const d = await press("ArrowLeft");
-      const e = await press("ArrowRight");
+      const d = await press("Shift+ArrowLeft");
+      const e = await press("Shift+ArrowRight");
       check(c.rd.line === l && d.rd.line < l && e.rd.line > l && e.rd.step === d.rd.step + 1, `left from line ${l}: the last call before it (${d.rd.line})`);
       if (await toBare()) {
         const f = await press("Enter");
@@ -1064,8 +1225,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(!!bare, "a line without a call, between two calls");
     // Enter on the line of a call: into it, the cursor of the caller on it; Escape
     // back there, the call walked; a line moved, then Ctrl+Z: the line of the cursor again.
-    r2 = await press("ArrowLeft");                   // from the line without a call: the call before it
-    if (r2.rd.step === null) r2 = await press("ArrowRight");
+    r2 = await press("Shift+ArrowLeft");             // from the line without a call: the call before it
+    if (r2.rd.step === null) r2 = await press("Shift+ArrowRight");
     const k = r2.rd.step;
     let r3 = await press("Enter");
     if (r3.choosing) r3 = await press("1");
@@ -1101,14 +1262,25 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     const g0 = await R();
     const g1 = await button(13);
     check(g1.t === g0.t && g1.sig === g0.sig && g1.rd.index !== g0.rd.index, "gamepad, down: one line, not a move in time");
-    // Left, right, left: a call before, the next one (unless it was the last), the one before again.
+    // The left trigger held, left, right, left: a call before, the next one (unless it was the last), the one before again.
+    await ev(() => { window.__pad.buttons[6].pressed = true; });
     const g2 = await button(14);
     const last = g2.rd.step === Number((/sur (\d+)/.exec(g2.progress) || [0, 0])[1]) - 1;
     const g2b = await button(15);
     const g3 = await button(14);
     check(g2.rd.step !== null && (last ? g2b.sig === g2.sig : g2b.rd.step === g2.rd.step + 1 && g2b.t === g2.t + 1)
           && (g2b.rd.step === 0 ? g3.sig === g2b.sig : g3.rd.step === g2b.rd.step - 1 && g3.t === g2b.t + 1),
-          `gamepad, left and right: from call to call (${g2.rd.step}, ${g2b.rd.step}, ${g3.rd.step})`);
+          `gamepad, left trigger, left and right: from call to call (${g2.rd.step}, ${g2b.rd.step}, ${g3.rd.step})`);
+    // Released, right and left: the next link, and back.
+    await ev(() => { window.__pad.buttons[6].pressed = false; });
+    const lk = await drawnLinks(), h0 = await atLink();
+    await button(15);
+    const h1 = await atLink();
+    await button(14);
+    const h2 = await atLink();
+    if (h0.drawn && h1.drawn && lk[lk.length - 1] !== h0.key) {
+      check(h1.key === lk[lk.indexOf(h0.key) + 1] && h2.key === h0.key, `gamepad, right and left: from link to link (${h0.key}, ${h1.key}, ${h2.key})`);
+    }
     let g4 = await button(0);
     if (g4.choosing) g4 = await button(0);
     check(g4.st.length === g3.st.length + 1, "gamepad, A: into the call");
@@ -1121,6 +1293,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   }
   check(sameLine > 0, `right and left on a line with several calls (${sameLine})`);
   check(commentSkips > 0, `comment lines skipped in bubbles (${commentSkips})`);
+  check(namesStopped > 0, `names reached by right and left (${namesStopped})`);
+  console.log(`links: ${linkMoves} arrows from link to link in ${linkCards} cards, ${namesStopped} of them on a name`);
   console.log(`keys: ${lineMoves} lines, ${callMoves} calls (${sameLine} on the same line), ${commentSkips} skips of comment lines`);
   console.log(`starting cards: ${starts.join("; ")}`);
 
@@ -1138,17 +1312,5 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   check(inPlace.bubbles === 0, "B: no bubble, and no post-it of the line");
   await page.keyboard.press("b");
   check(await ev(() => window.maquette.bubbles()), "B again: bubbles");
-  console.log(`names: ${dataOpens} cards opened by a name, ${inCard} names followed in their own card ` +
-              `(${[...followed].map(([k, n]) => k + " " + n).join(", ")}), ${usesOpened} uses opened from a field, ${fieldMoves} field moves; ` +
-              `${nameChecks} cards checked for their ${namesSeen} names, ${bandChecks} for their band, post-it and width`);
-  console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
-              `${bubbleChecks} cards checked for marks and bubbles`);
-  console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step; ` +
-              `${focuses} cards brought to the front (${clicksByMouse} clicks by the mouse, ${clicksByPage} by the page), ${branches} cards opened beside another path, ${closesOther} other cards closed), undone and replayed; ` +
-              `${drags} cards moved (${singleMerges} laid alone on a pile, ${wholeMerges} piles on a pile), ${merges} let go on a pile, ` +
-              `${tidies} times one pile; ${widthChecks} drags with every card as wide as it was; ${ticks} automatic steps, ${forks} choices; ` +
-              `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
-  if (errors.length) console.error(errors.slice(0, 3));
-  await browser.close();
-  process.exit(failures || errors.length ? 1 : 0);
+  await finish();
 })();

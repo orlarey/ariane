@@ -35,15 +35,28 @@ celle d'où on l'a ouverte un liseré plus clair, et ainsi de suite jusqu'à l'e
 clair et fin ; les cartes des autres chemins n'en ont pas. Rien n'est dessiné entre les cartes : où
 qu'elles soient sur la table, le liseré dit le chemin du front.
 
-**Lire et avancer.** Le curseur de la carte au front est une ligne, surlignée en jaune, et l'appel
-qui est sur cette ligne (le premier de la ligne, ou celui où en est la fonction s'il y est). ↑ et ↓
-le mènent d'une ligne montrée à la suivante (en bulles, les lignes de commentaire sont sautées) :
-c'est une manière de lire, pas un pas du parcours ; le temps ne bouge pas, et le curseur revient
-sur l'appel en cours au prochain mouvement dans le temps. ← et → vont à l'appel précédent ou
-suivant à partir de la ligne du curseur, et d'un appel au suivant sur une ligne qui en a
-plusieurs : c'est un pas, gardé dans le temps. Au premier et au dernier appel, la carte tressaille
-et rien ne bouge. Entrée entre dans l'appel de la ligne ; sur une ligne sans appel, rien. ⌘Z
-(Ctrl+Z) remonte le temps d'un mouvement, ⌘⇧Z (Ctrl+Maj+Z) le rejoue.
+**Lire et avancer.** Le curseur de la carte au front est une ligne, surlignée en jaune, et un lien
+marqué sur cette ligne : le nom où ← → se sont arrêtées, sinon l'appel de la ligne (celui où en est
+la fonction s'il y est, ou le premier). ↑ et ↓ le mènent d'une ligne montrée à la suivante (en
+bulles, les lignes de commentaire sont sautées) : c'est une manière de lire, pas un pas du
+parcours ; le temps ne bouge pas, et le curseur revient sur l'appel en cours au prochain mouvement
+dans le temps.
+
+← et → vont au lien précédent ou suivant, dans l'ordre du texte, à partir du lien marqué, ou de la
+ligne quand elle n'en a pas. Les liens où elles s'arrêtent sont les appels et tous les noms qui
+mènent à une autre ligne que la leur : champs, classes, typedefs, énumérations et leurs constantes,
+fonctions nommées sans être appelées, méthodes déclarées sans corps, macros, variables globales. Les
+variables locales et les paramètres n'en sont pas : ils sont plus nombreux que tous les autres
+ensemble, et ne mènent qu'à une ligne du même texte ; un clic ou Maj+Entrée y va. La règle est la
+même dans toutes les cartes, celles des déclarations comprises. S'arrêter sur un nom est une
+lecture, comme ↑ ↓ : le temps ne bouge pas. S'arrêter sur un appel (dans une carte de classe, sur un
+champ déclaré) est un pas, gardé dans le temps. Maj+← et Maj+→ vont d'appel en appel, ou de champ en
+champ dans une carte de classe, sans s'arrêter aux noms. Au premier et au dernier lien, la carte
+tressaille et rien ne bouge.
+
+Entrée suit le lien marqué : elle entre dans l'appel, ou ouvre la définition du nom ; sans lien
+marqué, rien. Fermer une carte ouverte par un nom ramène sur ce nom, marqué, et ← → repartent de là.
+⌘Z (Ctrl+Z) remonte le temps d'un mouvement, ⌘⇧Z (Ctrl+Maj+Z) le rejoue.
 
 **Tout ce qui concerne une carte est sur la carte.** Son commentaire est un post-it collé en haut,
 son texte seul ; sans commentaire, pas de post-it (voir plus bas). Il n'y a pas de post-it de la
@@ -82,7 +95,8 @@ temps.
 Une carte de déclaration dit sa sorte dans sa bande (classe, typedef, énumération, variable
 globale, macro) ; ses lignes sont la déclaration (754 lignes pour la classe `global`). Dans une
 carte de classe, le curseur est sur un champ : celui qu'on a nommé, ou le premier ; ↑ ↓ vont de
-ligne en ligne, ← → de champ en champ, Entrée ouvre la classe du type du champ quand le modèle l'a.
+ligne en ligne, ← → de lien en lien, Maj+← → de champ en champ, Entrée ouvre la classe du type du
+champ quand le modèle l'a, ou la définition du nom marqué.
 Sur un champ, Maj+Entrée offre, après les liens de sa ligne, les fonctions de la tranche qui
 l'écrivent, puis celles qui le lisent (le nomment sans l'affecter) ; l'une choisie, sa carte se pose
 sur la carte de la classe, lue à la première ligne où elle l'écrit, ou le lit. Échap ramène sur le
@@ -104,10 +118,10 @@ dans l'ordre où elles y ont été posées, la dernière dessus.
 
 | Geste | Arbre et front | Disposition |
 | :--- | :--- | :--- |
-| Entrée, depuis le front a | on ouvre c depuis a, et c devient le front ; si la carte de cet appel est déjà ouverte depuis a, sur un autre chemin, c'est elle qui revient au front | c se pose sur a, dans la pile de a |
-| Maj+Entrée, ou un clic sur un nom, depuis le front a | on ouvre depuis a la carte d de sa définition, et d devient le front (une locale : la lecture va à sa ligne, dans a) ; de même, depuis une carte de classe, une fonction qui écrit ou lit le champ | d se pose sur a |
+| Entrée sur un appel, depuis le front a | on ouvre c depuis a, et c devient le front ; si la carte de cet appel est déjà ouverte depuis a, sur un autre chemin, c'est elle qui revient au front | c se pose sur a, dans la pile de a |
+| Entrée sur un nom, Maj+Entrée, ou un clic sur un nom, depuis le front a | on ouvre depuis a la carte d de sa définition, et d devient le front (une locale : la lecture va à sa ligne, dans a) ; de même, depuis une carte de classe, une fonction qui écrit ou lit le champ | d se pose sur a |
 | clic sur une carte b | b devient le front ; rien n'est fermé | b passe sur le dessus de sa pile, et sa pile devant les autres |
-| Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru (sur le champ, dans une carte de classe ; sur la ligne du nom, pour une carte ouverte par un nom) | les cartes fermées quittent la table |
+| Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru (sur le champ, dans une carte de classe ; sur le nom, pour une carte ouverte par un nom) | les cartes fermées quittent la table |
 | la croix d'une autre carte | elle est fermée, avec les cartes ouvertes depuis elle | de même |
 | glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle, de sa largeur ; les cartes posées sur elle restent et se resserrent |
 | Maj + glisser, ou glisser une carte seule dans sa pile | rien | toute la pile se déplace |
@@ -167,10 +181,11 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | Geste | Clavier | Manette |
 | :--- | :--- | :--- |
 | ligne précédente, ligne suivante (le temps ne bouge pas) | ↑ ↓ | croix en haut, en bas |
-| appel précédent, appel suivant (au premier et au dernier, rien ne bouge) | ← → | croix à gauche, à droite |
-| entrer dans l'appel de la ligne | Entrée | bouton A |
+| lien précédent, lien suivant : appels et noms, sauf les locales (au premier et au dernier, rien ne bouge) | ← → | croix à gauche, à droite |
+| appel précédent, appel suivant | Maj+← Maj+→ | gâchette gauche tenue, et croix à gauche, à droite |
+| suivre le lien marqué : entrer dans l'appel, ouvrir la définition du nom | Entrée | bouton A |
 | les liens de la ligne : un nom mène à sa définition (sur un champ, aussi ses écrivains et ses lecteurs) | Maj+Entrée, ou un clic sur le nom | gâchette droite |
-| dans une carte de classe : champ précédent, suivant ; la classe du type du champ | ← → ; Entrée | croix ; bouton A |
+| dans une carte de classe : champ précédent, suivant ; la classe du type du champ | Maj+← Maj+→ ; Entrée | gâchette gauche tenue, et croix ; bouton A |
 | fermer la carte au front, avec les cartes ouvertes depuis elle : retour sur la ligne de l'appel | Échap, ou la croix × de la carte | bouton B |
 | revenir d'un mouvement dans le temps, le rejouer | ⌘Z et ⌘⇧Z (Ctrl+Z et Ctrl+Maj+Z) | boutons X et Y |
 | lecture automatique | Espace | Start |
@@ -243,24 +258,31 @@ remonte le temps et le laisse devant, appuyer sur une carte remet sa pile devant
 remet à sa place. Puis les noms : avec `ariane-model/3`, que chaque nom de chaque texte du modèle
 mène à sa définition ; depuis la première carte qui nomme une fonction, une classe et une variable
 locale, un nom de chaque sorte qu'elle a suivi (le premier d'un clic), la carte de sa définition
-posée sur elle et lue à sa ligne, Échap. Puis les données, depuis la première carte qui nomme un
+posée sur elle et lue à sa ligne, Échap ; puis de même au clavier : → jusqu'au nom, Entrée, Échap, le
+nom de nouveau marqué, et → au lien suivant. Puis les données, depuis la première carte qui nomme un
 champ, à la première ligne qui le nomme : Maj+Entrée et le choix, la carte de la classe, le curseur
-sur le champ, → puis ← (← puis → sur le dernier champ ; une classe d'un seul champ n'en bouge pas),
+sur le champ, Maj+→ puis Maj+← (l'inverse sur le dernier champ ; une classe d'un seul champ n'en
+bouge pas), ← → de lien en lien dans la carte de classe,
 une fonction ouverte depuis les liens du champ, Échap deux fois, Espace sur une carte de
 déclaration qui ne lance rien, ⌘Z jusqu'avant les données et ⌘⇧Z. Sur une table large, une carte a
 120 colonnes de code, et un texte qui n'en a pas plus y tient ; de même dans une page chargée dans un
 cadre caché, puis montrée. Puis les touches, sur trois cartes.
 Sur la première qui a des lignes de commentaire en bulles entre deux lignes montrées, une première
 ligne sans appel et une ligne de plusieurs appels : ↑ ↓ parcourent les lignes montrées, sans les
-lignes de commentaire en bulles, sans changer le parcours ni le temps ; ← → vont d'appel en appel
-dans l'ordre du texte, sur une même ligne aussi, et ne bougent pas au-delà du premier et du
-dernier ; Entrée ne fait rien sur une ligne sans appel. Au premier appel virtuel : Entrée offre le
+lignes de commentaire en bulles, sans changer le parcours ni le temps ; Maj+← et Maj+→ vont d'appel
+en appel dans l'ordre du texte, sur une même ligne aussi, et ne bougent pas au-delà du premier et du
+dernier ; ← → passent une fois, dans l'ordre, par chaque lien dessiné dans la carte, sauf les
+locales et les noms à leur propre définition, le temps ne bougeant que sur un appel ; Entrée ne fait
+rien sur une ligne sans lien marqué. Au premier appel virtuel : Entrée offre le
 choix d'une méthode, Échap ferme ce choix seul, ↓ et Entrée prennent la deuxième méthode, 1 la
 première. Sur la première carte qui a une ligne sans appel entre deux appels : depuis cette ligne,
-→ va au premier appel qui la suit et ← au dernier qui la précède ; Entrée entre dans l'appel de la
+Maj+→ va au premier appel qui la suit et Maj+← au dernier qui la précède ; Entrée entre dans l'appel de la
 ligne, Échap en ressort, l'appel parcouru ; ⌘Z (Ctrl+Z) et ⌘⇧Z (Ctrl+Maj+Z) défont et refont ; la
 manette fait de même. Enfin, aucun commentaire n'est perdu quand on les met à part (chaque ligne
 de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée, la
 bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une longue lecture
 automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
-raccourcit les deux parcours.
+raccourcit les deux parcours. `SCENES=0` laisse les scénarios, `WALK=0 TICKS=0` les parcours : les
+parties, indépendantes, peuvent être lancées en même temps. Sur chaque carte du parcours au hasard,
+les arrêts de ← → sont comparés aux liens dessinés, sauf les locales et les noms à leur propre
+définition.

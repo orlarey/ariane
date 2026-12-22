@@ -301,13 +301,14 @@
   // opened it (via: a step of the parent, a field of a data card, or a reference
   // to data), and the line where it is read when it is not that of the cursor
   // (line, an index in its body: opened at a use of a field, or come back to from
-  // a data card). A state: the frames open, each after its parent, and the front,
+  // a card opened by a name) and the name marked there (ref, its rank among the
+  // names of the text: the one followed). A state: the frames open, each after its parent, and the front,
   // the card the reader is on. The path of the front, from the entry, is the pile
   // of calls of a debugger.
   let nextId = 1;
   const frame = (fn, extra) => Object.freeze(Object.assign(
-    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "", parent: null, line: null }, extra));
-  const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor, done: false, line: null }));
+    { id: nextId++, fn, cursor: 0, done: false, dyn: null, sure: false, via: null, how: "", parent: null, line: null, ref: null }, extra));
+  const at = (f, cursor) => Object.freeze(Object.assign({}, f, { cursor, done: false, line: null, ref: null }));
   const with_ = (f, extra) => Object.freeze(Object.assign({}, f, extra));
   // The rank of what opened a card among the steps of its parent ("d" and the
   // rank for a reference to data), and back.
@@ -340,7 +341,7 @@
   const signature = (S) => {
     const rank = new Map(S.frames.map((f, i) => [f.id, i]));
     return S.frames.map((f) => (f.parent === null ? "" : rank.get(f.parent) + ">") + f.fn + ":" + f.cursor + (f.done ? "+" : "")
-      + (f.line !== null ? "~" + f.line : "")).join("/") + "@" + rank.get(S.front);
+      + (f.line !== null ? "~" + f.line : "") + (f.ref !== null ? "." + f.ref : "")).join("/") + "@" + rank.get(S.front);
   };
   // The cards opened from a card, it included (the frames come after their parent).
   const subtree = (S, id) => {
@@ -353,17 +354,19 @@
   // The comments: in the code as written, or apart, in bubbles (the default).
   let bubbles = saved && saved.bubbles !== undefined ? !!saved.bubbles : true;
   // The cards kept across a reload of the page: for each, its function (or class),
-  // cursor, class, how it was reached, the rank of its parent, what opened it and
-  // the line read.
+  // cursor, class, how it was reached, the rank of its parent, what opened it, the
+  // line read and the name marked on it.
   function restore(rows, frontAt) {
     const fs = [];
-    for (const [fn, savedCursor, dyn, sure, how, done, parentAt, viaK, line] of rows) {
+    for (const [fn, savedCursor, dyn, sure, how, done, parentAt, viaK, savedLine, savedRef] of rows) {
       const parent = parentAt === null || parentAt === undefined ? null : fs[parentAt];
       if (!U(fn) || !U(fn).x || (parentAt !== null && parentAt !== undefined && !parent)) throw new Error("absent");
       const cursor = Math.min(savedCursor, lastStep(fn));
+      const line = typeof savedLine === "number" && savedLine >= 0 && savedLine < U(fn).x.length ? savedLine : null;
+      const r = line !== null && typeof savedRef === "number" ? namesOf(fn)[savedRef] : null;
       fs.push(frame(fn, { cursor, done: !!done && cursor === savedCursor, dyn, sure, how,
                           parent: parent ? parent.id : null, via: parent ? viaAt(parent.fn, viaK) : null,
-                          line: typeof line === "number" && line >= 0 && line < U(fn).x.length ? line : null }));
+                          line, ref: r && r.off === line ? savedRef : null }));
     }
     if (!fs[frontAt]) throw new Error("absent");
     return state(fs, fs[frontAt].id);
@@ -383,7 +386,7 @@
       const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
       return {
         tree: { front: rank.get(S.front), frames: S.frames.map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done,
-          f.parent === null ? null : rank.get(f.parent), f.parent === null ? null : viaRank(get(f.parent).fn, f.via), f.line]) },
+          f.parent === null ? null : rank.get(f.parent), f.parent === null ? null : viaRank(get(f.parent).fn, f.via), f.line, f.ref]) },
         bubbles,
         // The piles of the table: where each lies, and its cards by their rank, from the bottom.
         table: { heaps: [...heaps].map(([id, h]) => [id, h.left, h.top, h.w, h.h, h.z,
@@ -392,9 +395,10 @@
       };
     });
   }
-  // The line the reader is on in the card at the front: a view, kept apart from
-  // the walk; it starts on the line of the cursor and is forgotten at every move in time.
-  let reading = null;              // { p: the state it belongs to, i: the index of the line in the body }
+  // The line the reader is on in the card at the front, and the name marked there:
+  // a view, kept apart from the walk; it starts on the line of the cursor and is
+  // forgotten at every move in time.
+  let reading = null;              // { p: the state it belongs to, i: the index of the line in the body, r: the name, or undefined }
 
   function commit(S) {
     if (now + 1 < times.length && signature(times[now + 1]) === signature(S)) now++;   // replay
@@ -414,7 +418,7 @@
   // A card closed, with the cards opened from it. If the front was among them, the
   // front goes back to the card it was opened from: on the line of the call, the
   // call marked as walked; on the field it was opened from, in a data card; on the
-  // line of the reference, for a data card opened from a body.
+  // name followed, marked, for a card opened by a name.
   function close(id) {
     const S = cur(), f = get(id);
     if (!f || f.parent === null) { nudge(); return false; }
@@ -422,8 +426,8 @@
     const frames = S.frames.filter((g) => !gone.has(g.id));
     if (!gone.has(S.front)) return commit(state(frames, S.front));
     const p = get(f.parent), k = steps(p.fn).indexOf(f.via);
-    const back = isRef(f.via) ? with_(p, { line: f.via.off })
-      : with_(p, { cursor: k < 0 ? p.cursor : k, done: !isData(p.fn), line: null });
+    const back = isRef(f.via) ? with_(p, { line: f.via.off, ref: f.via.i })
+      : with_(p, { cursor: k < 0 ? p.cursor : k, done: !isData(p.fn), line: null, ref: null });
     return commit(state(frames.map((g) => (g.id === p.id ? back : g)), p.id));
   }
   // A card brought to the front: nothing closed.
@@ -466,17 +470,75 @@
     const k = ss.findIndex((s) => s.l === no);
     return k < 0 ? null : k;
   }
-  // To the next call (d = 1) or the previous one (d = -1), from the line the
-  // reader is on: a move of the walk, the cursor on that call. Past the first or
-  // the last call, nothing moves. Back to the call at the cursor, the walk stays.
+  // The name marked in the card at work, if the link marked is a name: the one the
+  // arrows stopped at, or the one followed from here and come back to.
+  function selectedRef(f) {
+    if (reading && reading.p === cur()) return reading.r || null;
+    return f.ref === null ? null : namesOf(f.fn)[f.ref] || null;
+  }
+  // Where the name r of the text u leads, when it is elsewhere than its own line
+  // (a name at its own definition leads nowhere else; in a class card, a field
+  // where it is declared); else null.
+  function leads(r, u) {
+    const d = defOf(r, u);
+    if (!d || (d.u === u && d.line === r.l && d.field === undefined)) return null;
+    if (d.u === u && d.field !== undefined && steps(u).some((s) => s.d === d.field && s.l === r.l)) return null;
+    return d;
+  }
+  // The links the arrows stop at in a text, in its order: its steps (calls, or
+  // the fields of a class: k) and the names that lead elsewhere (r), but not the
+  // local variables. A step is where its name is written; one whose name is not in
+  // the text (an implicit constructor, a call out of a macro) comes after the step
+  // before it on its line.
+  const stopCache = new Map();
+  function stopsOf(u) {
+    if (!stopCache.has(u)) {
+      const out = [], first = U(u).l, stepAt = new Set();
+      steps(u).forEach((s, k) => {
+        const off = s.a ? s.a[0] : s.l - first, last = out[k - 1];
+        if (s.a) stepAt.add(s.a[0] + ":" + s.a[1]);
+        out.push({ off, col: s.a ? s.a[1] : last && last.off === off ? last.col : -1, k, r: null });
+      });
+      for (const r of namesOf(u)) {
+        if (KINDS[r.kind] !== "local" && !stepAt.has(r.off + ":" + r.col) && leads(r, u)) out.push({ off: r.off, col: r.col, k: null, r });
+      }
+      out.sort((x, y) => x.off - y.off || x.col - y.col || (x.r ? 1 : 0) - (y.r ? 1 : 0) || x.k - y.k);
+      stopCache.set(u, out);
+    }
+    return stopCache.get(u);
+  }
+  // Among stops in their order, the first after a place of the text (d = 1), or
+  // the last before it (d = -1), if any.
+  function stopFrom(stops, off, col, d) {
+    const past = (x) => x.off > off || (x.off === off && x.col > col), short = (x) => x.off < off || (x.off === off && x.col < col);
+    return d > 0 ? stops.find(past) : stops.filter(short).pop();
+  }
+  // To the next link (d = 1) or the previous one (d = -1), in the order of the
+  // text, from the link marked, or from the line read when it has none. On a
+  // name, a way to read: the walk and the time stay. On a step, a move of the walk.
+  // Past the first link or the last, nothing moves.
   function item(d) {
-    const f = top(), ss = steps(f.fn);
-    const no = U(f.fn).l + readingIndex(f), sel = selectedStep(f);
-    let k;
-    if (sel !== null) k = sel + d;
-    else if (d > 0) k = ss.findIndex((s) => s.l > no);
-    else { k = -1; ss.forEach((s, j) => { if (s.l < no) k = j; }); }
-    if (k < 0 || k >= ss.length) { nudge(); return false; }
+    const f = top(), stops = stopsOf(f.fn), r = selectedRef(f), k = r ? null : selectedStep(f);
+    const to = r ? stopFrom(stops, r.off, r.col, d)
+      : k !== null ? stops[stops.findIndex((x) => x.k === k) + d] : stopFrom(stops, readingIndex(f), -2, d);
+    if (!to) { nudge(); return false; }
+    if (!to.r) return toStep(to.k);
+    reading = { p: cur(), i: to.off, r: to.r };
+    markCursor();
+    return true;
+  }
+  // The same from step to step (calls, or the fields of a class), in the order of
+  // the walk, the names passed over.
+  function step(d) {
+    const f = top(), r = selectedRef(f), k = r ? null : selectedStep(f);
+    if (k !== null) return k + d >= 0 && k + d < steps(f.fn).length ? toStep(k + d) : (nudge(), false);
+    const to = stopFrom(stopsOf(f.fn).filter((x) => !x.r).sort((x, y) => x.k - y.k), r ? r.off : readingIndex(f), r ? r.col : -2, d);
+    return to ? toStep(to.k) : (nudge(), false);
+  }
+  // The cursor of the walk on the step k: a move in time; back to the step at the
+  // cursor, the walk stays.
+  function toStep(k) {
+    const f = top();
     if (k === f.cursor && f.line === null) { reading = null; markCursor(); return true; }
     return commit(change(cur(), at(f, k)));
   }
@@ -525,8 +587,9 @@
     const c = frame(r.fn, { dyn: r.dyn, sure: r.sure, via: s, how: r.how, parent: f.id });
     return commit(state(frames.concat([c]), c.id));
   }
-  function openSelected() {        // Enter: into the call on the line the reader is on
-    const k = selectedStep(top());
+  function openSelected() {        // Enter: the link marked followed: to the definition of the name, or into the call of the line
+    const r = selectedRef(top()), k = selectedStep(top());
+    if (r) return follow(r);
     if (k === null) { nudge(); return false; }
     return enter(undefined, k);
   }
@@ -548,7 +611,7 @@
     const open = S.frames.find((g) => g.parent === f.id && g.via === via && g.fn === u);
     if (open) {
       let again = extra.cursor !== undefined && extra.cursor !== open.cursor ? at(open, extra.cursor) : open;
-      if (extra.line !== undefined && extra.line !== again.line) again = with_(again, { line: extra.line });
+      if (extra.line !== undefined && (extra.line !== again.line || again.ref !== null)) again = with_(again, { line: extra.line, ref: null });
       return commit(state(frames.map((g) => (g.id === open.id ? again : g)), open.id));
     }
     const c = frame(u, Object.assign({ via, parent: f.id }, extra));
@@ -559,7 +622,7 @@
   // the reading moves to its line; in a class card, to the field named. Else the
   // card of the definition is laid on the card at the front, read at the line of
   // the definition (a class card at the field named; a body at its first call
-  // from there), the card at the front read at the line of the name.
+  // from there), the card at the front read at the name, marked.
   function follow(r) {
     const f = top(), d = r && defOf(r, f.fn);
     if (!d) { nudge(); return false; }
@@ -581,7 +644,7 @@
     }
     const extra = { cursor, line, how: nameHow(r) + ", l. " + r.l + " de " + U(f.fn).q };
     if (!isData(d.u)) Object.assign(extra, { dyn: F[d.u].k === undefined ? null : F[d.u].k, sure: false });
-    return openCard(f, with_(f, { line: r.off }), r, d.u, extra);
+    return openCard(f, with_(f, { line: r.off, ref: r.i }), r, d.u, extra);
   }
   // In a data card, Enter on a field whose type is a class of the model: its card.
   function openType(f, k) {
@@ -615,9 +678,8 @@
     for (const { s, k } of calls) items.push({ col: s.a && s.a[0] === i ? s.a[1] : -1, call: k, key: "appel " + k });
     for (const r of namesOf(f.fn)) {
       if (r.off !== i || callCols.has(r.col)) continue;
-      const d = defOf(r, f.fn);
-      if (!d || (d.u === f.fn && d.line === no && d.field === undefined)) continue;
-      if (d.u === f.fn && d.field !== undefined && steps(f.fn).some((s) => s.d === d.field && s.l === no)) continue;
+      const d = leads(r, f.fn);
+      if (!d) continue;
       items.push({ col: r.col, r, key: d.u + ":" + d.line + ":" + (d.field === undefined ? "" : d.field) });
     }
     items.sort((a, b) => a.col - b.col);
@@ -1067,14 +1129,15 @@
       if (cur) {                           // the pre holds its lines (position: relative)
         const target = Math.max(0, cur.offsetTop + cur.offsetHeight / 2 - lines.clientHeight / 2);
         lines.scrollTo({ top: target, behavior: scroll === null ? "auto" : "smooth" });
+        linkInSight(lines);
       }
       showNote(lines, f.fn, cur);
     });
   }
 
-  // The marks of the lines of a card: its line (.cur) and its call (.here). On
-  // the card at work, the line the reader is on and the call on it; on a card
-  // below, the line of the call that opened the card above it. A line that is not
+  // The marks of the lines of a card: its line (.cur) and its link (.here). On
+  // the card at work, the line the reader is on and the link marked on it, a name
+  // or a call; on a card below, the call or the name that opened the card above it. A line that is not
   // shown (a comment line, in bubbles) gives way to the next line shown.
   const lineAt = (pre, i) => {
     let found = null;
@@ -1089,11 +1152,12 @@
     const was = pre.querySelector(".ln.cur");
     const line = i >= 0 ? lineAt(pre, i) : null;
     if (atWork && line && reading && reading.p === cur()) reading.i = Number(line.dataset.i);
-    const k = atWork ? selectedStep(f) : ss.length && f.line === null ? f.cursor : null;
+    const r = atWork ? selectedRef(f) : f.ref === null ? null : namesOf(f.fn)[f.ref];
+    const k = r ? null : atWork ? selectedStep(f) : ss.length && f.line === null ? f.cursor : null;
     if (was && was !== line) was.classList.remove("cur");
     if (line) line.classList.add("cur");
-    pre.querySelectorAll("a.call.here").forEach((x) => x.classList.remove("here"));
-    const a = k === null ? null : pre.querySelector(`a.call[data-k="${k}"]`);
+    pre.querySelectorAll("a.here").forEach((x) => x.classList.remove("here"));
+    const a = r ? pre.querySelector(`a.name[data-r="${r.i}"]`) : k === null ? null : pre.querySelector(`a.call[data-k="${k}"]`);
     if (a) a.classList.add("here");
     return line;
   }
@@ -1110,6 +1174,14 @@
     return true;
   }
   // The card at work marked again, its line kept in sight, its post-it shown.
+  // The link marked kept in sight across a long line.
+  function linkInSight(pre) {
+    const a = pre.querySelector("a.here");
+    if (!a) return;
+    const x = a.offsetLeft, e = x + a.offsetWidth, m = 40;
+    if (e + m > pre.scrollLeft + pre.clientWidth) pre.scrollLeft = Math.min(x - m, e + m - pre.clientWidth);
+    else if (x - m < pre.scrollLeft) pre.scrollLeft = e + m <= pre.clientWidth ? 0 : x - m;
+  }
   function markCursor() {
     const f = top(), c = cards.get(f.id);
     if (!c) return;
@@ -1118,6 +1190,7 @@
       const h = line.offsetHeight, m = 2 * h, y = line.offsetTop;
       if (y - m < pre.scrollTop) pre.scrollTop = Math.max(0, y - m);
       else if (y + h + m > pre.scrollTop + pre.clientHeight) pre.scrollTop = y + h + m - pre.clientHeight;
+      linkInSight(pre);
       showNote(pre, f.fn, line);
     }
   }
@@ -1645,6 +1718,7 @@
     if (name !== "play") stop();
     const moves = {
       up: () => moveLine(-1), down: () => moveLine(1), left: () => item(-1), right: () => item(1),
+      "step left": () => step(-1), "step right": () => step(1),
       open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
       bubbles: toggleBubbles, tidy,
@@ -1666,14 +1740,16 @@
       if (Number(e.key) <= choosing.length) take(Number(e.key) - 1);
       return;
     }
-    const name = e.key === "Enter" && e.shiftKey ? "data" : KEYS[e.key];
+    const plain = KEYS[e.key];
+    const name = !e.shiftKey ? plain : plain === "open" ? "data" : plain === "left" || plain === "right" ? "step " + plain : plain;
     if (name) { e.preventDefault(); command(name); }
     else if (choosing) e.preventDefault();
   });
 
   // The gamepad (standard mapping): the cross as the arrows, A opens, B closes,
   // X and Y back and forward in time, Start plays, the bumpers set the depth, the
-  // right trigger opens the data of the line.
+  // right trigger opens the links of the line; the left trigger held, the cross
+  // goes from call to call.
   const PAD = { 12: "up", 13: "down", 14: "left", 15: "right", 0: "open", 1: "close", 2: "undo", 3: "redo",
                 9: "play", 4: "shallower", 5: "deeper", 7: "data" };
   const pad = { running: false, prev: {} };
@@ -1682,7 +1758,8 @@
     if (gp) {
       for (const [i, name] of Object.entries(PAD)) {
         const pressed = !!(gp.buttons[i] && gp.buttons[i].pressed);
-        if (pressed && !pad.prev[i]) command(name);
+        const held = !!(gp.buttons[6] && gp.buttons[6].pressed) && (name === "left" || name === "right");
+        if (pressed && !pad.prev[i]) command(held ? "step " + name : name);
         pad.prev[i] = pressed;
       }
     }
@@ -1700,11 +1777,14 @@
   window.maquette = {
     next, out, back, forward, enter, play, stop,
     tick,
-    line: moveLine, item, open: openSelected,
-    // The line the reader is on, and the call on it.
+    line: moveLine, item, step, open: openSelected,
+    // The line the reader is on, and the link marked on it: a step (its rank), or a
+    // name (link: its rank among the names of the text, the name, its kind).
     reading: () => {
-      const f = top(), i = readingIndex(f), k = selectedStep(f);
-      return { line: U(f.fn).l + i, index: i, step: k, name: k === null ? null : steps(f.fn)[k].n,
+      const f = top(), i = readingIndex(f), r = selectedRef(f), k = r ? null : selectedStep(f);
+      return { line: U(f.fn).l + i, index: i, step: k, name: r ? r.name : k === null ? null : steps(f.fn)[k].n,
+               link: r ? { i: r.i, name: r.name, kind: KINDS[r.kind] } : null,
+               hereName: (() => { const c = cards.get(f.id), a = c && c.el.querySelector("a.name.here"); return a ? Number(a.dataset.r) : null; })(),
                marked: (() => { const c = cards.get(f.id), x = c && c.el.querySelector(".ln.cur"); return x ? Number(x.dataset.i) : null; })(),
                here: (() => { const c = cards.get(f.id), a = c && c.el.querySelector("a.call.here"); return a ? Number(a.dataset.k) : null; })() };
     },
@@ -1784,6 +1864,9 @@
       const d = defOf(r, top().fn);
       return [r.off, r.col, r.len, r.name, KINDS[r.kind], r.write, d ? [U(d.u).q, sortOf(d.u), d.line] : null];
     }),
+    // The links the arrows stop at in the card at the front, in order: a step
+    // ("k" and its rank) or a name ("r" and its rank).
+    stops: () => stopsOf(top().fn).map((x) => (x.r ? "r" + x.r.i : "k" + x.k)),
     // The i-th name of the card at the front followed, as by a click.
     follow: (i) => { const r = namesOf(top().fn)[i]; return r ? follow(r) : false; },
     // The names drawn in the card at the front: [line, col, text, kind, write, a link].

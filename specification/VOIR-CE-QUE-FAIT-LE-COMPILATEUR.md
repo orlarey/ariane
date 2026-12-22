@@ -611,8 +611,12 @@ L'infrastructure
     entité nommée dans un texte qu'il contient.
 
 Le clavier
-:   Entrée suit l'appel de la ligne lue. Maj+Entrée ouvre le choix parmi tous les liens de la
-    ligne lue, de 1 à 9 dans l'ordre du texte ; s'il n'y en a qu'un, il s'ouvre sans choix.
+:   Entrée suit le lien marqué. Maj+Entrée ouvre le choix parmi tous les liens de la ligne lue, de
+    1 à 9 dans l'ordre du texte ; s'il n'y en a qu'un, il s'ouvre sans choix. Dans la table à
+    cartes, ← et → marquent le lien précédent ou suivant dans l'ordre du texte, quelle que soit sa
+    sorte, sauf les variables locales et les paramètres, qui ne mènent qu'à une ligne du même
+    texte ; Maj+← et Maj+→ ne s'arrêtent qu'aux appels. Tout ce qu'un clic atteint hors du texte
+    lu, les flèches et Entrée l'atteignent aussi.
 
 Avant cette règle, la maquette de la table à cartes tirait ses liens de trois mécanismes séparés
 (les appels, les références aux données dans les corps, les champs dans les déclarations de
