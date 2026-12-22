@@ -127,10 +127,18 @@ def qualified(cursor):
 
 
 def comment_of(cursor):
+    """The comment that libclang gives to a declaration, and where it begins (a file and a
+    line): it may be the one of another declaration of the same thing."""
     try:
-        return cursor.raw_comment
+        raw = cursor.raw_comment
     except Exception:
-        return None
+        return {}
+    if not raw:
+        return {}
+    range_of = ci.conf.lib.clang_Cursor_getCommentRange         # the Python bindings do not declare it
+    range_of.argtypes, range_of.restype = [ci.Cursor], ci.SourceRange
+    start = range_of(cursor).start
+    return {"comment": raw, "comment_at": [rel(start.file.name), start.line]} if start.file else {"comment": raw}
 
 
 def guard_texts(stmt, child_index, children, path):
@@ -339,9 +347,7 @@ def function_record(cursor, local_classes, written):
         "end": cursor.extent.end.line,
         "steps": calls_of(body, path, local_classes, written[os.path.realpath(path)]) if body is not None else [],
     }
-    c = comment_of(cursor)
-    if c:
-        rec["comment"] = c
+    rec.update(comment_of(cursor))
     if cursor.kind == K.CXX_METHOD:
         if cursor.is_virtual_method():
             rec["virtual"] = True
@@ -364,9 +370,7 @@ def record_class(c, classes):
         rec = {"qname": qualified(c), "bases": bases, "kind": c.kind.name.lower(),
                "file": rel(c.location.file.name), "line": c.extent.start.line, "end": c.extent.end.line,
                "fields": [], "methods": []}
-        com = comment_of(c)
-        if com:
-            rec["comment"] = com
+        rec.update(comment_of(c))
         for f in c.get_children():
             if f.kind in FUNCTION_KINDS:
                 rec["methods"].append({"usr": f.get_usr(), "name": f.spelling, "line": f.location.line})
@@ -384,6 +388,17 @@ def record_class(c, classes):
         classes[c.get_usr()] = rec
 
 
+def with_declared(functions, decl_comments):
+    """A definition without a comment takes the one of its declaration. One whose unit does not
+    show the declaration keeps its own, and has the other one beside it (`declared`)."""
+    for usr, rec in functions.items():
+        d = decl_comments.get(usr)
+        if d and "comment" not in rec:
+            rec.update(d)
+        elif d and d["comment"] != rec["comment"]:
+            rec["declared"] = d
+
+
 def var_rank(rec):
     """Which declaration of a global variable is its definition for Ariane: the
     one that carries its comment, else its definition, else the first seen."""
@@ -392,7 +407,7 @@ def var_rank(rec):
 
 def record_var(c, variables):
     """A global variable of the project: its declaration (lines), its type, the class of its type."""
-    usr, com = c.get_usr(), comment_of(c)
+    usr = c.get_usr()
     rec = {"name": c.spelling, "qname": qualified(c), "type": c.type.spelling,
            "file": rel(c.location.file.name), "line": c.extent.start.line, "end": c.extent.end.line}
     if c.is_definition():
@@ -400,8 +415,7 @@ def record_var(c, variables):
     tc = type_class(c.type)
     if tc:
         rec["class"] = tc
-    if com:
-        rec["comment"] = com
+    rec.update(comment_of(c))
     if usr not in variables or var_rank(rec) > var_rank(variables[usr]):
         variables[usr] = rec
 
@@ -413,9 +427,8 @@ def record_decl(c, table, extra=None):
         return
     rec = {"name": c.spelling, "qname": qualified(c) if c.kind != K.MACRO_DEFINITION else c.spelling,
            "file": rel(c.location.file.name), "line": c.extent.start.line, "end": c.extent.end.line}
-    com = comment_of(c) if c.kind != K.MACRO_DEFINITION else None
-    if com:
-        rec["comment"] = com
+    if c.kind != K.MACRO_DEFINITION:
+        rec.update(comment_of(c))
     if extra:
         rec.update(extra)
     table[usr] = rec
@@ -448,8 +461,7 @@ def visit(cursor, out):
             else:
                 com = comment_of(c)
                 if com and usr not in out["decl_comments"]:
-                    out["decl_comments"][usr] = {"comment": com, "file": rel(c.location.file.name),
-                                                 "line": c.extent.start.line}
+                    out["decl_comments"][usr] = com
         elif c.kind in CONTAINER_KINDS:
             visit(c, out)
 
@@ -775,11 +787,7 @@ def main():
             print(f"\r{n}/{len(entries)} units, {len(functions)} functions", end="", file=sys.stderr)
     print(file=sys.stderr)
 
-    # A definition without its own comment takes the comment of its declaration.
-    for usr, rec in functions.items():
-        if "comment" not in rec and usr in decl_comments:
-            rec["comment"] = decl_comments[usr]["comment"]
-            rec["comment_at"] = decl_comments[usr]["file"] + ":" + str(decl_comments[usr]["line"])
+    with_declared(functions, decl_comments)
 
     # The keys of the names (USRs) written once, in a table; a name gives its rank there.
     usrs, rank = [], {}

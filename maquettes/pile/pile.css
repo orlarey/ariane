@@ -116,6 +116,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .postit.long:not(.open) .text { flex: none; max-height: calc(5 * 1.45em); -webkit-mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent);
                                 mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent); }
 .postit.open .text { overflow-y: auto; }
+.postit .from { margin: 0.5em 0 0.15em; padding-top: 0.35em; border-top: 1px dashed #e3d39b; font-size: 0.74rem; color: #8a6a00; }
 .postit .more { display: none; flex: none; align-self: flex-start; margin: 0.15rem 0 0; padding: 0; border: none; background: none;
                 font: inherit; font-size: 0.74rem; color: #8a6a00; cursor: pointer; }
 .postit.long .more { display: block; }

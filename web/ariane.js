@@ -528,6 +528,7 @@
       else add("Pourquoi", el("span", { class: "absent" }, "manquant" + (f.c ? " : le commentaire « " + f.c.trim()
         + " » est trop court pour dire à quoi sert la fonction (moins de trois mots)."
         : " : aucun commentaire ne précède la fonction.")));
+      if (f.c2) add("Et dans " + model.files[f.c2[1]] + ", l. " + f.c2[2], el("p", { class: "pourquoi" }, f.c2[0]));
       if (mark) add("Demandé", mark.note ? "« " + mark.note + " »" : "marqué « il manque un commentaire » (C retire la marque).");
     } else if (n.kind === "virtual") {
       add("Pourquoi", el("span", { class: "absent" }, "un appel virtuel : le texte ne dit pas laquelle de ces "

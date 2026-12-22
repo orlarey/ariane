@@ -46,7 +46,8 @@
 // call at the cursor untouched; the automatic walk stops on a data card; all of
 // it undone and replayed. No post-it of the line: a bubble holds comments only;
 // the post-it at the top of a card is its comment alone, word for word, or
-// nothing, its lines joined where the source had cut them, and it says when it does not show all; the band
+// nothing (and the one of another declaration, under its file and line, when each says something of its
+// own), its lines joined where the source had cut them, and it says when it does not show all; the band
 // names the file; a card is as wide as 120 columns of code, or the table.
 // The search (/): every name the model defines, but the locals, has a way from the
 // entry; each card of a way opened by a call or a name of the one before it (or
@@ -77,9 +78,11 @@ const { chromium } = require("playwright");
 const path = require("path");
 // WALK and TICKS shorten the random walk and the automatic walk (600, 1500).
 // SCENES=0 leaves the scenarios out, SCENES=search runs that of the search alone,
-// SCENES=beside that of the cards beside alone, SCENES=others all but these two; WALK=0 TICKS=0 leaves the walks out: the parts can then
-// be run side by side.
+// SCENES=beside that of the cards beside alone, SCENES=notes those of the comments,
+// SCENES=others all but these three; WALK=0 TICKS=0 leaves the walks out: the parts can
+// then be run side by side.
 const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500), SCENES = process.env.SCENES !== "0", PART = process.env.SCENES;
+const runs = (part) => !["search", "beside", "notes", "others"].includes(PART) || PART === part;
 
 (async () => {
   const file = process.argv[2];
@@ -326,11 +329,14 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   // alone, or nothing; the bubble shown holds comments only; no wider than 120
   // columns of code.
   let bandChecks = 0, notesSeen = 0, notesLong = 0;
+  // The text of a post-it: the comment of the text shown, then the one of another
+  // declaration, if there is one, under its file and its line.
+  const said = (b) => [b.comment, ...(b.other ? [`autre déclaration, ${b.other.path.split("/").pop()}, l. ${b.other.line}`, b.other.text] : [])].join("\n");
   const words = (t) => (t || "").split(/\s+/).filter(Boolean).join(" ");
   const bandRight = async () => {
     const b = await ev(() => window.maquette.band());
     check(b.path === null || b.file === b.path, `the band names the file of the card (${b.file}, ${b.path})`);
-    check(words(b.postit) === words(b.comment), `the post-it at the top: the comment alone, word for word, or nothing (${JSON.stringify((b.postit || "").slice(0, 40))})`);
+    check(words(b.postit) === words(said(b)), `the post-it at the top: the comment alone, word for word, or nothing (${JSON.stringify((b.postit || "").slice(0, 40))})`);
     if (b.note) {
       check(b.note.wide && b.note.share <= 0.51, `the post-it within its card, half its height at most (${b.note.share.toFixed(2)})`);
       check(b.note.more !== null || b.note.hidden <= 1, `a post-it that does not show all of its comment says so (${b.note.hidden} px hidden)`);
@@ -983,7 +989,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     console.log(`search: ${things.length} names, each with its way (${facts.hops} cards opened from the one before, ${facts.longest} cards at most, ` +
                 `${facts.edges} calls that make none shorter, ${facts.others} cards by a method that the class known does not run); ${again} taken (${sorts.size} sorts), ${opened} cards opened`);
   };
-  if (PART !== "others" && PART !== "beside") await searchScene();
+  if (runs("search")) await searchScene();
   if (PART === "search") return finish();
 
   // From a card to the one beside it.
@@ -1137,8 +1143,101 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(errors.length === 0, "no page error");
     console.log(`cards beside, by the keys: ${JSON.stringify(walked)}`);
   };
-  if (PART !== "others") await besideScene();
+  if (runs("beside")) await besideScene();
   if (PART === "beside") return finish();
+
+  const notesScene = async () => {
+    // The comments laid out, every one of the model: each word, in order; a paragraph
+    // begins after an empty line, an item and a tag on a line of their own; a line
+    // aligned by spaces is kept as written; no sentence is cut where the source cut it.
+    {
+      const l = await ev(() => window.maquette.said().map((c) => [c, window.maquette.layout(c)]));
+      const bad = { words: [], start: [], aligned: [], cut: [] };
+      let cuts = 0;
+      for (const [c, blocks] of l) {
+        const ls = c.split("\n"), all = blocks.map((b) => b.text), code = blocks.filter((b) => b.kind === "code").flatMap((b) => b.text.split("\n")).map((t) => t.trim());
+        if (words(c) !== words(all.join("\n"))) bad.words.push(c);
+        const starts = blocks.flatMap((b) => (b.kind === "code" ? b.text.split("\n") : [b.text])).map(words);
+        ls.forEach((t, i) => {
+          const s = t.trim(), p = i ? ls[i - 1].trim() : "", starred = /^(?:[-*] |\d+\. |@param|@return|@brief)/, shaped = /\S(?:\t| {3,})\S|^(?:\t| {3,})|[;{}]$/;
+          if (s && (!p || starred.test(s)) && !starts.some((x) => x.startsWith(words(s)))) bad.start.push(s);
+          if (/\S {4,}\S/.test(s) && !/^[@\\]/.test(s) && !code.includes(s)) bad.aligned.push(s);
+          if (/[a-z,]$/.test(p) && p.split(/\s+/).length > 3 && /^[a-z]+ [a-z]/.test(s) && !shaped.test(t) && !shaped.test(ls[i - 1])) {
+            cuts++;
+            if (blocks.some((b) => b.kind !== "code" && b.text.startsWith(s)) && !blocks.some((b) => words(b.text).includes(words(p.slice(-12) + " " + s.slice(0, 12))))) bad.cut.push(p.slice(-30) + " / " + s.slice(0, 30));
+          }
+        });
+      }
+      check(bad.words.length === 0, `comments laid out: every word, in order (${bad.words.length} not: ${bad.words.slice(0, 2)})`);
+      check(bad.start.length === 0, `comments laid out: a paragraph, an item, a tag on a line of its own (${bad.start.length} not: ${bad.start.slice(0, 3)})`);
+      check(bad.aligned.length === 0, `comments laid out: an aligned line as it is written (${bad.aligned.length} not: ${bad.aligned.slice(0, 3)})`);
+      check(cuts > 0 && bad.cut.length === 0, `comments laid out: no sentence cut where the source cut it (${bad.cut.length} of ${cuts}: ${bad.cut.slice(0, 3)})`);
+      console.log(`comments laid out: ${l.length}, ${cuts} cuts in the middle of a sentence joined`);
+    }
+    // A long comment, on a narrow card: its first lines, and the words that say there are more; unfolded by a click,
+    // it stays so while the card is read, and folds again; the walk and the time as they were.
+    {
+      const v = page.viewportSize();
+      await page.reload();
+      await ready();
+      const long = await ev(() => { const l = window.maquette.findable(), m = window.maquette, M = ARIANE_EMBEDDED_MODEL;
+        return l.findIndex((x, i) => { if (x.key !== null || !x.sort.startsWith("fonction")) return false; const w = m.way(i), f = M.functions[w[w.length - 1][4]]; return w.length > 1 && f.c && f.c.length > 900 && f.s.filter((s) => s.t !== undefined).length > 2; }); });
+      check(long >= 0, "a function with a long comment and several calls");
+      if (long >= 0) {
+        await page.setViewportSize({ width: 700, height: 900 });
+        await ev((i) => window.maquette.goTo(i), long);
+        await settled();
+        await rest();
+        const note = async () => { await ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); return (await ev(() => window.maquette.band())).note; };
+        const a = await R(), n0 = await note();
+        check(n0.more === "▾ tout le commentaire" && !n0.open && n0.hidden > 0, `a long comment: its first lines, and the words that say there are more (${n0.more}, ${n0.lines.toFixed(1)} lines)`);
+        await page.click("#pile .card.top .postit .more");
+        const n1 = await note();
+        check(n1.open && n1.more === "▴ réduire" && n1.hidden < n0.hidden && n1.share <= 0.51, `unfolded by a click: more of it (${n0.hidden} -> ${n1.hidden} px hidden)`);
+        const m = await press("Shift+ArrowRight"), n2 = await note();
+        check(m.t === a.t + 1 && n2.open, "it stays unfolded while the card is read");
+        await press("Control+z");
+        await page.click("#pile .card.top .postit .more");
+        const n3 = await note(), b = await R();
+        check(!n3.open && n3.hidden === n0.hidden && b.sig === a.sig && b.t === a.t, "folded again; the walk and the time as they were");
+        await page.setViewportSize({ width: 1800, height: 900 });
+        await settled();
+        const n4 = await note();
+        check(n4.lines < n0.lines, `on a wider card, fewer lines (${n0.lines.toFixed(1)} -> ${n4.lines.toFixed(1)})`);
+        await page.setViewportSize(v);
+      }
+      await page.reload();
+      await ready();
+    }
+
+    // A function with two comments: the one of the text shown, and the one of another
+    // declaration, both in the post-it. They are two: none holds every word of the other,
+    // none is a title of less than three words; and the other is not in the text shown.
+    {
+      const two = await ev(() => { const M = ARIANE_EMBEDDED_MODEL; return [M.functions, M.classes, M.variables, M.typedefs, M.enums]
+        .flat().filter((r) => r.c2).map((r) => ({ q: r.q, c: r.c, other: r.c2[0], file: M.files[r.c2[1]], line: r.c2[2], own: M.files[r.f], l: r.l, e: r.e })); });
+      const w = (t) => t.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [], real = (t) => (t.match(/[A-Za-z]{2,}/g) || []).length >= 3;
+      const holds = (t, s) => { let i = 0; const ws = w(s); for (const x of w(t)) if (i < ws.length && x === ws[i]) i++; return i === ws.length; };
+      const bad = two.filter((x) => !real(x.c) || !real(x.other) || holds(x.c, x.other) || holds(x.other, x.c) || !x.file || !(x.line > 0) || (x.file === x.own && x.line >= x.l && x.line <= x.e));
+      check(two.length > 0 && bad.length === 0, `two comments only when each says something of its own (${bad.length} of ${two.length} not: ${bad.slice(0, 3).map((x) => x.q)})`);
+      const i = await ev(() => { const M = ARIANE_EMBEDDED_MODEL, m = window.maquette, l = m.findable();
+        return l.findIndex((x, k) => { if (x.key !== null || !x.sort.startsWith("fonction")) return false; const way = m.way(k); return way.length > 1 && !!(M.functions[way[way.length - 1][4]] || {}).c2; }); });
+      check(i >= 0, "a function with two comments");
+      if (i >= 0) {
+        await ev((k) => window.maquette.goTo(k), i);
+        await settled();
+        const b = await ev(() => window.maquette.band());
+        const at = await ev(() => { const t = document.querySelector("#pile .card.top .postit .text"), f = t && t.querySelector(".from"); return f ? { n: [...t.children].indexOf(f), title: f.title, all: t.children.length } : null; });
+        check(b.other && words(b.postit) === words(said(b)), `the two comments, the one of the text shown first (${b.name})`);
+        check(at && at.n > 0 && at.n < at.all - 1 && at.title === b.other.path, "between them, the file and the line of the other one");
+      }
+      console.log(`two comments: ${two.length}`);
+      await page.reload();
+      await ready();
+    }
+  };
+  if (runs("notes")) await notesScene();
+  if (PART === "notes") return finish();
 
   // A card to start a scenario from, found from the entry: back to the start of
   // the walk, then down the calls in the order of the text (the first method at
@@ -1648,69 +1747,6 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(b.columns !== null && Math.abs(b.width - b.columns) <= 1 && b.table > b.columns,
           `a page loaded hidden, then shown: its cards 120 columns wide (${b.width} px, ${b.columns} px, the table ${b.table} px)`);
     await host.close();
-  }
-
-  // The comments laid out, every one of the model: each word, in order; a paragraph
-  // begins after an empty line, an item and a tag on a line of their own; a line
-  // aligned by spaces is kept as written; no sentence is cut where the source cut it.
-  {
-    const l = await ev(() => window.maquette.said().map((c) => [c, window.maquette.layout(c)]));
-    const bad = { words: [], start: [], aligned: [], cut: [] };
-    let cuts = 0;
-    for (const [c, blocks] of l) {
-      const ls = c.split("\n"), all = blocks.map((b) => b.text), code = blocks.filter((b) => b.kind === "code").flatMap((b) => b.text.split("\n")).map((t) => t.trim());
-      if (words(c) !== words(all.join("\n"))) bad.words.push(c);
-      const starts = blocks.flatMap((b) => (b.kind === "code" ? b.text.split("\n") : [b.text])).map(words);
-      ls.forEach((t, i) => {
-        const s = t.trim(), p = i ? ls[i - 1].trim() : "", starred = /^(?:[-*] |\d+\. |@param|@return|@brief)/, shaped = /\S(?:\t| {3,})\S|^(?:\t| {3,})|[;{}]$/;
-        if (s && (!p || starred.test(s)) && !starts.some((x) => x.startsWith(words(s)))) bad.start.push(s);
-        if (/\S {4,}\S/.test(s) && !/^[@\\]/.test(s) && !code.includes(s)) bad.aligned.push(s);
-        if (/[a-z,]$/.test(p) && p.split(/\s+/).length > 3 && /^[a-z]+ [a-z]/.test(s) && !shaped.test(t) && !shaped.test(ls[i - 1])) {
-          cuts++;
-          if (blocks.some((b) => b.kind !== "code" && b.text.startsWith(s)) && !blocks.some((b) => words(b.text).includes(words(p.slice(-12) + " " + s.slice(0, 12))))) bad.cut.push(p.slice(-30) + " / " + s.slice(0, 30));
-        }
-      });
-    }
-    check(bad.words.length === 0, `comments laid out: every word, in order (${bad.words.length} not: ${bad.words.slice(0, 2)})`);
-    check(bad.start.length === 0, `comments laid out: a paragraph, an item, a tag on a line of its own (${bad.start.length} not: ${bad.start.slice(0, 3)})`);
-    check(bad.aligned.length === 0, `comments laid out: an aligned line as it is written (${bad.aligned.length} not: ${bad.aligned.slice(0, 3)})`);
-    check(cuts > 0 && bad.cut.length === 0, `comments laid out: no sentence cut where the source cut it (${bad.cut.length} of ${cuts}: ${bad.cut.slice(0, 3)})`);
-    console.log(`comments laid out: ${l.length}, ${cuts} cuts in the middle of a sentence joined`);
-  }
-  // A long comment, on a narrow card: its first lines, and the words that say there are more; unfolded by a click,
-  // it stays so while the card is read, and folds again; the walk and the time as they were.
-  {
-    const v = page.viewportSize();
-    await page.reload();
-    await ready();
-    const long = await ev(() => { const l = window.maquette.findable(), m = window.maquette, M = ARIANE_EMBEDDED_MODEL;
-      return l.findIndex((x, i) => { if (x.key !== null || !x.sort.startsWith("fonction")) return false; const w = m.way(i), f = M.functions[w[w.length - 1][4]]; return w.length > 1 && f.c && f.c.length > 900 && f.s.filter((s) => s.t !== undefined).length > 2; }); });
-    check(long >= 0, "a function with a long comment and several calls");
-    if (long >= 0) {
-      await page.setViewportSize({ width: 700, height: 900 });
-      await ev((i) => window.maquette.goTo(i), long);
-      await settled();
-      await rest();
-      const note = async () => { await ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); return (await ev(() => window.maquette.band())).note; };
-      const a = await R(), n0 = await note();
-      check(n0.more === "▾ tout le commentaire" && !n0.open && n0.hidden > 0, `a long comment: its first lines, and the words that say there are more (${n0.more}, ${n0.lines.toFixed(1)} lines)`);
-      await page.click("#pile .card.top .postit .more");
-      const n1 = await note();
-      check(n1.open && n1.more === "▴ réduire" && n1.hidden < n0.hidden && n1.share <= 0.51, `unfolded by a click: more of it (${n0.hidden} -> ${n1.hidden} px hidden)`);
-      const m = await press("Shift+ArrowRight"), n2 = await note();
-      check(m.t === a.t + 1 && n2.open, "it stays unfolded while the card is read");
-      await press("Control+z");
-      await page.click("#pile .card.top .postit .more");
-      const n3 = await note(), b = await R();
-      check(!n3.open && n3.hidden === n0.hidden && b.sig === a.sig && b.t === a.t, "folded again; the walk and the time as they were");
-      await page.setViewportSize({ width: 1800, height: 900 });
-      await settled();
-      const n4 = await note();
-      check(n4.lines < n0.lines, `on a wider card, fewer lines (${n0.lines.toFixed(1)} -> ${n4.lines.toFixed(1)})`);
-      await page.setViewportSize(v);
-    }
-    await page.reload();
-    await ready();
   }
 
   // The keys. First on a card with comment lines in bubbles between two lines

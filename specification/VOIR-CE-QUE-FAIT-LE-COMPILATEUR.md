@@ -142,10 +142,11 @@ la touche : les autres sont des titres de section, ou des commentaires restés l
 Un bloc est un `/* … */`, ou une suite de lignes `//`.
 
 Une fonction, une classe ou une variable peut être déclarée à plusieurs endroits, chacun avec son
-commentaire. L'outil montre celui de la définition, puisque c'est elle qu'il affiche : le commentaire
-qui la touche, au-dessus d'elle ou au bout de sa ligne. Celui d'une autre déclaration (un prototype,
-dans un en-tête) ne sert que si la définition n'en a pas, ou n'a qu'un titre de moins de trois mots
-quand l'autre en dit plus.
+commentaire. L'outil montre d'abord celui de la définition, puisque c'est elle qu'il affiche : le
+commentaire qui la touche, au-dessus d'elle ou au bout de sa ligne. Celui d'une autre déclaration (un
+prototype, dans un en-tête) vient ensuite, avec son fichier et sa ligne. Un seul suffit quand il
+contient tous les mots de l'autre, dans le même ordre, ou quand l'autre n'est qu'un titre de moins de
+trois mots.
 
 D'où un principe, qui vient de [LA-CONFIANCE.md](https://github.com/orlarey/faust-migration/blob/main/LA-CONFIANCE.md) : **ce qui peut être mesuré
 est mesuré, ce qui doit être écrit est écrit dans le code**. La structure du déroulé, les ordres,

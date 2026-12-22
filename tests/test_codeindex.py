@@ -17,6 +17,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRACT = os.path.join(os.path.dirname(HERE), "extract")
 sys.path.insert(0, EXTRACT)
+from codeindex import with_declared  # noqa: E402
 from codemodel import KINDS  # noqa: E402
 
 IDENT = re.compile(rb"[A-Za-z_][A-Za-z_0-9]*")
@@ -210,6 +211,15 @@ class CodeIndexTest(unittest.TestCase):
         self.assertIn("does nothing, on purpose", self.byname["leaf"]["comment"])
         self.assertIn("helpers", self.byname["threaded"]["comment"])
 
+    def test_comment_of_a_declaration_of_another_unit(self):
+        d = {"comment": "// Opens it.", "comment_at": ["a.hh", 3]}
+        functions = {"none": {}, "other": {"comment": "// API", "comment_at": ["a.cpp", 9]}, "same": dict(d), "alone": {"comment": "// API"}}
+        with_declared(functions, {"none": d, "other": d, "same": d})
+        self.assertEqual(functions["none"], d)
+        self.assertEqual(functions["other"], {"comment": "// API", "comment_at": ["a.cpp", 9], "declared": d})
+        self.assertEqual(functions["same"], d)
+        self.assertEqual(functions["alone"], {"comment": "// API"})
+
     def test_local_class_is_its_own_function(self):
         self.assertIn("entry::Local::go", self.byname)
         go = self.byname["entry::Local::go"]
@@ -324,13 +334,18 @@ class CodeIndexTest(unittest.TestCase):
         self.assertEqual(F["leaf"]["c"], "The end of every path: does nothing, on purpose.")
         self.assertEqual(F["threaded"]["p"], 0)      # a banner names a group, not a purpose
 
-    def test_model_comment_of_the_definition(self):
+    def test_model_comments_of_a_declaration(self):
         F = {f["q"]: f for f in self.model["functions"]}
         # libclang gives the comment of the prototype, met first; the text shown is the definition
-        self.assertIn("various functions", self.byname["opened"]["comment"])
+        path, line = self.byname["opened"]["comment_at"]
+        self.assertEqual((path, self.lines[line - 1]), ("src/sample.cpp", "// various functions to open things"))
         self.assertEqual(F["opened"]["c"], "Opens the thing number n.")
+        self.assertEqual(F["opened"]["c2"], ["various functions to open things", self.model["files"].index(path), line])
         self.assertEqual(F["closed"]["c"], "Closes what was opened, whatever it is.")    # only a title on the definition
-        self.assertEqual({v["q"]: v.get("c") for v in self.model["variables"]}["gDepth"], "how deep the walk may go now")
+        self.assertNotIn("c2", F["closed"])
+        depth = [v for v in self.model["variables"] if v["q"] == "gDepth"][0]
+        self.assertEqual((depth["c"], depth["c2"][0]), ("how deep the walk may go now", "how deep the walk is"))
+        self.assertIn("extern int gDepth;", self.lines[depth["c2"][2] - 1])
         self.assertEqual([x.get("c") for x in self.model["macros"] if x["n"] == "DEEPEST"], [None])
 
     def text(self, f, line):

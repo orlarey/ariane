@@ -39,7 +39,8 @@ column in characters, the kind times two plus one when the text assigns it
 there, and the target: its rank in the table of its kind, or for a local the
 line of its declaration from the name; see KINDS).
 For each function the model holds what the page shows: its name, its
-place, its comment (the one of its definition before the one of a prototype) and
+place, its comment (`c`, the one of its definition; and `c2`, the one of another
+declaration when each says something of its own: its text, its file, its line) and
 whether it says what the function is for (its pourquoi),
 its steps in the order of the text with their guards, and the position of
 every call so that the page can make the name a link.
@@ -86,8 +87,13 @@ def clean_comment(raw):
     """The text of the comment of a declaration. libclang gives as one the blocks that
     follow each other above it; its own is the last one that has a text, the one that
     touches it: the others are titles of sections, or were left there by another one."""
-    texts = [t for t in map(clean_block, COMMENT_BLOCK.findall(raw) or [raw]) if t]
-    return texts[-1] if texts else ""
+    return last_block(raw)[0]
+
+
+def last_block(raw):
+    """The text of the last block of a comment that has one, and the number of lines before it."""
+    blocks = [(clean_block(b.group()), raw.count("\n", 0, b.start())) for b in COMMENT_BLOCK.finditer(raw)]
+    return next((b for b in reversed(blocks or [(clean_block(raw), 0)]) if b[0]), ("", 0))
 
 
 def clean_block(raw):
@@ -147,12 +153,23 @@ def comments_of(text):
     return above, beside
 
 
-def comment_of_definition(touching, given):
-    """The text of the comment of a declaration, from the one that touches its definition and
-    the one that libclang gives, which may be the one of a prototype: the first, unless it
-    is only a title and the other one says more."""
-    own, other = clean_comment(touching), clean_comment(given)
-    return own if own and (has_pourquoi(own) or not has_pourquoi(other)) else other
+def holds(text, other):
+    """Whether a text has every word of another one, in the same order."""
+    words = iter(re.findall(r"\w+", text.lower()))
+    return all(w in words for w in re.findall(r"\w+", other.lower()))
+
+
+def comments_shown(own, other):
+    """What is shown of the comment that touches a definition and of the one that libclang
+    gives, which may be the one of another declaration (a prototype): both, the one of the
+    definition first; only one when it holds the other, or when the other is only a title."""
+    if not own or not other:
+        return own or other, ""
+    if not has_pourquoi(own) or not has_pourquoi(other):
+        return own if has_pourquoi(own) or not has_pourquoi(other) else other, ""
+    if holds(own, other):
+        return own, ""
+    return (other, "") if holds(other, own) else (own, other)
 
 
 def overriders_of(functions):
@@ -390,11 +407,17 @@ def build(index, root, entry_name, infra, link, describe):
         """The common part of a text: its file, its first and last lines, its comment (a
         macro has none in the index, and gets none here)."""
         out = {"f": file_no(rec["file"]), "l": rec["line"], "e": rec.get("end", rec["line"])}
-        given = rec.get("comment") or ""
+        other = rec.get("declared", rec)
+        given, before = last_block(other.get("comment") or "")
         own = sources.touching(rec["file"], out["l"], out["e"], table == "v") if table != "x" else ""
-        comment = comment_of_definition(own, given)
-        if comment:
-            out["c"] = comment
+        if not own and other is not rec:
+            own = rec["comment"]                        # behind an empty line
+        first, second = comments_shown(clean_comment(own), given)
+        if first:
+            out["c"] = first
+        if second:
+            path, line = other["comment_at"]
+            out["c2"] = [second, file_no(path), line + before]
         return out
 
     # Each name, as the model writes it: its kind and its target (see KINDS).

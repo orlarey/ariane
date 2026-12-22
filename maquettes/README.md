@@ -209,8 +209,10 @@ rechargement.
 post-it collé en haut de sa carte, toujours visible : son texte seul ; sans commentaire, pas de
 post-it. Quand plusieurs blocs de commentaire se suivent au-dessus de la déclaration, c'est le dernier
 qui a du texte, celui qui la touche. Quand la fonction est aussi déclarée ailleurs (un prototype,
-dans un en-tête), c'est le commentaire de la définition affichée, sauf s'il manque ou s'il n'est
-qu'un titre. Par défaut, une carte montre le code seul : les lignes qui ne sont que
+dans un en-tête) avec un autre commentaire, le post-it montre les deux : celui de la définition
+affichée, puis l'autre, sous le nom de son fichier et sa ligne. Il n'en montre qu'un quand l'un
+contient tous les mots de l'autre, dans le même ordre, ou quand l'autre n'est qu'un titre de moins de
+trois mots. Par défaut, une carte montre le code seul : les lignes qui ne sont que
 commentaire et les commentaires de fin de ligne sont ôtés, et les lignes vides qu'ils laissent se
 réduisent à une. Les numéros restent ceux du fichier : un saut dit qu'un commentaire a été ôté. Un
 bloc de lignes de commentaire va avec la ligne de code qui le suit (ce dont il parle), un
@@ -291,7 +293,8 @@ R) et vérifie :
 
 - que le parcours est défait en remontant le temps et se rejoue au même endroit ;
 - qu'il n'y a pas de post-it de la ligne lue (une bulle ne porte que des commentaires), que le
-  post-it du haut d'une carte est son commentaire seul, mot pour mot, ou rien, qu'un post-it qui ne
+  post-it du haut d'une carte est son commentaire seul (ou ses deux commentaires, le second sous son
+  fichier et sa ligne, et seulement si chacun dit quelque chose de plus), mot pour mot, ou rien, qu'un post-it qui ne
   montre pas tout le dit et se déplie, que sa bande nomme son fichier,
   et qu'une carte n'est pas plus large que 120 colonnes de code ;
 - que fermer le front ferme les cartes ouvertes depuis lui et ramène son parent sur la ligne de
@@ -381,7 +384,7 @@ de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a 
 bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une longue lecture
 automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
 raccourcit les deux parcours. `SCENES=0` laisse les scénarios, `SCENES=search` ne garde que celui de
-la recherche, `SCENES=beside` que celui des voisines, `SCENES=others` que les autres, `WALK=0 TICKS=0`
+la recherche, `SCENES=beside` que celui des voisines, `SCENES=notes` que ceux des commentaires, `SCENES=others` que les autres, `WALK=0 TICKS=0`
 laisse les parcours : les
 parties, indépendantes, peuvent être lancées en même temps. Sur chaque carte du parcours au hasard,
 les arrêts de ← → sont comparés aux liens dessinés, sauf les locales et les noms à leur propre

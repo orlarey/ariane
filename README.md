@@ -76,15 +76,16 @@ python3 extract/codemodel.py --index index.json --root FAUST --link https://gith
 ```
 
 L'index (`ariane-code/2`) garde, pour chaque fonction du projet, ses appels dans l'ordre du texte,
-leurs gardes et son commentaire ; pour chaque classe, sa place, son commentaire, ses bases, ses
+leurs gardes et son commentaire (avec l'endroit où il est écrit) ; pour chaque classe, sa place, son commentaire, ses bases, ses
 champs (nom, type tel qu'il est écrit, ligne) et ses méthodes ; les variables globales (`gGlobal`),
 les typedefs, les énumérations et leurs constantes, les macros ; et, pour chaque fichier du projet,
 tous les noms que libclang résout en une déclaration du projet, avec ce qu'ils désignent, marqués
 écrits quand le texte les affecte (`=`, affectation composée, `++`, `--`). Rien n'y est déduit. Le
-modèle (`ariane-model/3`) prend le commentaire de la définition, lu dans le source, avant celui d'une
-autre déclaration, que libclang peut donner à sa place ; il n'en garde que le dernier bloc qui a du
-texte, celui qui la touche. Il garde de l'index la tranche, fermée par les noms : les fonctions
-atteintes depuis l'entrée, puis le texte de la définition de tout ce qu'un texte gardé nomme (fonctions hors
+modèle (`ariane-model/3`) prend le commentaire de la définition, lu dans le source, puis celui d'une
+autre déclaration, que libclang peut donner à sa place, avec son fichier et sa ligne, quand chacun
+dit quelque chose que l'autre ne dit pas ; d'un commentaire, il ne garde que le dernier bloc qui a du
+texte. Il garde de l'index la tranche, fermée par les noms : les fonctions atteintes depuis l'entrée,
+puis le texte de la définition de tout ce qu'un texte gardé nomme (fonctions hors
 de la tranche ou de l'infrastructure, classes et leurs bases, typedefs, énumérations, variables
 globales, macros), les lignes de chaque fichier écrites une fois, et pour chaque champ les fonctions
 de la tranche qui l'écrivent et celles qui le lisent. Le juge `tests/liens.py` vérifie

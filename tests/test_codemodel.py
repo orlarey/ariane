@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extract"))
-from codemodel import (clean_comment, comment_of_definition, comments_of, has_pourquoi, name_position,  # noqa: E402
+from codemodel import (clean_comment, comments_of, comments_shown, has_pourquoi, last_block, name_position,  # noqa: E402
                        overriders_of, reachable, targets)
 
 
@@ -54,13 +54,26 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(above('s = R"x(\n// no\n)x";\nint f();\n'), {})
         self.assertEqual(above("int f() { /* here */ return 1; }\nint g();\n"), {})
 
-    def test_the_definition_before_the_prototype(self):
-        self.assertEqual(comment_of_definition("// Opens the file.", "// Files functions"), "Opens the file.")
-        self.assertEqual(comment_of_definition("// Opens the file.", "// Opens the file, or fails if there is none."), "Opens the file.")
-        self.assertEqual(comment_of_definition("", "// Opens the file."), "Opens the file.")
-        self.assertEqual(comment_of_definition("// FILES", "// Opens the file."), "Opens the file.")     # a title only
-        self.assertEqual(comment_of_definition("// FILES", "// helpers"), "FILES")
-        self.assertEqual(comment_of_definition("//------", ""), "")
+    def test_the_two_comments_of_a_declaration(self):
+        one, two = "Opens the file number n.", "Opens a file, or fails."
+        self.assertEqual(comments_shown(one, two), (one, two))                     # the definition first
+        self.assertEqual(comments_shown("", two), (two, ""))
+        self.assertEqual(comments_shown(one, ""), (one, ""))
+        self.assertEqual(comments_shown("", ""), ("", ""))
+        # one that holds every word of the other, in order, is enough: whichever it is
+        self.assertEqual(comments_shown("Opens the file.", "opens the\nfile, or fails"), ("opens the\nfile, or fails", ""))
+        self.assertEqual(comments_shown("Opens the file, or fails", "Opens the file."), ("Opens the file, or fails", ""))
+        self.assertEqual(comments_shown("Opens the file.", "opens the file"), ("Opens the file.", ""))
+        self.assertEqual(comments_shown("The file it opens", "Opens the file"), ("The file it opens", "Opens the file"))
+        # a title is not added to a comment
+        self.assertEqual(comments_shown("FILES", two), (two, ""))
+        self.assertEqual(comments_shown(one, "Files functions"), (one, ""))
+        self.assertEqual(comments_shown("FILES", "helpers"), ("FILES", ""))
+
+    def test_the_line_of_the_last_block(self):
+        self.assertEqual(last_block("/* FILES\n */\n// Opens\n// it.\n//----"), ("Opens\nit.", 2))
+        self.assertEqual(last_block("/** Opens it. */"), ("Opens it.", 0))
+        self.assertEqual(last_block("//----"), ("", 0))
 
     def test_pourquoi_needs_three_words(self):
         self.assertFalse(has_pourquoi("accessors"))

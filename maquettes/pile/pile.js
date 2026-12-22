@@ -1037,7 +1037,8 @@
   }
   const why = (fn, full) => (U(fn).c ? el("div", { class: "why" }, full ? U(fn).c : firstSentence(U(fn).c)) : null);
   // The comment that goes with a card, as a post-it stuck at its top, always in
-  // sight; nothing when it has none.
+  // sight; nothing when it has none. Below it, the one of another declaration (c2), under
+  // the name of its file, when each says something of its own.
   const unfolded = new Set();      // the cards whose comment is unfolded
   function whyNote(f) {
     if (!U(f.fn).c) return null;
@@ -1047,7 +1048,9 @@
       if (!unfolded.delete(f.id)) unfolded.add(f.id);
       foldNote(e.currentTarget.closest(".card"));
     } });
-    const note = el("div", { class: "postit" }, el("div", { class: "text" }, ...laidOut(U(f.fn).c.split("\n"))), more);
+    const { c, c2 } = U(f.fn), path = c2 && M.files[c2[1]];
+    const note = el("div", { class: "postit" }, el("div", { class: "text" }, ...laidOut(c.split("\n")),
+      ...(c2 ? [el("div", { class: "from", title: path }, "autre déclaration, " + path.split("/").pop() + ", l. " + c2[2]), ...laidOut(c2[0].split("\n"))] : [])), more);
     note.dataset.id = f.id;
     return note;
   }
@@ -2294,7 +2297,7 @@
     // lines it has, whether the line read has a bubble to show.
     // A comment laid out: its blocks (kind, text, gap); every comment that a card shows.
     layout: (text) => layout(text.split("\n")),
-    said: () => [...F, ...D.map((d) => d.rec)].filter((r) => r.c).map((r) => r.c),
+    said: () => [...F, ...D.map((d) => d.rec)].flatMap((r) => [r.c, r.c2 && r.c2[0]]).filter(Boolean),
     noteInfo: () => {
       const f = top(), sp = split(f.fn), i = readingIndex(f);
       return { notes: sp.notes.size, lines: U(f.fn).x.length, cursorNote: noteFor(sp, i) !== null };
@@ -2358,6 +2361,7 @@
                               more: getComputedStyle(m).display === "none" ? null : m.textContent, share: p.offsetHeight / c.el.offsetHeight,
                               wide: p.offsetWidth <= c.el.clientWidth && t.scrollWidth <= t.clientWidth + 1 }; })() : null,
                    postit: p ? [...p.querySelector(".text").children].map((x) => x.textContent).join("\n") : null, comment: rec.c || null,
+                   other: rec.c2 ? { text: rec.c2[0], path: M.files[rec.c2[1]], line: rec.c2[2] } : null,
                    bubble: [...c.el.querySelectorAll(".bubble:not([hidden]) > *")].map((x) => x.className),
                    width: c.el.offsetWidth, columns: parseFloat($("pile").style.getPropertyValue("--card-w")) || null,
                    table: $("pile").clientWidth, longest: Math.max(0, ...rec.x.map((x) => x.length)),
