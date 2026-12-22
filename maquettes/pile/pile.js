@@ -25,7 +25,8 @@
 // has a green edge, the card it was opened from a lighter one, and so on to the
 // entry; the cards of the other paths have none. A click on a card brings it to
 // the front, and lights its path. Dragging a card by its band moves that card
-// alone (with shift, its whole pile); let go on a pile, it is laid on top of it.
+// alone (with shift, its whole pile); let go on the pile it came out of, it goes
+// back to its place there; no other pile takes it.
 // A press on a card brings its pile over the others. R makes one pile again, and
 // puts the trail back in its place.
 //
@@ -388,9 +389,10 @@
         tree: { front: rank.get(S.front), frames: S.frames.map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done,
           f.parent === null ? null : rank.get(f.parent), f.parent === null ? null : viaRank(get(f.parent).fn, f.via), f.line, f.ref]) },
         bubbles,
-        // The piles of the table: where each lies, and its cards by their rank, from the bottom.
+        // The piles of the table: where each lies, its cards by their rank, from the bottom (-1 - rank
+        // for the place of a card out of it), and the pile it came out of.
         table: { heaps: [...heaps].map(([id, h]) => [id, h.left, h.top, h.w, h.h, h.z,
-          h.order.filter((x) => rank.has(x)).map((x) => rank.get(x))]).filter((h) => h[6].length),
+          h.order.filter((x) => rank.has(x)).map((x) => (heapOf.get(x) === id ? rank.get(x) : -1 - rank.get(x))), h.from]).filter((h) => h[6].length),
                  trail: [trailBox.left, trailBox.top, trailBox.w, trailBox.z] },
       };
     });
@@ -787,8 +789,9 @@
   // is opened from, in its pile; the card at the front comes on top of its pile,
   // and its pile over the others. Dragging a card by its band moves that card
   // alone, out of its pile (the cards above it close up); with shift, or when it
-  // lies alone, its whole pile. Let go on the band of the top card of another
-  // pile, it is laid on top of that pile. Where the cards lie is not a move of the
+  // lies alone, its whole pile. Let go on the top band of the pile it came out of,
+  // it goes back to its place there; no other pile takes it: a pile is not made by
+  // hand. Where the cards lie is not a move of the
   // walk: the piles are kept by the identity of the cards, apart from the time
   // line, so going back in time finds the cards where they were.
   //
@@ -812,16 +815,30 @@
   const BRING = 650, TAKE = 380;   // ms to bring a card in from the right, to take one away
   const cards = new Map();         // frame id -> { id, frame, el }: one card for each card open
   // The piles: id -> { left, top, w, h (null: the width of the table), z, order:
-  // the ids of the cards put on it, from the bottom }; and the pile of each card.
+  // the ids of the cards put on it, from the bottom, from: the pile its first card
+  // came out of, or null }; and the pile of each card. A card out of a pile keeps
+  // its place in the order of that pile, though it lies in another.
   const heaps = new Map(), heapOf = new Map();
   let nextHeap = 1;
-  const firstHeap = () => ({ left: MARGIN, top: MARGIN, w: null, h: null, z: 0, order: [] });
+  const firstHeap = () => ({ left: MARGIN, top: MARGIN, w: null, h: null, z: 0, order: [], from: null });
   heaps.set(0, firstHeap());
+  // The cards open that lie in a pile, from the bottom.
+  const lying = (id) => { const live = framesOf(cur()); return heaps.get(id).order.filter((x) => live.has(x) && heapOf.get(x) === id); };
   // The trail is a window of the table too: in its place below the first pile
   // (left null) until its band drags it; over the piles or under them, as they
   // were brought up (its z among theirs).
   const trailBox = { left: null, top: null, w: null, z: -1 };
   let drawn = [];                  // the piles drawn: { id, ids (the cards open, from the bottom), first (the deepest shown) }
+  // The pile drawn a pile came out of; if it is no longer on the table, the one that came out of.
+  function homeOf(id) {
+    let h = heaps.get(id);
+    while (h && h.from !== null) {
+      const q = drawn.find((x) => x.id === h.from);
+      if (q) return q;
+      h = heaps.get(h.from);
+    }
+    return null;
+  }
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The edge of a card at distance d from the front on its path: green, lighter
   // and thinner as d grows, never quite gone.
@@ -922,8 +939,8 @@
     pathOf(S).slice().reverse().forEach((f, d) => thread.set(f.id, d));
     const rank = new Map(S.frames.map((f, i) => [f.id, i]));
     drawn = [];
-    for (const [id, h] of [...heaps].sort((a, b) => a[0] - b[0])) {
-      const ids = h.order.filter((x) => live.has(x));
+    for (const id of [...heaps.keys()].sort((a, b) => a - b)) {
+      const ids = lying(id);
       if (ids.length) drawn.push({ id, ids, first: Math.max(0, ids.length - VISIBLE) });
     }
     const q0 = drawn.find((q) => q.id === 0);
@@ -968,7 +985,7 @@
         mark.textContent = hidden ? "+ " + hidden + (hidden > 1 ? " cartes dessous" : " carte dessous") : "";
         mark.title = hidden ? "Dessous, de la plus profonde : " + q.ids.slice(0, q.first).map((x) => U(live.get(x).fn).q).join(" › ") : "";
         c.el.querySelector(".title").title = "glisser : déplacer cette carte seule (Maj : toute sa pile) ; "
-          + "la lâcher sur la bande d'une autre pile l'y pose";
+          + "la ramener sur la bande de la pile d'où elle vient l'y remet à sa place";
         const close = c.el.querySelector(".close"), opened = subtree(S, id).size - 1;
         const backTo = f.parent === null ? "" : isRef(f.via) ? ", sur la ligne qui la nomme"
           : isData(get(f.parent).fn) ? ", sur le champ" : ", sur la ligne de l'appel";
@@ -1407,9 +1424,11 @@
   // ---- moving cards ----------------------------------------------------------------------------
   // Dragging the band of a card moves that card alone: it leaves its pile (the
   // cards above it close up) for a pile of its own, as wide as the card was; the
-  // pile it leaves keeps its width. With shift, or when the card lies alone, its
-  // whole pile moves. Let go on the band of the top card of another pile, it is
-  // laid on top of that pile, at its width. Below 6 px it is a click.
+  // pile it leaves keeps its width, and the place of the card. With shift, or when
+  // the card lies alone, its whole pile moves. Let go on the top band of the pile
+  // it came out of, it goes back to its place there, at the width of that pile;
+  // anywhere else, on another pile too, it stays where it is let go. Below 6 px it
+  // is a click.
   let drag = null, dragged = false;
   document.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target.closest(".close")) return;
@@ -1432,7 +1451,7 @@
       drag.started = true;
       stop();
       const r = drag.el.getBoundingClientRect(), from = heaps.get(heapOf.get(drag.id));
-      const live = framesOf(cur()), ids = from.order.filter((x) => live.has(x));
+      const ids = lying(heapOf.get(drag.id));
       drag.grab = { x: drag.x - r.left, y: drag.y - r.top };
       if (drag.whole || ids.length === 1) {          // the whole pile, held by this card
         const q = drawn.find((x) => x.id === heapOf.get(drag.id));
@@ -1446,9 +1465,9 @@
         const h = from.h !== null ? from.h : Math.round(r.height);
         if (from.w === null) { from.w = w; from.h = h; }
         const gx = Math.min(drag.grab.x, w - 40);
-        from.order = from.order.filter((x) => x !== drag.id);
+        const out = heapOf.get(drag.id);             // its place kept in the order of that pile
         drag.heap = nextHeap++;
-        heaps.set(drag.heap, { left: Math.round(drag.x - gx - pr.left), top: Math.round(r.top - pr.top), w, h, z: 0, order: [drag.id] });
+        heaps.set(drag.heap, { left: Math.round(drag.x - gx - pr.left), top: Math.round(r.top - pr.top), w, h, z: 0, order: [drag.id], from: out });
         heapOf.set(drag.id, drag.heap);
         drag.grab.x = gx;
         drag.rank = 0;
@@ -1466,34 +1485,54 @@
     h.left = Math.round(Math.min(Math.max(m.left, e.clientX - drag.grab.x), Math.max(m.left, right)) - pr.left - drag.rank * DX);
     h.top = Math.round(Math.max(m.top, e.clientY - drag.grab.y) - pr.top - drag.rank * DY);
     placeCards();
-    // Over the band of the top card of another pile, the pile let go is laid on
-    // it; over the bands of several, on the one drawn over the others.
-    drag.target = null;
-    for (const q of drawn) {
-      if (q.id === drag.heap) continue;
-      const r = cards.get(q.ids[q.ids.length - 1]).el.getBoundingClientRect();
-      const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 10 && e.clientY <= r.top + DY + 30;
-      if (over && (drag.target === null || heaps.get(q.id).z > heaps.get(drag.target).z)) drag.target = q.id;
+    // Over the top band of the pile it came out of, unless a pile lies over it
+    // there: let go, it goes back to its place.
+    const home = homeOf(drag.heap);
+    drag.home = null;
+    if (home) {
+      const r = cards.get(home.ids[home.ids.length - 1]).el.getBoundingClientRect(), held = drawn.findIndex((q) => q.id === drag.heap);
+      const seen = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest("#pile .card:not(.leaving)"))
+        .find((c) => c && Number(c.dataset.pile) !== held);
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 10 && e.clientY <= r.top + DY + 30
+          && (!seen || drawn[Number(seen.dataset.pile)] === home)) drag.home = home.id;
     }
-    for (const q of drawn) cards.get(q.ids[q.ids.length - 1]).el.classList.toggle("target", q.id === drag.target);
+    for (const q of drawn) cards.get(q.ids[q.ids.length - 1]).el.classList.toggle("target", q.id === drag.home);
+    putBackHint(drag.home === null ? null : e);
   });
+  // The words by the pointer, while letting go puts the card back in its pile.
+  const hint = el("div", { id: "putback", hidden: "" }, "remettre ici");
+  document.body.append(hint);
+  function putBackHint(e) {
+    hint.hidden = !e;
+    if (!e) return;
+    const w = hint.offsetWidth, h = hint.offsetHeight;
+    hint.style.left = (e.clientX + 14 + w < innerWidth ? e.clientX + 14 : e.clientX - 14 - w) + "px";
+    hint.style.top = (e.clientY + 18 + h < innerHeight ? e.clientY + 18 : e.clientY - 18 - h) + "px";
+  }
   function endDrag() {
     if (!drag) return;
     if (drag.started) {
       $("pile").classList.remove("dragging");
       document.querySelectorAll("#pile .card.target").forEach((x) => x.classList.remove("target"));
-      const h = heaps.get(drag.heap), t = drag.target === null || drag.target === undefined ? null : heaps.get(drag.target);
-      if (h && t) {                                  // laid on top of that pile (under the front, if it is there)
-        t.order = t.order.concat(h.order);
-        h.order.forEach((x) => heapOf.set(x, drag.target));
-        heaps.delete(drag.heap);
-        raise(t);
-      }
+      putBackHint(null);
+      if (heaps.has(drag.heap) && heaps.has(drag.home)) putBack(drag.heap, drag.home);
       render();
       dragged = true;                                // the click that follows is not one
       setTimeout(() => { dragged = false; }, 0);
     }
     drag = null;
+  }
+  // A pile put back in the one it came out of: its cards, in their order, where
+  // the card it was made with has kept its place; the piles that came out of it
+  // now come out of the other. The front is put on top when the piles are arranged.
+  function putBack(id, home) {
+    const h = heaps.get(id), t = heaps.get(home), k = t.order.findIndex((x) => h.order.includes(x));
+    if (k < 0) t.order = t.order.concat(h.order);
+    else t.order.splice(k, 1, ...h.order);
+    h.order.forEach((x) => { if (heapOf.get(x) === id) heapOf.set(x, home); });
+    heaps.delete(id);
+    for (const x of heaps.values()) if (x.from === id) x.from = home;
+    raise(t);
   }
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);
@@ -1818,11 +1857,12 @@
     // A card, by its rank on the table: brought to the front, or closed.
     focus: (i) => { const f = cur().frames[i]; return f ? focus(f.id) : false; },
     close: (i) => { const f = cur().frames[i]; return f ? close(f.id) : false; },
-    // The piles drawn: their cards (ranks on the table, from the bottom), where each lies, its mark of hidden cards.
+    // The piles drawn: their cards (ranks on the table, from the bottom), the pile each can be put back in,
+    // where it lies, its mark of hidden cards.
     piles: () => drawn.map((q) => {
       const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i])), h = heaps.get(q.id), d = cards.get(q.ids[q.first]);
       return { id: q.id, cards: q.ids.map((x) => rank.get(x)), fns: q.ids.map((x) => U(get(x).fn).q),
-               left: h.left, top: h.top, mark: d ? d.el.querySelector(".hidden-below").textContent : null };
+               home: (homeOf(q.id) || { id: null }).id, left: h.left, top: h.top, mark: d ? d.el.querySelector(".hidden-below").textContent : null };
     }),
     // Where every card open lies, as drawn, in the order of opening; its distance to the front on the thread,
     // and its green edge as drawn: [width in px, opacity], or null.
@@ -1949,10 +1989,11 @@
   if (restored && saved.table && Array.isArray(saved.table.heaps)) {
     const S = cur();
     heaps.clear();
-    for (const [id, left, topAt, w, h, z, ranks] of saved.table.heaps) {
-      const order = ranks.map((i) => S.frames[i] && S.frames[i].id).filter((x) => x !== undefined);
-      heaps.set(id, { left, top: topAt, w, h, z, order });
-      order.forEach((x) => heapOf.set(x, id));
+    for (const [id, left, topAt, w, h, z, ranks, from] of saved.table.heaps) {
+      const idAt = (i) => S.frames[i] && S.frames[i].id;
+      heaps.set(id, { left, top: topAt, w, h, z, from: typeof from === "number" ? from : null,
+                      order: ranks.map((i) => idAt(i < 0 ? -1 - i : i)).filter((x) => x !== undefined) });
+      for (const i of ranks) if (i >= 0 && idAt(i) !== undefined) heapOf.set(idAt(i), id);
       nextHeap = Math.max(nextHeap, id + 1);
     }
     if (Array.isArray(saved.table.trail)) [trailBox.left, trailBox.top, trailBox.w, trailBox.z] = saved.table.trail;

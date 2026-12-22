@@ -125,7 +125,8 @@ dans l'ordre où elles y ont été posées, la dernière dessus.
 | la croix d'une autre carte | elle est fermée, avec les cartes ouvertes depuis elle | de même |
 | glisser la bande d'une carte | rien | la carte seule quitte sa pile pour une pile à elle, de sa largeur ; les cartes posées sur elle restent et se resserrent |
 | Maj + glisser, ou glisser une carte seule dans sa pile | rien | toute la pile se déplace |
-| lâcher sur la bande de la carte du dessus d'une autre pile | rien | la carte, ou la pile, se pose dessus (sous le front, s'il est dans cette pile) |
+| lâcher une carte sortie de sa pile sur la bande du dessus de cette pile | rien | elle y reprend sa place, avec les cartes posées sur elle depuis ; tant que le pointeur est sur cette bande, elle change de couleur et « remettre ici » s'affiche à côté de lui |
+| lâcher ailleurs, sur une autre pile comprise | rien | la carte, ou la pile, reste où on la lâche ; aucune bande ne change de couleur |
 | appuyer sur une carte | rien | sa pile passe devant les autres piles, et devant le parcours |
 | appuyer sur le parcours | rien | il passe devant les piles, et y reste quand le front change, jusqu'à ce qu'on appuie sur une carte |
 | glisser la bande du parcours | rien | il quitte sa place sous la première pile pour l'endroit où on le lâche ; son bord droit l'élargit ou le rétrécit |
@@ -137,14 +138,20 @@ Il en découle que :
   sur elle, où qu'elle soit ;
 - seules les cartes du chemin du front ont un liseré, et il s'éclaircit à chaque pas vers l'entrée ;
 - déplacer des cartes ne change jamais le parcours ;
+- une pile ne se compose pas à la main : une carte n'y entre que si on l'ouvre depuis une carte de
+  cette pile, si on l'y remet, ou par R ;
 - la disposition est indexée par l'identité des cartes : remonter le temps retrouve les cartes là
   où elles étaient.
 
 Une carte sortie de sa pile garde sa largeur, et la pile qu'elle quitte garde la sienne : 120
 colonnes de code, ou la table si elle est plus étroite. Sur une table trop étroite pour deux piles
-côte à côte, elles se couvrent en partie, celle qu'on vient de glisser dessus. Seule une carte ou une
-pile posée sur une autre pile change de largeur : elle prend celle de cette pile. R rend la pile
-unique, de 120 colonnes. La carte du dessus d'une pile à part se redimensionne par son coin, et
+côte à côte, elles se couvrent en partie, celle qu'on vient de glisser dessus. Une pile garde la place
+des cartes qui en sont sorties : une carte remise revient entre les mêmes cartes, quel que soit
+l'ordre des sorties et des retours (le front reste sur le dessus), et prend la taille de la pile si
+celle-ci a été redimensionnée. Une pile née d'une carte sortie se remet de même, entière. Si la pile
+d'où elle vient n'est plus sur la table, parce qu'elle a été remise dans une autre ou que ses cartes
+sont fermées, c'est celle d'où venait cette pile. R rend la pile unique, de 120 colonnes, et oublie
+les places. La carte du dessus d'une pile à part se redimensionne par son coin, et
 toute la pile prend sa taille. Chaque pile montre ses cinq dernières cartes et compte les autres. La pile du front passe
 devant les autres quand le front change ; une pile qu'on glisse aussi. La disposition est gardée au
 rechargement.
@@ -195,7 +202,7 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | amener une carte au front | un clic sur la carte | — |
 | mettre une pile, ou le parcours, au premier plan | appuyer dessus | — |
 | déplacer le parcours | glisser sa bande | — |
-| déplacer une carte seule, ou toute sa pile ; la poser sur une autre pile | glisser une bande, Maj + glisser (voir la table plus haut) | — |
+| déplacer une carte seule, ou toute sa pile ; la remettre dans la pile d'où elle vient | glisser une bande, Maj + glisser (voir la table plus haut) | — |
 | une seule pile, le parcours à sa place | R, « ranger » dans l'en-tête | — |
 
 Un clic sur un appel y entre ; sur un autre nom, il mène à sa définition ; dans une autre carte que
@@ -212,7 +219,8 @@ copié en `model.json` (c'est ainsi qu'elle tient dans un artefact de claude.ai)
 
 Son juge, `tests/pile.js`, fait un parcours au hasard (entrer, avancer, fermer le front par Échap,
 par sa croix ou après le dernier appel, amener une carte au front d'un clic, fermer une autre carte
-par sa croix, glisser des cartes et des piles, les poser sur une autre pile, R) et vérifie :
+par sa croix, glisser des cartes et des piles, les remettre dans leur pile, les lâcher sur une autre,
+R) et vérifie :
 
 - que le parcours est défait en remontant le temps et se rejoue au même endroit ;
 - qu'il n'y a pas de post-it de la ligne lue (une bulle ne porte que des commentaires), que le
@@ -228,9 +236,10 @@ par sa croix, glisser des cartes et des piles, les poser sur une autre pile, R) 
   que le front est sur le dessus de sa pile, que seul le chemin du front a un liseré vert, plus
   clair à chaque pas vers l'entrée, et que rien n'est dessiné entre les cartes ;
 - que déplacer des cartes ne change jamais le parcours, qu'une carte glissée part seule (les
-  autres restent dans leur pile, dans leur ordre), avec Maj toute sa pile, qu'une carte ou une
-  pile lâchée sur une autre pile s'y pose (sous le front, s'il y est), et qu'une carte ou une pile
-  glissée sans être posée sur une autre ne change la largeur d'aucune carte ;
+  autres restent dans leur pile, dans leur ordre), avec Maj toute sa pile, qu'une carte lâchée sur
+  la bande de la pile d'où elle vient y reprend sa place, cette bande marquée et « remettre ici »
+  affiché tant que le pointeur y est, qu'aucune autre pile n'est marquée ni ne reçoit de carte, et
+  qu'une carte ou une pile glissée sans être remise ne change la largeur d'aucune carte ;
 - que chaque nom de la carte au front est dessiné là où les faits le mettent, tel qu'il est écrit,
   de sa sorte, souligné s'il est affecté, et lien s'il mène quelque part (ou sous un appel au même
   endroit), et qu'aucun autre ne l'est ; qu'un nom suivi depuis le front donne la carte de sa
@@ -251,8 +260,11 @@ Un scénario vérifie plusieurs chemins à la fois, à partir d'un chemin de six
 a encore un appel après celui qui a ouvert la quatrième : une carte sortie de sa pile, amenée au
 front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
 restent ouvertes, le liseré qui suit le front d'un chemin à l'autre, ⌘Z et ⌘⇧Z, Échap qui ferme le
-front sans toucher l'autre chemin, la croix d'une carte de l'autre chemin, une pile reposée sur
-l'autre, R, et Entrée sur l'appel d'une carte déjà ouverte ; puis le parcours : appuyer dessus le
+front sans toucher l'autre chemin, la croix d'une carte de l'autre chemin, une carte du milieu remise
+à sa place, deux cartes sorties et remises dans l'ordre inverse, une carte lâchée sur une pile qui
+n'est pas la sienne, une carte remise dans la pile où la sienne est retournée, R, et Entrée sur
+l'appel d'une carte déjà ouverte ; la page rechargée avec son état gardé, les piles comme elles
+étaient, et une carte encore remise à sa place ; puis le parcours : appuyer dessus le
 met devant les piles, sa bande le déplace, sans changer l'arbre, le front ni le temps, un clic dedans
 remonte le temps et le laisse devant, appuyer sur une carte remet sa pile devant lui, et R le
 remet à sa place. Puis les noms : avec `ariane-model/3`, que chaque nom de chaque texte du modèle

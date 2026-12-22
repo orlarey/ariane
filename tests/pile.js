@@ -12,9 +12,12 @@
 // of the front only, lighter at each step back towards the entry; nothing drawn
 // between the cards. Moving cards never changes the walk: a card dragged moves
 // alone (the cards laid on it stay in their pile and keep their order), with
-// shift its whole pile; let go on another pile, it is laid on it; not laid on
-// another pile, no card wider or narrower than it was; R makes one pile, the
-// front on top; going back in time finds the cards where they were.
+// shift its whole pile; let go on the band of the pile it came out of, it goes
+// back to its place there, that band marked and « remettre ici » shown while the
+// pointer is on it; no other pile is marked nor takes a card; not put back, no
+// card wider or narrower than it was; R makes one pile, the front on top; going
+// back in time finds the cards where they were, and so does the page loaded again
+// with the state it kept.
 // The trail is a window of the table: a press brings it over the piles, its band
 // moves it, a click in it moves in time and leaves it there, a press on a card
 // brings its pile over it, R puts it back in its place.
@@ -71,6 +74,8 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   // The lines of the card at the front, as drawn: each line shown, and the calls
   // drawn on it (in the page, for the searches).
   await page.addInitScript(() => {
+    // The host of the page: what it keeps of it, and gives back when it is loaded again.
+    window.claude = { hot: { data: {}, snapshot: (f) => { window.__snapshot = f; } } };
     window.__drawnLines = () => [...document.querySelectorAll("#pile .card.top pre .ln")]
       .map((x) => [Number(x.dataset.i), x.querySelectorAll("a.call").length]);
   });
@@ -159,6 +164,10 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
       return null;
     }, selector);
   };
+  // What is said just before letting go is kept in atDrop: the piles then, the
+  // cards whose band is marked (by their rank), the words by the pointer, the
+  // piles whose top card has its band in sight, but for the card held, under it.
+  let atDrop = null;
   const dragBy = async (x, y, dx, dy, shift) => {
     const v = page.viewportSize();                 // let go within the window
     dx = Math.min(Math.max(dx, 5 - x), v.width - 5 - x);
@@ -169,6 +178,16 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     if (shift) await page.keyboard.down("Shift");
     await page.mouse.down();
     for (let k = 1; k <= 10; k++) await page.mouse.move(x + dx * k / 10, y + dy * k / 10);
+    atDrop = await ev(([x, y]) => {
+      const ps = window.maquette.piles(), h = document.querySelector("#putback"), r = h.getBoundingClientRect();
+      const under = document.elementsFromPoint(x, y).map((e) => e.closest("#pile .card:not(.leaving) .title")).filter(Boolean)
+        .map((t) => Number(t.closest(".card").dataset.at));
+      const cards = document.elementsFromPoint(x, y).map((e) => e.closest("#pile .card:not(.leaving)")).filter(Boolean)
+        .map((c) => ps.findIndex((q) => q.cards.includes(Number(c.dataset.at))));
+      return { piles: ps, marked: [...document.querySelectorAll("#pile .card.target")].map((c) => Number(c.dataset.at)),
+               words: h.hidden ? null : h.textContent, near: Math.hypot(r.left - x, r.top - y) < 160 && r.right <= innerWidth && r.bottom <= innerHeight,
+               over: ps.filter((q, k) => under.includes(q.cards[q.cards.length - 1]) && cards.filter((c) => c !== cards[0])[0] === k).map((q) => q.id) };
+    }, [x + dx, y + dy]);
     await page.mouse.up();
     if (shift) await page.keyboard.up("Shift");
     await rest();
@@ -179,12 +198,25 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     if (a) await dragBy(a.x, a.y, dx, dy, shift);
     return !!a;
   };
-  const dragOnto = async (selector, target, shift) => {
+  // Let go on the band aimed at, near its left end, or near its right end.
+  const aim = (t, right) => (right ? t.width - 100 : 40);
+  const dragOnto = async (selector, target, shift, right) => {
     const a = await grab(selector);
     if (!a) return false;
     const t = await (await page.$(target)).boundingBox();
-    await dragBy(a.x, a.y, t.x + 40 - a.x, t.y + t.height / 2 - a.y, shift);
+    await dragBy(a.x, a.y, t.x + aim(t, right) - a.x, t.y + t.height / 2 - a.y, shift);
     return true;
+  };
+  // At the last drag, of the card c: whether it was going back to the pile it came
+  // out of; the marks and the words say so, then and only then.
+  const goingBack = (c, what) => {
+    const d = atDrop, held = d.piles.find((q) => q.cards.includes(c)), home = held && d.piles.find((q) => q.id === held.home);
+    const back = d.marked.length > 0;
+    check(d.marked.length <= 1 && (!back || (!!home && d.marked[0] === home.cards[home.cards.length - 1])),
+          `${what}: no band marked but that of the pile it came out of (${d.marked}; ${home && home.cards})`);
+    check(back ? d.words === "remettre ici" && d.near : d.words === null, `${what}: the words by the pointer when it is going back (${d.words}, ${d.marked})`);
+    if (home && d.over.includes(home.id)) check(back, `${what}: on the band of the pile it came out of, it is going back (${home.cards})`);
+    return back;
   };
   const band = (i) => `#pile .card:not(.leaving)[data-at="${i}"] .title .name`;
   // The width of every card drawn, by its rank on the table; two of them alike, to the pixel.
@@ -226,8 +258,17 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     return out;
   };
   // A pile as it must be: the front, if it is in it, on top.
-  const frontUp = (list, front) => (list.includes(front) ? list.filter((x) => x !== front).concat([front]) : list);
-  let drags = 0, tidies = 0, merges = 0, clicksByMouse = 0, clicksByPage = 0, widthChecks = 0;
+  // A pile put back in the pile t it came out of (q, now): the cards of both, each
+  // in their order, those put back together, but for the front, on top.
+  const backRight = (t, moved, q, now, gone, front, what) => {
+    const rest = (l) => l.filter((x) => x !== front), m = rest(moved), at = m.length ? q.cards.indexOf(m[0]) : 0;
+    check(q.id === t.id && !now.some((x) => x.id === gone) && q.cards.length === t.cards.length + moved.length,
+          `${what}: in the pile it came out of (${t.cards} + ${moved} -> ${q.cards})`);
+    check(rest(q.cards.filter((x) => !moved.includes(x))).join() === rest(t.cards).join() && q.cards.slice(at, at + m.length).join() === m.join()
+          && (!q.cards.includes(front) || q.cards[q.cards.length - 1] === front),
+          `${what}: put back together, in order, the front on top (${t.cards} + ${moved} -> ${q.cards})`);
+  };
+  let drags = 0, tidies = 0, putBacks = 0, refused = 0, clicksByMouse = 0, clicksByPage = 0, widthChecks = 0;
   let closes = 0, deepest = 0, outs = 0, rights = 0;
   // The comments apart: none lost; on the top card, the lines marked, the bubble of the cursor.
   // The names of the card at the front: each drawn where the facts put it, the
@@ -379,7 +420,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
   const start = await sig();
   let seed = 7;
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  let moves = 0, backs = 0, focuses = 0, branches = 0, closesOther = 0, wholeMerges = 0, singleMerges = 0;
+  let moves = 0, backs = 0, focuses = 0, branches = 0, closesOther = 0, wholeBacks = 0, singleBacks = 0;
   // Escape, its cross, or out(): the front closed, with the cards opened from it;
   // the front on its parent, on the line of the call, the call walked.
   const outRight = (T0, P0, T1, P1, how) => {
@@ -535,44 +576,54 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
           drags++;
           const P1 = await piles(), W1 = await widths();
           const q0 = P0.find((q) => q.cards.includes(c)), q1 = P1.find((q) => q.cards.includes(c));
-          const t = P0.find((q) => q.id === q1.id);    // the pile it was let go on, if any
-          if (!t || t === q0) {                          // not laid on another pile: no card wider or narrower
+          const back = goingBack(c, what), whole = shift || q0.cards.length === 1;
+          const t = !back ? null : whole ? P0.find((q) => q.id === q0.home) : q0;   // the pile it goes back to
+          if (!back || !whole) {                         // not put back in another pile: no card wider or narrower
             check(sameWidths(W0, W1), `${what}: every card as wide as it was (${showWidths(W0)} -> ${showWidths(W1)})`);
             widthChecks++;
           }
-          if (shift || q0.cards.length === 1) {          // the whole pile, where it is let go, or laid on another
-            const want = t && t !== q0 ? frontUp(t.cards.concat(q0.cards), T0.front) : q0.cards;
-            check(q1.cards.join() === want.join() && (t === q0 || !P1.some((q) => q.id === q0.id)),
-                  `the whole pile moved (${q0.cards} -> ${q1.cards})`);
-            if (t !== q0) wholeMerges++;
-          } else {                                       // the card alone, in a pile of its own or laid on one
-            const want = t ? frontUp(t.cards.filter((x) => x !== c).concat([c]), T0.front) : [c];
-            check(q1.cards.join() === want.join(), `the card dragged alone (${q0.cards} -> ${q1.cards}, ${want} expected)`);
-            for (const q of P0) {
-              const p = P1.find((x) => x.id === q.id);
-              const was = q.cards.filter((x) => x !== c), now = p ? p.cards.filter((x) => x !== c) : [];
-              check(was.join() === now.join(), `the other cards stay in their pile, in their order (${was} -> ${now})`);
-            }
-            if (t) singleMerges++;
+          if (whole && !back) {                          // the whole pile, where it is let go
+            check(q1.id === q0.id && q1.cards.join() === q0.cards.join(), `the whole pile moved (${q0.cards} -> ${q1.cards})`);
+          } else if (whole) {                            // back in the pile it came out of
+            backRight(t, q0.cards, q1, P1, q0.id, T0.front, what);
+            wholeBacks++;
+          } else if (back) {                             // out of its pile and back at once: as if nothing
+            check(q1.id === q0.id && q1.cards.join() === q0.cards.join(), `out of its pile and back: at its place (${q0.cards} -> ${q1.cards})`);
+            singleBacks++;
+          } else check(q1.cards.join() === String(c) && q1.home === q0.id, `the card dragged alone (${q0.cards} -> ${q1.cards}, out of ${q1.home})`);
+          for (const q of P0) {
+            if (q === q0 && whole) continue;
+            const p = P1.find((x) => x.id === q.id), moved = whole ? q0.cards : [c];
+            const was = q.cards.filter((x) => !moved.includes(x)), now = p ? p.cards.filter((x) => !moved.includes(x)) : [];
+            check(was.join() === now.join(), `the other cards stay in their pile, in their order (${was} -> ${now})`);
           }
         }
-      } else if (u < 0.92 && P0.length > 1) {     // the top card of a pile let go on the top card of another
-        const a = P0[Math.floor(random() * P0.length)], b = P0.filter((q) => q !== a)[Math.floor(random() * (P0.length - 1))];
+      } else if (u < 0.92 && P0.length > 1) {     // the top card of a pile let go on the top card of another, often the one it came out of
+        const out = P0.filter((q) => q.home !== null), a = out.length && random() < 0.7 ? out[Math.floor(random() * out.length)] : P0[Math.floor(random() * P0.length)];
+        const homely = random() < 0.7 && P0.find((q) => q.id === a.home), b = homely || P0.filter((q) => q !== a)[Math.floor(random() * (P0.length - 1))];
         const ta = a.cards[a.cards.length - 1], tb = b.cards[b.cards.length - 1];
         const whole = a.cards.length === 1 || random() < 0.5;
-        const visible = await ev((s) => {           // the band of the pile aimed at, in sight where the mouse lets go
+        const right = random() < 0.5;
+        const visible = await ev(([s, right]) => {  // the band of the pile aimed at, in sight where the mouse lets go
           const t = document.querySelector(s);
           if (!t) return false;
-          const r = t.getBoundingClientRect(), at = document.elementFromPoint(r.left + 40, r.top + r.height / 2);
+          const r = t.getBoundingClientRect(), at = document.elementFromPoint(r.left + (right ? r.width - 100 : 40), r.top + r.height / 2);
           return !!at && at.closest(".card") === t.closest(".card");
-        }, titleOf(tb));
+        }, [titleOf(tb), right]);
         what = `card ${ta} let go on card ${tb}`;
-        if (visible && await dragOnto(band(ta), titleOf(tb), whole && a.cards.length > 1)) {
-          const P1 = await piles(), q = P1.find((x) => x.cards.includes(tb));
-          const laid = whole ? a.cards : [ta];
-          check(!!q && q.cards.join() === frontUp(b.cards.concat(laid), T0.front).join(),
-                `let go on another pile: laid on it (${b.cards} + ${laid} -> ${q && q.cards})`);
-          merges++;
+        if (visible && await dragOnto(band(ta), titleOf(tb), whole && a.cards.length > 1, right)) {
+          const P1 = await piles(), q = P1.find((x) => x.cards.includes(ta)), t = P1.find((x) => x.cards.includes(tb));
+          const back = goingBack(ta, what);
+          if (whole && a.home === b.id) {
+            check(back, `${what}: the pile it came out of, it goes back`);
+            backRight(b, a.cards, q, P1, a.id, T0.front, what);
+            putBacks++;
+          } else {
+            check(!!q && !!t && q !== t && t.id === b.id && t.cards.join() === b.cards.join(), `let go on a pile that is not its own: not in it (${b.cards} -> ${t && t.cards})`);
+            const kept = back ? null : whole ? a.cards : [ta];
+            if (kept) check(q.cards.join() === kept.join(), `let go on a pile that is not its own: by itself (${q.cards})`);
+            if (atDrop.over.includes(b.id)) refused++;   // the pointer on its band, in sight
+          }
         }
       } else { await page.keyboard.press("r"); tidies++; }
       const s1 = await sig(), t1 = (await ev(() => window.maquette.time())).now;
@@ -617,7 +668,7 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
                 `${bubbleChecks} cards checked for marks and bubbles`);
     console.log(`${moves} random moves (${outs} out, ${closes} of them by the cross; ${rights} out after the last step; ` +
                 `${focuses} cards brought to the front (${clicksByMouse} clicks by the mouse, ${clicksByPage} by the page), ${branches} cards opened beside another path, ${closesOther} other cards closed), undone and replayed; ` +
-                `${drags} cards moved (${singleMerges} laid alone on a pile, ${wholeMerges} piles on a pile), ${merges} let go on a pile, ` +
+                `${drags} cards moved (${singleBacks} out and back, ${wholeBacks} piles back), ${putBacks} let go on the pile they came out of, ${refused} on another, ` +
                 `${tidies} times one pile; ${widthChecks} drags with every card as wide as it was; ${ticks} automatic steps, ${forks} choices; ` +
                 `depth at the end ${depth}, deepest ${deepest}; failures ${failures}; page errors ${errors.length}`);
     if (errors.length) console.error(errors.slice(0, 3));
@@ -698,6 +749,13 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(sameWidths(W0, W1) && Object.values(W1).every((x) => Math.abs(x - cols) <= 1 || x < cols),
           `card 2 dragged: every card as wide as it was, 120 columns at most (${showWidths(W0)} -> ${showWidths(W1)}, ${cols} px)`);
     await layoutRight();
+    // Let go on the band of its pile: back at its place, between cards 1 and 3; then out again.
+    check(await dragOnto(band(2), titleOf(4)) && goingBack(2, "card 2 on the band of its pile"), "card 2 on the band of its pile: going back");
+    P = await piles();
+    check(P.length === 1 && P[0].cards.join() === "0,1,2,3,4" && (await sig()) === sig0, `card 2 put back: at its place (${P.map((q) => q.cards.join(" "))})`);
+    check(sameWidths(W0, await widths()), "card 2 put back: every card as wide as it was");
+    await layoutRight();
+    check(await dragBand(band(2), 2000, 0) && !goingBack(2, "card 2 out again"), "the band of card 2 in sight again");
     // A click on card 2: at the front, nothing closed; the thread from card 2 back to the entry.
     await clickCard(2);
     T1 = await tree();
@@ -753,13 +811,13 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     P = await piles();
     check(P.length === 2 && P[1].cards.join() === "2", `card 2 alone in its pile again (${P.map((q) => q.cards.join(" "))})`);
     await layoutRight();
-    // Card 2, alone, let go on the band of card 3, on top of the first pile: laid on
-    // it, under the front.
+    // Card 2, alone, let go on the band of card 3, on top of the pile it came out
+    // of: at its place there, under the front.
     sig0 = await sig();
     check(await dragOnto(band(2), titleOf(3)), "the band of card 2 in sight");
     P = await piles();
     check(P.length === 1 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0,
-          `card 2 let go on the first pile: laid on it, the front on top (${P.map((q) => q.cards.join(" "))})`);
+          `card 2 let go on the first pile: at its place, the front on top (${P.map((q) => q.cards.join(" "))})`);
     await layoutRight();
     // Shift and a band dragged: the whole pile moves.
     const p0 = (await piles())[0];
@@ -768,9 +826,44 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     check(P.length === 1 && P[0].cards.join() === p0.cards.join() && P[0].left !== p0.left && P[0].top !== p0.top && (await sig()) === sig0,
           `shift: the whole pile moved (${p0.left},${p0.top} -> ${P[0].left},${P[0].top})`);
     await layoutRight();
+    // From here, a window large enough for the bands of three piles side by side.
+    const small = page.viewportSize();
+    await page.setViewportSize({ width: 2000, height: 1100 });
+    await settled();
     // R: one pile, where the first one lies, the front on top, the walk as it was.
     check(await dragBand(band(1), 380, 200), "the band of card 1 in sight");
     check((await piles()).length === 2, "card 1 alone in a pile of its own");
+    // Card 2 out too, let go on the band of card 1, which is not its pile: not in it.
+    // (Near its right end: the left one is under the pile card 2 comes out of, brought over by the press.)
+    check(await dragOnto(band(2), titleOf(1), false, true) && !goingBack(2, "card 2 on the pile of card 1"), "card 2 let go on the pile of card 1: not going back");
+    check(atDrop.over.join() === String(atDrop.piles.find((q) => q.cards.includes(1)).id), "the pointer on the band of card 1, in sight");
+    P = await piles();
+    check(P.map((q) => q.cards.join()).sort().join(" ") === "0,3 1 2", `card 2 let go on the pile of card 1: by itself (${P.map((q) => q.cards.join(" "))})`);
+    await layoutRight();
+    // The first out is the first back: each at its place all the same.
+    await dragBand(band(2), 60, 200);
+    for (const k of [1, 2]) {
+      check(await dragOnto(band(k), titleOf(3)) && goingBack(k, `card ${k} put back`), `card ${k} let go on its pile: going back`);
+    }
+    P = await piles();
+    check(P.length === 1 && P[0].cards.join() === "0,1,2,3" && (await sig()) === sig0, `cards 1 and 2 put back: at their places (${P.map((q) => q.cards.join(" "))})`);
+    await layoutRight();
+    // The page loaded again, one card out: the cards where they were, and card 1 still has its place.
+    check(await dragBand(band(1), 380, 200), "the band of card 1 in sight");
+    const before = JSON.stringify(await piles());
+    // (Given back by a script of the browser: sessionStorage is sometimes not yet written when the page is loaded again.)
+    await page.addInitScript((kept) => { window.claude.hot.data = kept; }, await ev(() => window.__snapshot()));
+    await page.reload();
+    await ready();
+    await page.addInitScript(() => { window.claude.hot.data = {}; });      // the loads after this one start afresh
+    await settled();
+    const after = JSON.stringify(await piles());
+    check(after === before, `the page loaded again: the piles as they were (${before} -> ${after})`);
+    check(await dragOnto(band(1), titleOf(3)) && goingBack(1, "card 1 put back after loading"), "loaded again, card 1 let go on its pile: going back");
+    P = await piles();
+    check(P.length === 1 && P[0].cards.join() === "0,1,2,3", `loaded again, card 1 put back: at its place (${P.map((q) => q.cards.join(" "))})`);
+    sig0 = await sig();
+    check(await dragBand(band(1), 380, 200), "the band of card 1 in sight");
     await rest();
     await page.click("#tidy");
     await settled();
@@ -786,6 +879,31 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     T1 = await tree();
     check(T1.frames.length === 4 && T1.front === 2, `Enter on the call of an open card: to that card, no other (${T1.frames.length}, ${T1.front})`);
     await layoutRight();
+    // Card 1 out; a card opened from it, laid on it, then out in its turn; card 1
+    // back: the pile the other came out of is in the first one, and it goes there,
+    // over card 1, under the front.
+    await page.keyboard.press("r");
+    await clickCard(2);
+    check(await dragBand(band(1), 300, 160), "the band of card 1 in sight");
+    await clickCard(1);
+    const nm = (await ev(() => window.maquette.names())).findIndex((x) => x[6] && x[4] !== "local" && x[6][0] !== T1.frames[1].fn);
+    if (nm >= 0) await ev((i) => window.maquette.follow(i), nm);
+    await settled();
+    await clickCard(2);
+    P = await piles();
+    check(P.map((q) => q.cards.join()).join(" ") === "3,0,2 1,4", `a card opened from card 1: laid on it (${P.map((q) => q.cards.join())})`);
+    check(await dragBand(band(4), 160, 220), "the band of card 4 in sight");
+    check(await dragOnto(band(1), titleOf(2)) && goingBack(1, "card 1 put back"), "card 1 let go on its pile: going back");
+    P = await piles();
+    const p1 = P.find((q) => q.cards.includes(1)).cards;
+    check(P.length === 2 && p1.join() === "3,0,1,2", `card 1 put back, under card 2 (${P.map((q) => q.cards.join())})`);
+    check(await dragOnto(band(4), titleOf(2)) && goingBack(4, "card 4 put back"), "card 4 let go on the pile card 1 went back to: going back");
+    P = await piles();
+    check(P.length === 1 && P[0].cards.join() === "3,0,1,4,2", `card 4 put back, over card 1 (${P.map((q) => q.cards.join())})`);
+    await layoutRight();
+    await page.keyboard.press("r");
+    await page.setViewportSize(small);
+    await settled();
   }
 
   // The trail, a window of the table: a press brings it over the piles, its band
