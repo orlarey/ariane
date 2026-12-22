@@ -208,7 +208,9 @@ rechargement.
 **Les commentaires à part.** Le commentaire qui va avec une fonction ou une déclaration est un
 post-it collé en haut de sa carte, toujours visible : son texte seul ; sans commentaire, pas de
 post-it. Quand plusieurs blocs de commentaire se suivent au-dessus de la déclaration, c'est le dernier
-qui a du texte, celui qui la touche. Par défaut, une carte montre le code seul : les lignes qui ne sont que
+qui a du texte, celui qui la touche. Quand la fonction est aussi déclarée ailleurs (un prototype,
+dans un en-tête), c'est le commentaire de la définition affichée, sauf s'il manque ou s'il n'est
+qu'un titre. Par défaut, une carte montre le code seul : les lignes qui ne sont que
 commentaire et les commentaires de fin de ligne sont ôtés, et les lignes vides qu'ils laissent se
 réduisent à une. Les numéros restent ceux du fichier : un saut dit qu'un commentaire a été ôté. Un
 bloc de lignes de commentaire va avec la ligne de code qui le suit (ce dont il parle), un

@@ -89,6 +89,24 @@ void touch(State& local)
     Derived* d = gState->owner;
 }
 
+// various functions to open things
+void opened(int n);
+// Closes what was opened, whatever it is.
+void closed();
+extern int gDepth;  // how deep the walk is
+
+// Opens the thing number n.
+void opened(int n) { leaf(); }
+
+// CLOSING
+void closed() { leaf(); }
+
+// counters
+int gDepth = 0;  // how deep the walk may go now
+
+// The largest depth.
+#define DEEPEST 9
+
 void entry(Base* b, bool flag, int n)
 {
     startTiming("phase one");
@@ -114,6 +132,9 @@ void entry(Base* b, bool flag, int n)
     float v = box.value + TWICE_BASE;
     v = box.get();
     Named named(n);
+    opened(n + DEEPEST);
+    closed();
+    gDepth++;
 }
 '''
 
@@ -303,6 +324,15 @@ class CodeIndexTest(unittest.TestCase):
         self.assertEqual(F["leaf"]["c"], "The end of every path: does nothing, on purpose.")
         self.assertEqual(F["threaded"]["p"], 0)      # a banner names a group, not a purpose
 
+    def test_model_comment_of_the_definition(self):
+        F = {f["q"]: f for f in self.model["functions"]}
+        # libclang gives the comment of the prototype, met first; the text shown is the definition
+        self.assertIn("various functions", self.byname["opened"]["comment"])
+        self.assertEqual(F["opened"]["c"], "Opens the thing number n.")
+        self.assertEqual(F["closed"]["c"], "Closes what was opened, whatever it is.")    # only a title on the definition
+        self.assertEqual({v["q"]: v.get("c") for v in self.model["variables"]}["gDepth"], "how deep the walk may go now")
+        self.assertEqual([x.get("c") for x in self.model["macros"] if x["n"] == "DEEPEST"], [None])
+
     def text(self, f, line):
         """A line of a file of the model, from its runs of lines."""
         for fno, first, lines in self.model["src"]:
@@ -364,7 +394,7 @@ class CodeIndexTest(unittest.TestCase):
         self.assertEqual([t["n"] for t in m["typedefs"]], ["Count"])
         self.assertEqual([e["n"] for e in m["enums"]], ["Mode"])
         self.assertEqual([k["n"] for k in m["constants"]], ["kFast", "kSlow"])   # named, in entry, in Mode
-        self.assertEqual([x["n"] for x in m["macros"]], ["BASE", "TWICE", "TWICE_BASE"])
+        self.assertEqual([x["n"] for x in m["macros"]], ["BASE", "DEEPEST", "TWICE", "TWICE_BASE"])
         self.assertEqual([(g["n"], m["classes"][g["k"]]["q"]) for g in m["methods"]], [("work", "Base"), ("declared", "Base")])   # pure virtual; declared only
         Q = {f["q"]: f for f in m["functions"]}
         self.assertNotIn("o", Q["entry"])

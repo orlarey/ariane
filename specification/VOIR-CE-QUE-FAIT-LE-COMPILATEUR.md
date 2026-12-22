@@ -141,6 +141,12 @@ commentaire se suivent au-dessus d'une déclaration, le sien est le dernier qui 
 la touche : les autres sont des titres de section, ou des commentaires restés là d'une autre fonction.
 Un bloc est un `/* … */`, ou une suite de lignes `//`.
 
+Une fonction, une classe ou une variable peut être déclarée à plusieurs endroits, chacun avec son
+commentaire. L'outil montre celui de la définition, puisque c'est elle qu'il affiche : le commentaire
+qui la touche, au-dessus d'elle ou au bout de sa ligne. Celui d'une autre déclaration (un prototype,
+dans un en-tête) ne sert que si la définition n'en a pas, ou n'a qu'un titre de moins de trois mots
+quand l'autre en dit plus.
+
 D'où un principe, qui vient de [LA-CONFIANCE.md](https://github.com/orlarey/faust-migration/blob/main/LA-CONFIANCE.md) : **ce qui peut être mesuré
 est mesuré, ce qui doit être écrit est écrit dans le code**. La structure du déroulé, les ordres,
 les conditions, les nombres d'exécutions sont extraits mécaniquement, et ne peuvent donc pas

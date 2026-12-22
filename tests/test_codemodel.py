@@ -5,7 +5,8 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extract"))
-from codemodel import clean_comment, has_pourquoi, name_position, overriders_of, reachable, targets  # noqa: E402
+from codemodel import (clean_comment, comment_of_definition, comments_of, has_pourquoi, name_position,  # noqa: E402
+                       overriders_of, reachable, targets)
 
 
 def fn(file, steps=(), overrides=()):
@@ -35,6 +36,31 @@ class CommentTest(unittest.TestCase):
     def test_markers_within_a_block_do_not_cut_it(self):
         self.assertEqual(clean_comment("/**\n * See http://faust.grame.fr\n * // kept\n */"), "See http://faust.grame.fr\n// kept")
         self.assertEqual(clean_comment("// matches src/*.dsp\n// and lib/*.lib */"), "matches src/*.dsp\nand lib/*.lib")
+
+    def test_the_comment_that_touches_a_line(self):
+        def above(text):
+            return {k: clean_comment(v) for k, v in comments_of(text)[0].items()}
+        self.assertEqual(above("// Adds one.\nint f();\n"), {2: "Adds one."})
+        self.assertEqual(above("/* Adds\n * one. */  \n  int f();\n"), {3: "Adds\none."})
+        self.assertEqual(above("\n\n// a\n// b\n\n// c\nint f();\n"), {4: "a", 5: "a\nb", 7: "c"})
+        self.assertEqual(comments_of("/// First.\n/** Then. */\nint f();\n")[0][3], "/// First.\n/** Then. */")
+        # the comment of a line of code, and what goes on from it, is not the one of the next line
+        self.assertEqual(above("int a;  // the a\n        // of f\nint f();\n"), {})
+        self.assertEqual(above("int a;  // the a\n\n// Adds one.\nint f();\n"), {4: "Adds one."})
+        self.assertEqual(above("int a;  // the a\n// Adds one.\nint f();\n"), {3: "Adds one."})
+        self.assertEqual(comments_of("// x\n\nint a,\n  b;  // the b\n      // of f\nint f();\n")[1], {4: "// the b\n      // of f"})
+        # what a string holds is not a comment, and a quote in a comment opens no string
+        self.assertEqual(above('s = "// no";\nc = \'"\';\n// don\'t\nint f();\n'), {4: "don't"})
+        self.assertEqual(above('s = R"x(\n// no\n)x";\nint f();\n'), {})
+        self.assertEqual(above("int f() { /* here */ return 1; }\nint g();\n"), {})
+
+    def test_the_definition_before_the_prototype(self):
+        self.assertEqual(comment_of_definition("// Opens the file.", "// Files functions"), "Opens the file.")
+        self.assertEqual(comment_of_definition("// Opens the file.", "// Opens the file, or fails if there is none."), "Opens the file.")
+        self.assertEqual(comment_of_definition("", "// Opens the file."), "Opens the file.")
+        self.assertEqual(comment_of_definition("// FILES", "// Opens the file."), "Opens the file.")     # a title only
+        self.assertEqual(comment_of_definition("// FILES", "// helpers"), "FILES")
+        self.assertEqual(comment_of_definition("//------", ""), "")
 
     def test_pourquoi_needs_three_words(self):
         self.assertFalse(has_pourquoi("accessors"))

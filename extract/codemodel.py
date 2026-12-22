@@ -39,7 +39,8 @@ column in characters, the kind times two plus one when the text assigns it
 there, and the target: its rank in the table of its kind, or for a local the
 line of its declaration from the name; see KINDS).
 For each function the model holds what the page shows: its name, its
-place, its comment and whether it says what the function is for (its pourquoi),
+place, its comment (the one of its definition before the one of a prototype) and
+whether it says what the function is for (its pourquoi),
 its steps in the order of the text with their guards, and the position of
 every call so that the page can make the name a link.
 
@@ -114,6 +115,46 @@ def has_pourquoi(text):
     return len(re.findall(r"[A-Za-z]{2,}", text)) >= POURQUOI_MIN_WORDS
 
 
+# What may hold the markers of a comment without being one (strings, characters), and comments.
+LEXEME = re.compile(r"""R"(\w*)\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|(?<!\d)'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*""", re.S)
+REST_OF_LINE = re.compile(r"[ \t\r]*\n")
+
+
+def comments_of(text):
+    """The comments of a file, by the number of a line: those that stand on lines of their
+    own, just above it, and those that begin at its end. As for libclang, comments with no
+    empty line between them are one; one that begins at the end of a line of code goes on
+    with those that begin at the same column, the others are for what comes next."""
+    def column(at):
+        return at - text.rfind("\n", 0, at)
+
+    above, beside, line, end, start, own = {}, {}, 1, None, 0, 0
+    for x in LEXEME.finditer(text):
+        if not x.group().startswith(("/*", "//")):
+            continue
+        a, b = x.span()
+        lines = 0 if end is None else text.count("\n", end, a)
+        if end is None or text[end:a].strip() or lines > 1 or own and lines and column(a) != column(start):
+            start = a
+            own = line + text.count("\n", end or 0, a) if text[text.rfind("\n", 0, a) + 1:a].strip() else 0
+        line += text.count("\n", end or 0, b)
+        end = b
+        if REST_OF_LINE.match(text, b):
+            if own:
+                beside[own] = text[start:b]
+            else:
+                above[line + 1] = text[start:b]
+    return above, beside
+
+
+def comment_of_definition(touching, given):
+    """The text of the comment of a declaration, from the one that touches its definition and
+    the one that libclang gives, which may be the one of a prototype: the first, unless it
+    is only a title and the other one says more."""
+    own, other = clean_comment(touching), clean_comment(given)
+    return own if own and (has_pourquoi(own) or not has_pourquoi(other)) else other
+
+
 def overriders_of(functions):
     """For each method, the methods that override it, directly or not."""
     direct = defaultdict(list)
@@ -159,12 +200,21 @@ class Sources:
     def __init__(self, root):
         self.root = root
         self.files = {}
+        self.comments = {}
 
     def lines(self, path):
         if path not in self.files:
             with open(os.path.join(self.root, path), "rb") as fh:
                 self.files[path] = fh.read().split(b"\n")
         return self.files[path]
+
+    def touching(self, path, first, last, variable):
+        """The comment that touches the lines of a definition, or nothing: just above them, or
+        for a variable, and before that, at their end."""
+        if path not in self.comments:
+            self.comments[path] = comments_of(b"\n".join(self.lines(path)).decode("utf-8", errors="replace"))
+        above, beside = self.comments[path]
+        return variable and beside.get(last) or above.get(first, "")
 
 
 # The kinds of the names, as the model numbers them: a field, a global variable,
@@ -336,10 +386,13 @@ def build(index, root, entry_name, infra, link, describe):
     field_number = {fu: i for i, fu in enumerate(field_order)}
     methods, method_number, constants, constant_number = [], {}, [], {}
 
-    def declared(rec):
-        """The common part of a text: its file, its first and last lines, its comment."""
+    def declared(rec, table):
+        """The common part of a text: its file, its first and last lines, its comment (a
+        macro has none in the index, and gets none here)."""
         out = {"f": file_no(rec["file"]), "l": rec["line"], "e": rec.get("end", rec["line"])}
-        comment = clean_comment(rec.get("comment") or "")
+        given = rec.get("comment") or ""
+        own = sources.touching(rec["file"], out["l"], out["e"], table == "v") if table != "x" else ""
+        comment = comment_of_definition(own, given)
         if comment:
             out["c"] = comment
         return out
@@ -395,7 +448,7 @@ def build(index, root, entry_name, infra, link, describe):
         f = functions[usr]
         raw_lines = sources.lines(f["file"])[f["line"] - 1:f["end"]]
         rec = {"u": usr, "n": f["name"], "q": f["qname"]}
-        rec.update(declared(f))
+        rec.update(declared(f, "f"))
         if usr not in kept:
             rec["o"] = 2 if is_infra(f) else 1
         if f.get("class") in class_number:
@@ -431,7 +484,7 @@ def build(index, root, entry_name, infra, link, describe):
     for c in class_order:
         ic = index_classes[c]
         rec = {"q": ic["qname"], "b": [class_number[b] for b in ic["bases"] if b in class_number]}
-        rec.update(declared(ic))
+        rec.update(declared(ic, "c"))
         rec["p"] = 1 if has_pourquoi(rec.get("c", "")) else 0
         rec["d"] = [field_number[fd["usr"]] for fd in ic.get("fields", [])]
         rec["m"] = sorted(number[u] for u in order if functions[u].get("class") == c)
@@ -458,7 +511,7 @@ def build(index, root, entry_name, infra, link, describe):
     for v in var_order:
         iv = index_vars[v]
         rec = {"n": iv["name"], "q": iv["qname"], "t": iv["type"]}
-        rec.update(declared(iv))
+        rec.update(declared(iv, "v"))
         if iv.get("class") in class_number:
             rec["k"] = class_number[iv["class"]]
         variables.append(rec)
@@ -468,7 +521,7 @@ def build(index, root, entry_name, infra, link, describe):
         for u in order_:
             r = tables[table][u]
             rec = {"n": r["name"], "q": r["qname"]}
-            rec.update(declared(r))
+            rec.update(declared(r, table))
             recs.append(rec)
         return recs
     typedefs, enums, macros = plain(typedef_order, "t"), plain(enum_order, "e"), plain(macro_order, "x")
