@@ -216,9 +216,22 @@ marge. La bulle de la ligne du curseur s'affiche d'elle-même, à droite de la c
 ligne par des pointillés (sous la ligne quand celle-ci est trop longue) ; le pointeur sur une autre
 ligne qui a des commentaires montre les siens, et la bulle de la ligne lue revient quand il la
 quitte. Une ligne qui continue une instruction montre les commentaires du début de
-l'instruction. Dans la bulle, les lignes qui se suivent sont rejointes en paragraphes, et une ligne
-qui se lit comme du code (finie par `;`, `{` ou `}`) est gardée telle quelle. La touche B (ou le
-bouton de l'en-tête) remet les commentaires dans le code, pour comparer.
+l'instruction. La touche B (ou le bouton de l'en-tête) remet les commentaires dans le code, pour
+comparer.
+
+**La mise en page d'un commentaire** est la même dans le post-it et dans la bulle. Ses lignes ont été
+coupées à la largeur du source ; elles sont recollées et se coupent à celle du post-it. Une coupure
+voulue est gardée : une ligne vide (un nouveau paragraphe), un élément de liste, une étiquette
+(`@param`, `\return`), et une ligne laissée courte, où le premier mot de la suivante tenait largement
+(sous les quatre cinquièmes de la plus longue ligne de prose du commentaire), sauf au milieu d'une
+phrase. Une ligne qui ne se recolle pas
+sans perdre son sens est gardée telle quelle, en caractères du code : alignée par des espaces, en
+retrait, ou qui se lit comme du code. Aucun mot n'est ajouté, ôté ni déplacé.
+
+Le post-it prend la largeur de la carte, jusqu'à une longueur de ligne lisible. Un commentaire de sept
+lignes au plus est montré en entier. Un plus long montre ses cinq premières, la dernière estompée, et
+« tout le commentaire » le déplie, jusqu'à la moitié de la carte ; « réduire » le replie. Une carte
+dépliée le reste tant qu'elle est ouverte.
 
 Dans une pile, seules les cinq dernières cartes sont montrées. Les autres restent sous la cinquième,
 dont le bord dessine leur tranche (un trait par carte, trois au plus) et dont la bande dit leur
@@ -275,7 +288,8 @@ R) et vérifie :
 
 - que le parcours est défait en remontant le temps et se rejoue au même endroit ;
 - qu'il n'y a pas de post-it de la ligne lue (une bulle ne porte que des commentaires), que le
-  post-it du haut d'une carte est son commentaire seul, ou rien, que sa bande nomme son fichier,
+  post-it du haut d'une carte est son commentaire seul, mot pour mot, ou rien, qu'un post-it qui ne
+  montre pas tout le dit et se déplie, que sa bande nomme son fichier,
   et qu'une carte n'est pas plus large que 120 colonnes de code ;
 - que fermer le front ferme les cartes ouvertes depuis lui et ramène son parent sur la ligne de
   l'appel, marqué parcouru ; qu'un clic amène la carte au front sans rien fermer ; qu'Entrée ouvre

@@ -1038,7 +1038,79 @@
   const why = (fn, full) => (U(fn).c ? el("div", { class: "why" }, full ? U(fn).c : firstSentence(U(fn).c)) : null);
   // The comment that goes with a card, as a post-it stuck at its top, always in
   // sight; nothing when it has none.
-  const whyNote = (fn) => (U(fn).c ? el("div", { class: "postit" }, el("div", { class: "text" }, U(fn).c)) : null);
+  const unfolded = new Set();      // the cards whose comment is unfolded
+  function whyNote(f) {
+    if (!U(f.fn).c) return null;
+    const more = el("button", { class: "more", type: "button", onclick: (e) => {
+      e.stopPropagation();
+      e.currentTarget.blur();
+      if (!unfolded.delete(f.id)) unfolded.add(f.id);
+      foldNote(e.currentTarget.closest(".card"));
+    } });
+    const note = el("div", { class: "postit" }, el("div", { class: "text" }, ...laidOut(U(f.fn).c.split("\n"))), more);
+    note.dataset.id = f.id;
+    return note;
+  }
+  // A comment of more than SHORT lines, as wide as its post-it is, shows its first
+  // lines and says there are more; so does one that does not fit in its card.
+  const SHORT = 7;
+  function foldNote(card) {
+    const note = card.querySelector(".postit");
+    if (!note) return;
+    const text = note.querySelector(".text"), open = unfolded.has(Number(note.dataset.id));
+    note.classList.remove("long", "open");
+    const line = parseFloat(getComputedStyle(text).lineHeight);
+    const long = text.scrollHeight > SHORT * line + 6 || text.scrollHeight > text.clientHeight + 1;
+    note.classList.toggle("long", long);
+    note.classList.toggle("open", long && open);
+    note.querySelector(".more").textContent = open ? "▴ réduire" : "▾ tout le commentaire";
+    card.dataset.noted = String(card.offsetWidth);
+  }
+
+  // ---- the layout of a comment ------------------------------------------------------------------
+  // The lines of a comment were cut to the width of the source: they are joined, and
+  // cut again to the width they are shown in. A cut that was meant is kept: an empty
+  // line (or a gap: null), an item of a list, a tag (@param), and a line left short:
+  // the first word of the next one would have fitted well within the longest line of
+  // prose of the comment, its tags apart, and it is not the middle of a sentence (of more
+  // than three words: a title is not joined to what it is the title of). A line that says something by its shape is kept as it is (code): aligned
+  // by spaces, set in, or that reads as code. No word is added, lost or moved.
+  const TAG = /^\s*[@\\](?:t?param|returns?|retval|brief|details|remarks?|note|see|sa|warning|todo|throws?|exception|pre|post|invariant|par|bug|deprecated|since|author|date|file|class|struct|fn|ingroup|defgroup|addtogroup|name|test|example)\b(?:\[[a-z, ]*\])?/;
+  const ITEM = /^\s*(?:[-*+•–]|\d+[.)]|\([a-z0-9]\))\s+\S/;
+  const ALIGNED = /\S(?:\t| {3,})\S/, SET_IN = /^(?:\t| {3,})/;
+  const CODE = /[)\]\w"'];$|^[^"'`]*[{}]$|^\s*#\s*(?:if|ifdef|ifndef|else|endif|define|include|undef|pragma)\b/;
+  const WORDS = /(?:^|\s)[a-z]{2,} [a-z]{2,} [a-z]{2,}(?=[\s,.;:]|$)/;        // three words in a row: a sentence, not code
+  const readsAsCode = (t) => CODE.test(t) && !WORDS.test(t.replace(/"[^"]*"/g, "")) && (!/;$/.test(t) || /[=()[\]<>]|^\s*(?:return|break|continue|goto)\b/.test(t));
+  function layout(lines) {
+    const out = [], said = lines.filter((t) => t && t.trim()), set = Math.min(...said.map((t) => /^\s*/.exec(t)[0].length));
+    const plain = (t) => !readsAsCode(t) && (TAG.test(t) || !ALIGNED.test(t));
+    const prose = said.filter((t) => plain(t) && !TAG.test(t)), longest = Math.max(0, ...(prose.length ? prose : said).map((t) => t.trim().length));
+    let last = null, gap = false, before = "";             // the block being written, if the next line may go on with it
+    for (const raw of lines) {
+      if (raw === null || !raw.trim()) { last = null; gap = out.length > 0; continue; }
+      const t = raw.slice(set).trimEnd(), word = /\S+/.exec(t)[0], open = last && last.kind !== "code";
+      const block = (kind, text, more) => { last = Object.assign({ kind, text, gap }, more); out.push(last); gap = false; before = t; };
+      if (TAG.test(t)) block("tagged", t.trim());
+      else if (ITEM.test(t) && !ALIGNED.test(t)) block("item", t.trim(), { deep: /^\s{2,}/.test(t) });
+      else if (!plain(t) || (SET_IN.test(t) && !(open && last.kind !== "p"))) {
+        if (last && last.kind === "code") last.text += "\n" + t;
+        else block("code", t);
+      } else if (open && ((!/[.:;!?]$/.test(before) && /\S+\s+\S+\s+\S+\s+\S/.test(before) && /^[a-zà-ÿ]+,?(?:\s|$)/.test(t.trim())) || before.trim().length + 1 + word.length > 0.8 * longest || (last.kind !== "p" && /^\s{2,}/.test(t)))) {
+        last.text += " " + t.trim();
+        before = t;
+      } else block("p", t.trim());
+    }
+    for (const b of out) {                                  // the lines kept, set out by what they all have
+      if (b.kind !== "code") continue;
+      const ls = b.text.split("\n"), k = Math.min(...ls.map((t) => /^\s*/.exec(t)[0].length));
+      b.text = ls.map((t) => t.slice(k)).join("\n");
+    }
+    return out;
+  }
+  const laidOut = (lines) => layout(lines).map((b) => {
+    const cls = "said " + b.kind + (b.gap ? " gap" : "") + (b.deep ? " deep" : ""), tag = b.kind === "tagged" ? TAG.exec(b.text)[0] : "";
+    return el(b.kind === "code" ? "code" : "p", { class: cls }, tag ? el("span", { class: "tag" }, tag) : null, b.text.slice(tag.length));
+  });
   const progress = (f) => {
     const n = steps(f.fn).length;
     return n ? (f.cursor + (f.done ? 1 : 0)) / n : 1;
@@ -1443,7 +1515,7 @@
       badges.append(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, g));
     }
     if (badges.childNodes.length) card.append(badges);
-    const note = whyNote(fn);
+    const note = whyNote(f);
     if (note) card.append(note);
     const lines = linesOf(f);
     card.append(lines);
@@ -1451,6 +1523,7 @@
     lines.dataset.fn = fn;
     resized.observe(lines);
     requestAnimationFrame(() => {        // marked by then (markLines)
+      foldNote(card);
       const cur = lines.querySelector(".ln.cur");
       if (scroll !== null) lines.scrollTop = scroll;
       if (cur) {                           // the pre holds its lines (position: relative)
@@ -1606,22 +1679,14 @@
   // The text of one line of comment, without its marks.
   const bare = (t) => t.replace(/^\/\*+!?\s?/, "").replace(/\s*\*+\/$/, "").replace(/^\/\/+[!<]?\s?/, "")
     .replace(/^\*(?!\/)\s?/, "").trimEnd();
-  // The comments of a line as paragraphs: lines in a row are joined; a gap, an
-  // empty comment line or the comment at the end of the line itself starts a new
-  // one; a line that reads as code (it ends with ; { or }, or is a directive) is
-  // kept as it is, on its own.
-  function paragraphs(sp, at) {
+  // The comments of a line, as the lines of a comment: a gap (null) between lines that
+  // do not follow each other, and before and after a comment at the end of a line of code.
+  function saidLines(sp, at) {
     const out = [];
-    let cur = null, prev = null;
-    for (const i of at) {
-      const t = bare(sp.lines[i].comment);
-      if (prev === null || i !== prev + 1 || !t || sp.lines[i].code) cur = null;
-      prev = i;
-      if (!t) continue;
-      if (/[;{}]$/.test(t) || /^#\s*[a-z]/.test(t)) { out.push({ code: true, text: t }); cur = null; continue; }
-      if (cur) cur.text += " " + t;
-      else { cur = { code: false, text: t }; out.push(cur); }
-    }
+    at.forEach((i, k) => {
+      if (k && (i !== at[k - 1] + 1 || sp.lines[i].code || sp.lines[at[k - 1]].code)) out.push(null);
+      out.push(bare(sp.lines[i].comment.trim()));
+    });
     return out;
   }
 
@@ -1684,6 +1749,8 @@
   const resized = new ResizeObserver((entries) => {
     for (const { target: pre } of entries) {
       const line = pre.querySelector(".ln.shown") || pre.querySelector(".ln.cur");
+      const card = pre.closest(".card");
+      if (card && card.dataset.noted !== String(card.offsetWidth)) foldNote(card);
       if (line && pre.isConnected) showNote(pre, Number(pre.dataset.fn), line, !line.classList.contains("cur"));
     }
   });
@@ -1705,7 +1772,7 @@
       const head = "commentaire" + (to > from ? "s des l. " + from + "–" + to : " de la l. " + from)
         + (j !== i ? ", pour l'instruction de la l. " + (rec.l + j) : "");
       parts.push(el("div", { class: "comment" }, el("div", { class: "head" }, head),
-        ...paragraphs(sp, notes).map((q) => el(q.code ? "code" : "p", {}, q.text))));
+        ...laidOut(saidLines(sp, notes))));
     }
     bubble.replaceChildren(...parts);
     bubble.hidden = false;
@@ -2225,6 +2292,9 @@
     },
     // The comments of the card at the front: how many lines carry some, how many
     // lines it has, whether the line read has a bubble to show.
+    // A comment laid out: its blocks (kind, text, gap); every comment that a card shows.
+    layout: (text) => layout(text.split("\n")),
+    said: () => [...F, ...D.map((d) => d.rec)].filter((r) => r.c).map((r) => r.c),
     noteInfo: () => {
       const f = top(), sp = split(f.fn), i = readingIndex(f);
       return { notes: sp.notes.size, lines: U(f.fn).x.length, cursorNote: noteFor(sp, i) !== null };
@@ -2283,7 +2353,11 @@
       return b ? { kind: [...b.querySelectorAll(".kind")].map((x) => x.textContent), name: b.querySelector(".name").textContent,
                    file: b.querySelector(".file") ? b.querySelector(".file").textContent : null,
                    path: M.files && rec.f !== undefined ? M.files[rec.f] : null,
-                   postit: p ? p.textContent : null, comment: rec.c || null,
+                   note: p ? (() => { const t = p.querySelector(".text"), m = p.querySelector(".more");
+                     return { hidden: t.scrollHeight - t.clientHeight, lines: t.scrollHeight / parseFloat(getComputedStyle(t).lineHeight), open: p.classList.contains("open"),
+                              more: getComputedStyle(m).display === "none" ? null : m.textContent, share: p.offsetHeight / c.el.offsetHeight,
+                              wide: p.offsetWidth <= c.el.clientWidth && t.scrollWidth <= t.clientWidth + 1 }; })() : null,
+                   postit: p ? [...p.querySelector(".text").children].map((x) => x.textContent).join("\n") : null, comment: rec.c || null,
                    bubble: [...c.el.querySelectorAll(".bubble:not([hidden]) > *")].map((x) => x.className),
                    width: c.el.offsetWidth, columns: parseFloat($("pile").style.getPropertyValue("--card-w")) || null,
                    table: $("pile").clientWidth, longest: Math.max(0, ...rec.x.map((x) => x.length)),

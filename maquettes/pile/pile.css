@@ -106,11 +106,31 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .bar > div { height: 100%; background: var(--gold); border-radius: 2px; }
 .why { color: #333; font-family: Georgia, serif; font-size: 0.85rem; }
 .card .why { white-space: pre-wrap; max-height: 5.5rem; overflow-y: auto; margin: 0.2rem 0; flex: none; }
-/* the comment that goes with a card: a post-it stuck at its top, like the bubbles of the lines */
-.postit { flex: none; align-self: flex-start; max-width: 86%; max-height: 6.2rem; overflow-y: auto; margin: 0.3rem 0 0.15rem;
-          box-sizing: border-box; padding: 0.3rem 0.6rem 0.4rem; white-space: pre-wrap;
+/* the comment that goes with a card: a post-it stuck at its top, like the bubbles of the lines;
+   a long one shows its first lines, fading, and unfolds up to half the card */
+.postit { flex: 0 1 auto; min-height: 0; align-self: flex-start; display: flex; flex-direction: column; max-width: min(100%, 46rem); max-height: 50%;
+          margin: 0.3rem 0 0.15rem; box-sizing: border-box; padding: 0.35rem 0.7rem 0.4rem;
           font: 12.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #2b2b2b;
           background: #fffdf4; border: 1px solid #e3d39b; border-radius: 8px; box-shadow: 0 3px 10px rgba(0,0,0,0.10); }
+.postit .text { min-height: 0; overflow: hidden; }
+.postit.long:not(.open) .text { flex: none; max-height: calc(5 * 1.45em); -webkit-mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent);
+                                mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent); }
+.postit.open .text { overflow-y: auto; }
+.postit .more { display: none; flex: none; align-self: flex-start; margin: 0.15rem 0 0; padding: 0; border: none; background: none;
+                font: inherit; font-size: 0.74rem; color: #8a6a00; cursor: pointer; }
+.postit.long .more { display: block; }
+.postit .more:hover { text-decoration: underline; }
+.postit .more:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+/* a comment laid out, in the post-it of a card or in the bubble of a line: paragraphs, items,
+   tags, and the lines kept as written */
+.said { margin: 0; overflow-wrap: anywhere; }
+.said.gap { margin-top: 0.45em; }
+.said.item { padding-left: 1.1em; text-indent: -0.8em; }
+.said.item.deep { padding-left: 2.4em; }
+.said .tag { color: #8a6a00; }
+.said.tagged { padding-left: 1.1em; text-indent: -1.1em; }
+code.said { display: block; font: 11.5px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; tab-size: 4; overflow-x: auto; color: #555;
+            background: #f6f1df; border-radius: 3px; padding: 0.1rem 0.4rem; margin: 0.2rem 0; }
 .badges { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.2rem 0; flex: none; }
 .badge { font-size: 0.72rem; border-radius: 3px; padding: 0.05rem 0.35rem; background: #eef1f8; color: #334; }
 .badge.guess { background: #fdf0d5; color: #6b4e00; }
@@ -169,12 +189,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
           background: #fffdf4; border: 1px solid #e3d39b; border-radius: 8px; padding: 0.35rem 0.6rem 0.45rem;
           box-shadow: 0 6px 18px rgba(0,0,0,0.14); }
 .bubble .head { font-size: 0.72rem; color: #8a7433; margin-bottom: 0.15rem; }
-.bubble p { margin: 0.25rem 0; }
-.bubble code { display: block; font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; color: #555;
-               background: #f6f1df; border-radius: 3px; padding: 0.05rem 0.3rem; margin: 0.15rem 0; }
 .leader { position: absolute; z-index: 1; height: 0; border-top: 1px dotted #c9a73a; pointer-events: none; }
 .bubble[hidden], .leader[hidden] { display: none; }
-.bubble code { display: block; }
 header .switch { font: inherit; font-size: 0.78rem; padding: 0.05rem 0.45rem; border: 1px solid #c9b46a; border-radius: 10px;
                  background: #fffdf4; color: #6b5400; cursor: pointer; }
 header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9cf; color: #444; }
