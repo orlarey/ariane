@@ -19,6 +19,23 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(clean_comment("//-------\n// constructors\n//-------"), "constructors")
         self.assertEqual(clean_comment("/// A power of two constants"), "A power of two constants")
 
+    def test_the_last_block_is_the_one_of_the_declaration(self):
+        self.assertEqual(clean_comment("/**\n * Access a delayed signal.\n */\n/** Raw access. */\n/**\n * Census of the reads,\n * per signal.\n */"),
+                         "Census of the reads,\nper signal.")
+        self.assertEqual(clean_comment("/* HELPERS */\n/** The number of cycles. */"), "The number of cycles.")
+        # // lines in a row are one block; a /* */ next to them is another, on either side
+        self.assertEqual(clean_comment("// Collect the leaves\n    // of a tree.\n/** The primitive. */"), "The primitive.")
+        self.assertEqual(clean_comment("/** A graph. */\n// The order of its nodes,\n\t// by serial."), "The order of its nodes,\nby serial.")
+
+    def test_a_decoration_is_not_the_last_block(self):
+        self.assertEqual(clean_comment("/*****/\n/* Signals */\n/*****/"), "Signals")
+        self.assertEqual(clean_comment("/** Compile a list. */\n////////////"), "Compile a list.")
+        self.assertEqual(clean_comment("/*****/\n//-----"), "")
+
+    def test_markers_within_a_block_do_not_cut_it(self):
+        self.assertEqual(clean_comment("/**\n * See http://faust.grame.fr\n * // kept\n */"), "See http://faust.grame.fr\n// kept")
+        self.assertEqual(clean_comment("// matches src/*.dsp\n// and lib/*.lib */"), "matches src/*.dsp\nand lib/*.lib")
+
     def test_pourquoi_needs_three_words(self):
         self.assertFalse(has_pourquoi("accessors"))
         self.assertFalse(has_pourquoi("Foreign variables"))

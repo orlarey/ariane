@@ -136,7 +136,10 @@ le comment, ce sont les lignes.
 
 Le **pourquoi** ne peut pas être extrait du code. Il est écrit, par un humain ou par une session,
 dans le commentaire qui précède la fonction ou la partie de fonction ; en anglais, comme tous les
-commentaires des sources. L'outil l'affiche ; il ne l'invente pas.
+commentaires des sources. L'outil l'affiche ; il ne l'invente pas. Quand plusieurs blocs de
+commentaire se suivent au-dessus d'une déclaration, le sien est le dernier qui a du texte, celui qui
+la touche : les autres sont des titres de section, ou des commentaires restés là d'une autre fonction.
+Un bloc est un `/* … */`, ou une suite de lignes `//`.
 
 D'où un principe, qui vient de [LA-CONFIANCE.md](https://github.com/orlarey/faust-migration/blob/main/LA-CONFIANCE.md) : **ce qui peut être mesuré
 est mesuré, ce qui doit être écrit est écrit dans le code**. La structure du déroulé, les ordres,

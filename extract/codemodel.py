@@ -77,8 +77,20 @@ def read_infrastructure(path):
     return prefixes
 
 
+# A block of comment: one /* */, or a run of // lines.
+COMMENT_BLOCK = re.compile(r"/\*.*?\*/|//[^\n]*(?:\n[ \t]*//[^\n]*)*", re.S)
+
+
 def clean_comment(raw):
-    """The text of a comment, without its markers and decorations."""
+    """The text of the comment of a declaration. libclang gives as one the blocks that
+    follow each other above it; its own is the last one that has a text, the one that
+    touches it: the others are titles of sections, or were left there by another one."""
+    texts = [t for t in map(clean_block, COMMENT_BLOCK.findall(raw) or [raw]) if t]
+    return texts[-1] if texts else ""
+
+
+def clean_block(raw):
+    """The text of a block of comment, without its markers and decorations."""
     lines = []
     for line in raw.splitlines():
         s = line.strip()

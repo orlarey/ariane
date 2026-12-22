@@ -81,11 +81,12 @@ champs (nom, type tel qu'il est écrit, ligne) et ses méthodes ; les variables 
 les typedefs, les énumérations et leurs constantes, les macros ; et, pour chaque fichier du projet,
 tous les noms que libclang résout en une déclaration du projet, avec ce qu'ils désignent, marqués
 écrits quand le texte les affecte (`=`, affectation composée, `++`, `--`). Rien n'y est déduit. Le
-modèle (`ariane-model/3`) en garde la tranche, fermée par les noms : les fonctions atteintes depuis
-l'entrée, puis le texte de la définition de tout ce qu'un texte gardé nomme (fonctions hors de la
-tranche ou de l'infrastructure, classes et leurs bases, typedefs, énumérations, variables
-globales, macros), les lignes de chaque fichier écrites une fois, et pour chaque champ les
-fonctions de la tranche qui l'écrivent et celles qui le lisent. Le juge `tests/liens.py` vérifie
+modèle (`ariane-model/3`) ne garde d'un commentaire que son dernier bloc qui a du texte, celui qui
+touche la déclaration. Il garde de l'index la tranche, fermée par les noms : les fonctions atteintes
+depuis l'entrée, puis le texte de la définition de tout ce qu'un texte gardé nomme (fonctions hors
+de la tranche ou de l'infrastructure, classes et leurs bases, typedefs, énumérations, variables
+globales, macros), les lignes de chaque fichier écrites une fois, et pour chaque champ les fonctions
+de la tranche qui l'écrivent et celles qui le lisent. Le juge `tests/liens.py` vérifie
 que chaque nom de ces textes mène bien à sa définition :
 
 ```bash
