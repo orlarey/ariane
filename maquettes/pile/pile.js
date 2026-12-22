@@ -51,6 +51,10 @@
 // calls down to a depth limit. Every state is kept, so any move is undone
 // exactly, and the trail is a time line one can click.
 //
+// The slash key searches a name: every name the model defines, but the locals. The
+// one taken opens, in one move in time, the cards of its shortest way from the
+// entry, with its own at the front; a card open already on that way is taken again.
+//
 // Every name is a link (ariane-model/3): a name that libclang resolves leads to
 // the definition of what it names, the same wherever it is written, in a body
 // or in a declaration. The name of a call of the walk goes into it (Enter); any
@@ -124,6 +128,12 @@
       return null;
     };
     for (const list of [F, C, V, T, E, X]) for (const r of list) if (!r.x) { const x = text(r); if (x) r.x = x; }
+  }
+  // What the code leaves without a name, clang calls by its place: the file and the
+  // line are enough.
+  const unnamed = (q) => q.replace(/\((?:unnamed|anonymous)(?: \w+)? at (?:[^():]*\/)?([^():\/]+):(\d+):\d+\)/g, "(sans nom, $1 l. $2)");
+  for (const [list, key] of [[C, "q"], [T, "q"], [E, "q"], [F, "q"], [FD, "t"], [V, "t"]]) {
+    for (const r of list) if (typeof r[key] === "string" && r[key].includes(" at ")) r[key] = unnamed(r[key]);
   }
   // A card shows a unit: a function (its rank in F), or a declaration (from
   // F.length on): a class, whose steps are its fields; and with ariane-model/3 a
@@ -420,7 +430,8 @@
   // A card closed, with the cards opened from it. If the front was among them, the
   // front goes back to the card it was opened from: on the line of the call, the
   // call marked as walked; on the field it was opened from, in a data card; on the
-  // name followed, marked, for a card opened by a name.
+  // name followed, marked, for a card opened by a name; where it was read, for the
+  // class of a method, opened by the search.
   function close(id) {
     const S = cur(), f = get(id);
     if (!f || f.parent === null) { nudge(); return false; }
@@ -428,7 +439,7 @@
     const frames = S.frames.filter((g) => !gone.has(g.id));
     if (!gone.has(S.front)) return commit(state(frames, S.front));
     const p = get(f.parent), k = steps(p.fn).indexOf(f.via);
-    const back = isRef(f.via) ? with_(p, { line: f.via.off, ref: f.via.i })
+    const back = f.via === null ? p : isRef(f.via) ? with_(p, { line: f.via.off, ref: f.via.i })
       : with_(p, { cursor: k < 0 ? p.cursor : k, done: !isData(p.fn), line: null, ref: null });
     return commit(state(frames.map((g) => (g.id === p.id ? back : g)), p.id));
   }
@@ -635,8 +646,12 @@
       markCursor();
       return true;
     }
-    const rec = U(d.u), ss = steps(d.u);
-    let cursor = 0, line = d.line - rec.l;
+    return openCard(f, with_(f, { line: r.off, ref: r.i }), r, d.u, openedBy(r, d, f.fn));
+  }
+  // Where the card of the definition d is read: its cursor, its line.
+  function readAt(d) {
+    const ss = steps(d.u);
+    let cursor = 0, line = d.line - U(d.u).l;
     if (d.field !== undefined) {
       cursor = Math.max(0, ss.findIndex((s) => s.d === d.field));
       line = null;
@@ -644,9 +659,12 @@
       cursor = ss.findIndex((s) => s.l >= d.line);
       if (cursor < 0) cursor = lastStep(d.u);
     }
-    const extra = { cursor, line, how: nameHow(r) + ", l. " + r.l + " de " + U(f.fn).q };
-    if (!isData(d.u)) Object.assign(extra, { dyn: F[d.u].k === undefined ? null : F[d.u].k, sure: false });
-    return openCard(f, with_(f, { line: r.off, ref: r.i }), r, d.u, extra);
+    return { cursor, line };
+  }
+  // The card of the definition d, opened by the name r of the text u.
+  function openedBy(r, d, u) {
+    const extra = Object.assign(readAt(d), { how: nameHow(r) + ", l. " + r.l + " de " + U(u).q });
+    return isData(d.u) ? extra : Object.assign(extra, { dyn: F[d.u].k === undefined ? null : F[d.u].k, sure: false });
   }
   // In a data card, Enter on a field whose type is a class of the model: its card.
   function openType(f, k) {
@@ -717,6 +735,201 @@
     offer("Liens de la ligne " + (U(f.fn).l + readingIndex(f)), "Choisir où aller (1–9, ↑ ↓ et Entrée ; Échap annule).",
       items.map(linkLabel), items.map(linkName), (i) => takeLink(items[i]));
     return false;
+  }
+
+  // ---- the search of a name -------------------------------------------------------------------
+  // What can be found: every name the model defines, but the locals. One that has
+  // its card: a function, a class, a typedef, an enumeration, a global variable, a
+  // macro (u: its unit). One written in the card of another: a field, a constant,
+  // a method without a body (u: that card; key: its kind and rank, as names give them).
+  let index = null;
+  function searchIndex() {
+    if (index) return index;
+    const out = [], add = (name, sort, u, key, l) => { if (U(u) && U(u).x) out.push({ name, low: name.toLowerCase(), sort, u, key, l }); };
+    F.forEach((rec, i) => add(rec.q, rec.o === 2 ? "fonction de l'infrastructure" : rec.o === 1 ? "fonction hors de la tranche" : "fonction", i, null, rec.l));
+    D.forEach(({ sort, rec }, i) => add(rec.q, sort, NF + i, null, rec.l));
+    const inside = (kind, list, name, sort, unit) => list.forEach((x, i) => { if (unit(x) !== undefined) add(name(x), sort(x), unit(x), KINDS.indexOf(kind) + ":" + i, x.l); });
+    if (first.has("classe")) {
+      inside("field", FD, (x) => C[x.k].q + "::" + x.n, (x) => "champ : " + x.t, (x) => classUnit(x.k));
+      inside("method", G, (x) => C[x.k].q + "::" + x.n, () => "méthode déclarée sans corps", (x) => classUnit(x.k));
+    }
+    if (first.has("énumération")) inside("const", KS, (x) => x.n, (x) => "constante de " + E[x.e].q, (x) => unitOf("énumération", x.e));
+    return (index = out);
+  }
+  // The shortest ways from the entry. By calls: from a card to the ones Enter can
+  // open from it, as resolve says; the state of a card counts its class when it is
+  // sure, for it decides its virtual calls. A method that no such way reaches (on
+  // all of them the class known runs another) is reached all the same, from the
+  // nearest of its calls, and its card says so. Then to what those calls do not
+  // reach, from the card nearest to the entry that names it, or calls it (a
+  // function out of the walk), or is a method of it (a class named nowhere). And
+  // for each name (kind and rank), the nearest card where it is written, and where.
+  let ways = null;
+  function waysFromEntry() {
+    if (ways) return ways;
+    const called = new Map(), named = new Map(), at = new Map();
+    const seen = new Set(), levels = [], others = [], ofMethod = (fn) => (F[fn].k === undefined ? null : F[fn].k);
+    const put = (table, c) => { (table[c.far] = table[c.far] || []).push(c); };
+    // The cards of a table, by their distance; what they open goes one further.
+    const spread = (table) => {
+      for (let far = 0; far < table.length; far++) {
+        for (const c of table[far] || []) {
+          const key = c.fn + (c.sure ? ":" + c.dyn : "");
+          if (seen.has(key) || (c.other && called.has(c.fn))) continue;
+          seen.add(key);
+          if (!called.has(c.fn)) { called.set(c.fn, c); (levels[far] = levels[far] || []).push(c.fn); }
+          for (const s of steps(c.fn)) {
+            const r = resolve(s, c), to = { far: far + 1, from: c, s };
+            if (!r.choices) put(table, Object.assign({ fn: r.fn, dyn: r.dyn, sure: r.sure }, to));
+            for (const fn of [].concat(s.t)) {
+              if (r.choices) put(table, Object.assign({ fn, dyn: ofMethod(fn), sure: true }, to));
+              else if (fn !== r.fn) put(others, Object.assign({ fn, dyn: ofMethod(fn), sure: true, other: true }, to));
+            }
+          }
+        }
+      }
+    };
+    spread([[{ fn: M.source.entry, dyn: null, sure: false, far: 0, from: null, s: null }]]);
+    spread(others);
+    for (let far = 0; far < levels.length; far++) {
+      for (const u of levels[far] || []) {
+        const reach = (v, by) => {
+          if (called.has(v) || named.has(v) || !U(v).x) return;
+          named.set(v, { u, by });
+          (levels[far + 1] = levels[far + 1] || []).push(v);
+        };
+        for (const r of namesOf(u)) {
+          if (KINDS[r.kind] === "local") continue;
+          const key = r.kind + ":" + r.target, d = at.has(key) ? null : defOf(r, u);
+          if (!d) continue;
+          at.set(key, { u, r });
+          reach(d.u, r);
+        }
+        if (isData(u)) continue;
+        for (const s of steps(u)) for (const v of [].concat(s.t)) reach(v, s);
+        if (F[u].k !== undefined && first.has("classe")) reach(classUnit(F[u].k), null);
+      }
+    }
+    return (ways = { called, named, at });
+  }
+  // The way to what is found, as the steps and the names to follow from the entry:
+  // [{ u: the card, by: the step or the name that opens it; null for the entry, and
+  // for the class of the method before it; other: a method that the class known does
+  // not run }]; and where the last one is read (read), if it is not a card that
+  // Enter opens.
+  function wayTo(x) {
+    const { called, named, at } = waysFromEntry();
+    const toCard = (u) => {
+      const out = [];
+      while (!called.has(u)) {
+        const n = named.get(u);
+        if (!n) return null;
+        out.unshift({ u, by: n.by });
+        u = n.u;
+      }
+      for (let c = called.get(u); c; c = c.from) out.unshift({ u: c.fn, by: c.s, other: !!c.other });
+      return out;
+    };
+    // Written in the card of another: by its name, from the nearest text that names it.
+    const n = x.key && at.get(x.key), other = n && n.u !== x.u;
+    const near = toCard(other ? n.u : x.u), cards = near && other ? near.concat([{ u: x.u, by: n.r }]) : near;
+    if (!cards) return { cards, read: null };
+    const last = cards[cards.length - 1].by;
+    if (!x.key) return { cards, read: cards.length === 1 || (last && !isRef(last)) ? null : readAt({ u: x.u, line: x.l }) };
+    const [kind, target] = x.key.split(":").map(Number);
+    return { cards, read: readAt(defOf({ kind, target }, x.u)) };
+  }
+  // The cards of a way opened from the entry, in one move: each as Enter opens it,
+  // or brought back if it is open from there already; the other cards stay open.
+  // The last one at the front, read at the definition asked.
+  function openWay({ cards: way, read }) {
+    const S = cur();
+    if (!way) { nudge(); return false; }
+    let frames = S.frames.slice(), f = frames.find((g) => g.parent === null);
+    const put = (g) => { frames = frames.map((h) => (h.id === g.id ? g : h)); return g; };
+    way.slice(1).forEach(({ u, by }) => {
+      let extra;
+      if (by === null) extra = { line: 0, how: "la classe de " + F[f.fn].q };
+      else if (isRef(by)) {
+        if (f.line !== by.off || f.ref !== by.i) f = put(with_(f, { line: by.off, ref: by.i }));
+        extra = openedBy(by, defOf(by, f.fn), f.fn);
+      } else {
+        const k = steps(f.fn).indexOf(by);
+        let r = resolve(by, f);
+        if (r.choices || r.fn !== u) {
+          r = { fn: u, dyn: F[u].k === undefined ? null : F[u].k, sure: true, how: "méthode choisie par la recherche, parmi " + by.t.length
+            + (r.choices ? "" : " : un " + C[f.dyn].q + ", l'objet de ce chemin, en exécute une autre") };
+        }
+        if (k !== f.cursor || f.done || f.line !== null) f = put(at(f, k));
+        extra = { dyn: r.dyn, sure: r.sure, how: r.how };
+      }
+      let c = frames.find((g) => g.parent === f.id && g.via === by && g.fn === u);
+      if (!c) { c = frame(u, Object.assign({ via: by, parent: f.id }, extra)); frames.push(c); }
+      f = c;
+    });
+    if (read && (f.cursor !== read.cursor || f.line !== read.line || f.ref !== null)) f = put(with_(at(f, read.cursor), { line: read.line }));
+    const next = state(frames, f.id);
+    if (signature(next) === signature(S)) { reading = null; render(); return true; }      // there already
+    return commit(next);
+  }
+  // The names that hold every word typed, whatever the case: first those whose
+  // own name (without its class) is what is typed, then begins with it, then
+  // holds it; the functions of the walk first, then the nearest, then by name.
+  function find(text) {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const { called } = waysFromEntry(), out = [];
+    for (const x of searchIndex()) {
+      if (!words.every((w) => x.low.includes(w))) continue;
+      const own = x.low.slice(x.low.lastIndexOf("::") + 1).replace(/^:/, "");
+      const rank = Math.max(...words.map((w) => (own === w || x.low === w ? 0 : own.startsWith(w) ? 1 : own.includes(w) ? 2 : 3)));
+      out.push({ x, rank, off: x.key || !called.has(x.u) ? 1 : 0, far: called.has(x.u) ? called.get(x.u).far : Infinity });
+    }
+    return out.sort((a, b) => a.rank - b.rank || a.off - b.off || (a.far === b.far ? 0 : a.far - b.far)
+      || (a.x.name < b.x.name ? -1 : a.x.name > b.x.name ? 1 : a.x.l - b.x.l)).map((o) => o.x);
+  }
+  // The panel: what is typed, the names found (SHOWN at most), the way to the one selected.
+  const SHOWN = 60;
+  let searching = null;            // { found, at: the one selected } while the panel is open
+  function openSearch() {
+    stop();
+    const input = el("input", { type: "text", spellcheck: "false", autocomplete: "off", "aria-label": "une partie du nom", placeholder: "une partie du nom, ou plusieurs" });
+    $("search").replaceChildren(el("h2", {}, "Chercher un nom"), input, el("p", { class: "note" }), el("ol", {}), el("p", { class: "path" }));
+    $("search").hidden = false;
+    searching = { found: [], at: 0 };
+    input.addEventListener("input", () => showFound(input.value));
+    showFound("");
+    input.focus();
+  }
+  function closeSearch() { searching = null; $("search").hidden = true; $("search").replaceChildren(); }
+  function showFound(text) {
+    const found = find(text), box = $("search"), n = found.length;
+    searching = { found: found.slice(0, SHOWN), at: 0 };
+    box.querySelector(".note").textContent = !text.trim()
+      ? "Fonctions, classes, champs, types, constantes, macros, variables globales. Entrée ouvre les cartes du plus court chemin depuis " + F[M.source.entry].q + " ; Échap ferme."
+      : n === 0 ? "Aucun nom du modèle ne contient « " + text.trim() + " »."
+        : n + (n > 1 ? " noms" : " nom") + (n > SHOWN ? ", les " + SHOWN + " premiers" : "") + " : ↑ ↓ et Entrée, ou un clic.";
+    box.querySelector("ol").replaceChildren(...searching.found.map((x, i) => {
+      const way = wayTo(x).cards;
+      return el("li", { onclick: () => takeFound(i) }, el("b", {}, x.name),
+        el("span", { class: "sort" }, x.sort + (M.files && U(x.u).f !== undefined ? " · " + M.files[U(x.u).f] + ", l. " + x.l : "")),
+        el("span", { class: "cards" }, way ? way.length + (way.length > 1 ? " cartes" : " carte") : "aucun chemin"));
+    }));
+    selectFound(0);
+  }
+  function selectFound(i) {
+    const items = [...$("search").querySelectorAll("li")];
+    if (items.length) searching.at = (i + items.length) % items.length;
+    items.forEach((li, j) => li.classList.toggle("selected", j === searching.at));
+    if (items.length) items[searching.at].scrollIntoView({ block: "nearest" });
+    const x = searching.found[searching.at], way = x && wayTo(x).cards;
+    $("search").querySelector(".path").textContent = way ? way.map(({ u }) => U(u).q).join(" › ") : "";
+  }
+  function takeFound(i) {
+    const x = searching.found[i];
+    if (!x) { nudge(); return false; }
+    closeSearch();
+    return openWay(wayTo(x));
   }
 
   // ---- playing the walk by itself ----------------------------------------------------------
@@ -987,7 +1200,7 @@
         c.el.querySelector(".title").title = "glisser : déplacer cette carte seule (Maj : toute sa pile) ; "
           + "la ramener sur la bande de la pile d'où elle vient l'y remet à sa place";
         const close = c.el.querySelector(".close"), opened = subtree(S, id).size - 1;
-        const backTo = f.parent === null ? "" : isRef(f.via) ? ", sur la ligne qui la nomme"
+        const backTo = f.parent === null || f.via === null ? "" : isRef(f.via) ? ", sur la ligne qui la nomme"
           : isData(get(f.parent).fn) ? ", sur le champ" : ", sur la ligne de l'appel";
         close.title = f.parent === null ? "" : "Fermer cette carte" + (opened ? " et les " + opened + " cartes ouvertes depuis elle" : "")
           + (thread.has(id) ? " : revenir à " + U(get(f.parent).fn).q + backTo + (id === S.front ? " (Échap)" : "") : "");
@@ -1738,11 +1951,19 @@
 
   // ---- keys and gamepad ---------------------------------------------------------------------------
   $("bubbles").addEventListener("click", (e) => { e.currentTarget.blur(); toggleBubbles(); });
+  $("find").addEventListener("click", (e) => { e.currentTarget.blur(); if (!choosing) command("find"); });
+  document.addEventListener("pointerdown", (e) => { if (searching && !e.target.closest("#search")) closeSearch(); }, true);
   $("tidy").addEventListener("click", (e) => { e.currentTarget.blur(); tidy(); });
   // One command, from the keyboard or the gamepad. While a virtual call waits for
   // its method, up and down go through the methods, open takes one, close gives
   // up, back and forward in time give up too; the rest waits.
   function command(name) {
+    if (searching) {               // the search is open: the arrows are its own
+      if (name === "close") closeSearch();
+      else if (name === "up" || name === "down") selectFound(searching.at + (name === "down" ? 1 : -1));
+      else if (name === "open") takeFound(searching.at);
+      return;
+    }
     if (choosing) {
       const items = [...$("chooser").querySelectorAll("li")];
       if (name === "close") closeChooser();
@@ -1760,13 +1981,19 @@
       "step left": () => step(-1), "step right": () => step(1),
       open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
-      bubbles: toggleBubbles, tidy,
+      bubbles: toggleBubbles, tidy, find: openSearch,
     };
     moves[name]();
   }
   const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
-                 " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy" };
+                 " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy", "/": "find" };
   document.addEventListener("keydown", (e) => {
+    // The search is open: up, down, Enter and Escape are its own, the rest is typed.
+    if (searching) {
+      const name = { ArrowUp: "up", ArrowDown: "down", Enter: "open", Escape: "close" }[e.key];
+      if (name && !e.isComposing) { e.preventDefault(); command(name); }
+      return;
+    }
     // Cmd+Z, Ctrl+Z: back in time; with Shift, forward. By the letter, whatever the keyboard.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
@@ -1837,12 +2064,22 @@
       const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
       return { front: rank.get(S.front), frames: S.frames.map((f) => ({ fn: U(f.fn).q, data: isData(f.fn),
                                                                         parent: f.parent === null ? null : rank.get(f.parent),
+                                                                        via: f.parent === null ? null : viaRank(get(f.parent).fn, f.via),
                                                                         cursor: f.cursor, done: f.done })) };
     },
     signature: () => signature(cur()),
     cursorStep: () => { const f = top(), s = steps(f.fn)[f.cursor]; return s ? s.n : null; },
     stepTo: (name) => { const f = top(), i = steps(f.fn).findIndex((s) => s.n === name); if (i >= 0) commit(change(cur(), at(f, i))); return i; },
     choosing: () => (choosing ? choosing.slice() : null),
+    // The search: what is shown (null when it is closed); what a text finds, each
+    // with its way from the entry; the i-th thing that can be found, its way ([card,
+    // sort, how it is opened: a step, a name, or null, its rank in the card before,
+    // the unit, whether the class known runs another method]), and that way opened.
+    search: () => (searching ? { found: searching.found.map((x) => x.name), at: searching.at,
+                                 path: $("search").querySelector(".path").textContent, note: $("search").querySelector(".note").textContent } : null),
+    findable: () => searchIndex().map((x) => ({ name: x.name, sort: x.sort, card: U(x.u).q, l: x.l, key: x.key, off: !x.key && !isData(x.u) && !!F[x.u].o })),
+    way: (i) => { const w = wayTo(searchIndex()[i]).cards; return w && w.map(({ u, by, other }, j) => [U(u).q, sortOf(u), by && (isRef(by) ? "name" : "step"), by && viaRank(w[j - 1].u, by), u, !!other]); },
+    goTo: (i) => openWay(wayTo(searchIndex()[i])),
     choose: (i) => (choosing && i < choosing.length ? take(i) : false),
     time: () => ({ now, length: times.length }),
     tidy,

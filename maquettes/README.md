@@ -92,6 +92,27 @@ d'une variable globale, d'une macro. Une locale ou un paramètre, ou un nom à s
 mène dans la carte elle-même : la lecture va à la ligne de sa déclaration, sans mouvement dans le
 temps.
 
+**Chercher un nom.** `/` (ou « chercher un nom » dans l'en-tête) ouvre la recherche. On tape une
+partie du nom, sans souci des majuscules ; plusieurs mots doivent tous y être. Elle trouve tout nom
+que le modèle définit, sauf les locales et les paramètres : fonctions, classes, champs, méthodes
+déclarées sans corps, typedefs, énumérations et leurs constantes, variables globales, macros. Elle ne
+cherche ni dans le code ni dans les commentaires. Viennent d'abord les noms qui sont ce qu'on a tapé,
+puis ceux qui commencent par lui, puis ceux qui le contiennent ; à égalité, les fonctions du parcours,
+de la plus proche de l'entrée à la plus lointaine. Chaque nom dit sa sorte, son fichier, sa ligne, et
+le nombre de cartes de son chemin ; le chemin du nom choisi est écrit sous la liste. ↑ ↓ choisissent,
+Entrée ou un clic ouvre, Échap ou un clic ailleurs ferme, sans rien changer.
+
+Ouvrir un nom ouvre toutes les cartes du plus court chemin depuis l'entrée, posées l'une sur l'autre,
+la sienne au front, comme si l'on était entré dans chaque appel l'un après l'autre : une carte déjà
+ouverte sur ce chemin est reprise, les autres chemins restent ouverts. C'est un seul mouvement dans le
+temps : ⌘Z le défait d'un coup. Le chemin suit les appels, avec la règle d'Entrée pour les appels
+virtuels : la classe de l'objet quand elle est connue, sinon la méthode qui mène au nom, et sa carte
+dit « méthode choisie par la recherche ». Si, sur tous les chemins, la classe connue exécute une autre
+méthode, la carte s'ouvre depuis l'appel le plus proche et le dit. Ce qu'aucun pas n'atteint (une
+déclaration, une fonction hors de la tranche) s'ouvre depuis la carte la plus proche de l'entrée qui
+le nomme ou l'appelle ; une classe que rien ne nomme, depuis la carte d'une de ses méthodes. Tout nom
+que la recherche trouve a donc un chemin.
+
 Une carte de déclaration dit sa sorte dans sa bande (classe, typedef, énumération, variable
 globale, macro) ; ses lignes sont la déclaration (754 lignes pour la classe `global`). Dans une
 carte de classe, le curseur est sur un champ : celui qu'on a nommé, ou le premier ; ↑ ↓ vont de
@@ -120,6 +141,7 @@ dans l'ordre où elles y ont été posées, la dernière dessus.
 | :--- | :--- | :--- |
 | Entrée sur un appel, depuis le front a | on ouvre c depuis a, et c devient le front ; si la carte de cet appel est déjà ouverte depuis a, sur un autre chemin, c'est elle qui revient au front | c se pose sur a, dans la pile de a |
 | Entrée sur un nom, Maj+Entrée, ou un clic sur un nom, depuis le front a | on ouvre depuis a la carte d de sa définition, et d devient le front (une locale : la lecture va à sa ligne, dans a) ; de même, depuis une carte de classe, une fonction qui écrit ou lit le champ | d se pose sur a |
+| Entrée sur un nom trouvé par la recherche | on ouvre depuis l'entrée les cartes de son plus court chemin qui ne le sont pas, en un seul mouvement ; la dernière devient le front | chacune se pose sur celle d'où on l'ouvre |
 | clic sur une carte b | b devient le front ; rien n'est fermé | b passe sur le dessus de sa pile, et sa pile devant les autres |
 | Échap, ou la croix du front c | c est fermée, avec les cartes ouvertes depuis elle ; le front revient à son parent, sur la ligne de l'appel, l'appel parcouru (sur le champ, dans une carte de classe ; sur le nom, pour une carte ouverte par un nom) | les cartes fermées quittent la table |
 | la croix d'une autre carte | elle est fermée, avec les cartes ouvertes depuis elle | de même |
@@ -198,6 +220,7 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | lecture automatique | Espace | Start |
 | profondeur de la lecture automatique | + et − | LB et RB |
 | choisir la méthode d'un appel virtuel, ou un lien de la ligne | 1 à 9, ou ↑ ↓ et Entrée ; Échap y renonce | croix en haut, en bas, et A ; B y renonce |
+| chercher un nom, et ouvrir le chemin qui y mène | / ; ↑ ↓ et Entrée ; Échap y renonce | — |
 | commentaires en bulles ou dans le code | B | — |
 | amener une carte au front | un clic sur la carte | — |
 | mettre une pile, ou le parcours, au premier plan | appuyer dessus | — |
@@ -256,6 +279,14 @@ choix ; quatre cartes au plus, puis six, puis huit s'il le faut ; six pour les c
 elle l'a. Ses vérifications se comptent depuis cette carte et non depuis l'entrée. Si le juge ne
 trouve pas de telle carte, il compte un échec qui le dit et passe au scénario suivant.
 
+La recherche d'abord : chaque nom qu'on peut chercher a un chemin depuis l'entrée ; chaque
+carte d'un chemin s'ouvre depuis la précédente par un appel ou un nom que le modèle y met (ou en est la
+classe) ; aucun appel du modèle ne rend un chemin plus court ; des noms de chaque sorte, ouverts,
+donnent les cartes de leur chemin en un mouvement, lus à leur définition, sans fermer les autres ni en
+ouvrir deux fois, et ⌘Z défait tout d'un coup ; au clavier, les lettres sont tapées et les flèches
+choisissent sans que la carte bouge, la liste a exactement les noms qui contiennent les mots, dans
+l'ordre dit, et Entrée, un clic, Échap et un clic ailleurs font ce qu'ils disent.
+
 Un scénario vérifie plusieurs chemins à la fois, à partir d'un chemin de six cartes dont la troisième
 a encore un appel après celui qui a ouvert la quatrième : une carte sortie de sa pile, amenée au
 front, une carte ouverte depuis elle et posée sur elle pendant que les cartes de l'autre chemin
@@ -294,7 +325,8 @@ manette fait de même. Enfin, aucun commentaire n'est perdu quand on les met à 
 de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a est marquée, la
 bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une longue lecture
 automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
-raccourcit les deux parcours. `SCENES=0` laisse les scénarios, `WALK=0 TICKS=0` les parcours : les
+raccourcit les deux parcours. `SCENES=0` laisse les scénarios, `SCENES=search` ne garde que celui de
+la recherche, `SCENES=others` que les autres, `WALK=0 TICKS=0` laisse les parcours : les
 parties, indépendantes, peuvent être lancées en même temps. Sur chaque carte du parcours au hasard,
 les arrêts de ← → sont comparés aux liens dessinés, sauf les locales et les noms à leur propre
 définition.

@@ -194,6 +194,18 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 .overlay li.selected { background: var(--cursor); }
 .overlay li .why { display: block; }
 .overlay .note { color: var(--muted); font-size: 0.8rem; }
+/* the search of a name */
+#search input { width: 100%; box-sizing: border-box; font: inherit; font-size: 1rem; padding: 0.35rem 0.5rem;
+                border: 1px solid var(--line); border-radius: 6px; }
+#search { display: flex; flex-direction: column; overflow: hidden; width: 46rem; }
+#search[hidden] { display: none; }
+#search ol { list-style: none; padding: 0; overflow-y: auto; min-height: 0; }
+#search li { display: flex; gap: 0.6rem; align-items: baseline; }
+#search li b { overflow-wrap: anywhere; }
+#search li .sort { color: var(--muted); font-size: 0.78rem; flex: 1; }
+#search li .cards { color: #6b5400; font-size: 0.78rem; white-space: nowrap; }
+#search .path { font-size: 0.8rem; margin: 0.3rem 0 0; overflow-wrap: anywhere; }
+#search .path:empty { display: none; }
 .nudge { animation: nudge 160ms; }
 @keyframes nudge { 33% { transform: translateX(4px); } 66% { transform: translateX(-4px); } }
 

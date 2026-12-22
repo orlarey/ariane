@@ -476,7 +476,9 @@ Le marqueur suivant
 
 La recherche
 :   « / » ouvre la recherche : un nom de fonction ou de phase, ou un mot d'un pourquoi. On saute
-    au résultat choisi.
+    au résultat choisi. Dans la table à cartes, elle porte sur les noms que le modèle définit (sauf
+    les locales), et ouvre d'un seul mouvement les cartes du plus court chemin depuis l'entrée : le
+    résultat arrive avec ce qui y mène.
 
 Le clic
 :   un clic sur un pas du paysage, du plan ou de la carte y saute.

@@ -47,6 +47,12 @@
 // it undone and replayed. No post-it of the line: a bubble holds comments only;
 // the post-it at the top of a card is its comment alone, or nothing; the band
 // names the file; a card is as wide as 120 columns of code, or the table.
+// The search (/): every name the model defines, but the locals, has a way from the
+// entry; each card of a way opened by a call or a name of the one before it (or
+// the class of a method), and no call makes a way shorter; the names listed are
+// those that hold the words typed, in order; while it is open the arrows and the
+// letters are its own; a name taken opens its way in one move, undone at once, the
+// cards open already taken again and the others left open; taken again, nothing moves.
 // The scenarios after the walks assume nothing of the entry: each starts from a
 // card found from it, down its calls in the order of the text (the first method
 // at a choice), the first that has what the scenario needs, and counts from that
@@ -60,9 +66,10 @@
 const { chromium } = require("playwright");
 const path = require("path");
 // WALK and TICKS shorten the random walk and the automatic walk (600, 1500).
-// SCENES=0 leaves the scenarios out, WALK=0 TICKS=0 the walks: the two parts can
-// then be run side by side.
-const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500), SCENES = process.env.SCENES !== "0";
+// SCENES=0 leaves the scenarios out, SCENES=search runs that of the search alone,
+// SCENES=others all but it; WALK=0 TICKS=0 leaves the walks out: the parts can then
+// be run side by side.
+const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500), SCENES = process.env.SCENES !== "0", PART = process.env.SCENES;
 
 (async () => {
   const file = process.argv[2];
@@ -676,6 +683,183 @@ const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS |
     process.exit(failures || errors.length ? 1 : 0);
   };
   if (!SCENES) return finish();
+
+  // The search of a name.
+  const searchScene = async () => {
+    await page.reload();
+    await ready();
+    // Every thing that can be found has a way; every card of a way is opened from
+    // the one before it, as the model says; and no call makes a way shorter.
+    const facts = await ev(() => {
+      const m = window.maquette, M = typeof ARIANE_EMBEDDED_MODEL === "undefined" ? null : ARIANE_EMBEDDED_MODEL;
+      const things = m.findable(), F = M && M.functions, calls = F && F.map((f) => f.s.filter((s) => s.t !== undefined));
+      const bad = { none: [], ends: [], hop: [], longer: [] }, size = new Map(), byClass = [], chosen = [];
+      const other = new Set();                     // the functions whose way takes a method that the class known does not run
+      let hops = 0, longest = 0, edges = 0;
+      things.forEach((x, i) => {
+        const w = m.way(i);
+        if (!w) { bad.none.push(x.name); return; }
+        longest = Math.max(longest, w.length);
+        if (w[0][2] !== null || w[0][0] !== m.state()[0].fn || w[w.length - 1][0] !== x.card) bad.ends.push(x.name);
+        for (let j = 1; j < w.length; j++) {
+          const [, sort, by, k, u] = w[j], [, before, , , p] = w[j - 1];
+          hops++;
+          if (by === null) { byClass.push(i); if (sort !== "classe" || before !== "fonction") bad.hop.push(x.name); }
+          else if (by === "step" && F) {
+            const s = before === "fonction" && calls[p][k];
+            if (!s || ![].concat(s.t).includes(u)) bad.hop.push(x.name);
+            else if (Array.isArray(s.t)) chosen.push(i);
+          }
+        }
+        if (x.key === null && x.sort.startsWith("fonction")) size.set(w[w.length - 1][4], w.length);
+        if (x.key === null && w.some((c) => c[5])) other.add(w[w.length - 1][4]);
+      });
+      if (F) F.forEach((f, u) => {
+        if (f.o || other.has(u)) return;
+        for (const s of calls[u]) {
+          const t = [].concat(s.t).map((v) => size.get(v) <= size.get(u) + 1);
+          edges++;
+          // A virtual call on the object itself runs one method when its class is known.
+          // Such a method has no other way: the way to it is not compared.
+          if (!(Array.isArray(s.t) && s.s ? t.some(Boolean) : t.every(Boolean))) bad.longer.push(f.q + ":" + s.l);
+        }
+      });
+      return { things, bad, hops, longest, edges, others: other.size, byClass: byClass.slice(0, 400), chosen: chosen.slice(0, 400) };
+    });
+    const { things, bad } = facts;
+    check(things.length > 0 && bad.none.length === 0, `every name has a way from the entry (${bad.none.length} have none: ${bad.none.slice(0, 5)})`);
+    check(bad.ends.length === 0, `a way goes from the entry to the card of the name (${bad.ends.slice(0, 5)})`);
+    check(bad.hop.length === 0, `each card of a way opened from the one before it (${bad.hop.length}: ${bad.hop.slice(0, 5)})`);
+    check(bad.longer.length === 0, `no call makes a way shorter (${bad.longer.length}: ${bad.longer.slice(0, 5)})`);
+
+    // Names of every sort taken, as a click on the name found does, over cards left open.
+    const sorts = new Map();
+    things.forEach((x, i) => { const s = x.sort.split(/ : | de /)[0] + (x.off ? " hors" : ""); if (!sorts.has(s)) sorts.set(s, []); sorts.get(s).push(i); });
+    const some = (l) => l[Math.floor(random() * l.length)];
+    const taken = [];
+    for (const l of sorts.values()) for (let k = 0; k < 3; k++) taken.push(some(l));
+    for (const l of [facts.byClass, facts.chosen]) if (l.length) for (let k = 0; k < 4; k++) taken.push(some(l));
+    let opened = 0, again = 0;
+    for (let n = 0; n < taken.length; n++) {
+      const i = taken[n], x = things[i], what = `${x.name} (${x.sort}) taken`;
+      if (n % 6 === 0) while ((await ev(() => window.maquette.time())).now > 0) await ev(() => window.maquette.back());
+      const way = await ev((i) => window.maquette.way(i), i), a = await R(), T0 = await tree();
+      await ev((i) => window.maquette.goTo(i), i);
+      const b = await R(), T1 = await tree();
+      check(b.sig === a.sig ? b.t === a.t : b.t === a.t + 1, `${what}: one move (${a.t} -> ${b.t})`);
+      check(b.st.length === way.length && way.every(([fn, , by, k], j) => b.st[j].fn === fn && (j === 0 || (by === null ? b.st[j].via === -1 : String(b.st[j].via) === String(k)))),
+            `${what}: the cards of its way (${b.st.map((f) => f.fn)}; ${way.map((w) => w[0])})`);
+      check(T0.frames.every((f, j) => T1.frames[j].fn === f.fn && T1.frames[j].parent === f.parent), `${what}: the cards open stay open`);
+      check(new Set(T1.frames.map((f) => [f.parent, f.via, f.fn].join())).size === T1.frames.length, `${what}: no card opened twice from the same place`);
+      if (x.key || way[way.length - 1][2] !== "step") if (way.length > 1) check(b.rd.line === x.l, `${what}: read at its definition (l. ${b.rd.line}, ${x.l})`);
+      await layoutRight();
+      if (n % 5 === 0) { await namesRight(); await bandRight(); }
+      opened += T1.frames.length - T0.frames.length;
+      const c = await ev((i) => { window.maquette.goTo(i); return [window.maquette.signature(), window.maquette.time().now]; }, i);
+      check(c[0] === b.sig && c[1] === b.t, `${what} again: nothing moves`);
+      if (b.t > a.t) {
+        await ev(() => window.maquette.back());
+        check((await sig()) === a.sig, `${what}: undone at once`);
+        await ev(() => window.maquette.forward());
+        check((await sig()) === b.sig, `${what}: and done again`);
+      }
+      if (way[way.length - 1][2] === null && way.length > 1) {     // the class of a method: Escape, back to the method as it was
+        await page.keyboard.press("Escape");
+        const d = await R(), T2 = await tree();
+        check(d.st.length === way.length - 1 && T2.frames[T2.front].cursor === T1.frames[T1.frames[T1.front].parent].cursor && !d.st[d.st.length - 1].done,
+              `${what}: Escape, back to the method, as it was`);
+      }
+      again++;
+    }
+
+    // By the keys. While it is open, the letters are typed and the arrows choose: the card, the walk and the time stay.
+    await page.reload();
+    await ready();
+    const S = () => ev(() => { const s = window.maquette.search(); return s && Object.assign(s, { rows: [...document.querySelectorAll("#search li b")].map((b) => b.textContent),
+      selected: [...document.querySelectorAll("#search li")].findIndex((l) => l.classList.contains("selected")),
+      typing: document.activeElement === document.querySelector("#search input") }); });
+    const held = (name, text) => text.toLowerCase().split(" ").filter(Boolean).every((w) => name.toLowerCase().includes(w));
+    const rankOf = (name, w) => { const l = name.toLowerCase(), own = l.split("::").pop(); return own === w || l === w ? 0 : own.startsWith(w) ? 1 : own.includes(w) ? 2 : 3; };
+    const a = await R();
+    await page.keyboard.press("/");
+    let s = await S();
+    check(!!s && s.typing && s.rows.length === 0, "/: the search open, ready to be typed in, no name listed");
+    await page.keyboard.type("r b");
+    s = await S();
+    check(s && (await ev(() => window.maquette.bubbles())) && (await sig()) === a.sig, "the letters typed are not commands");
+    for (let k = 0; k < 5; k++) {
+      const own = some(things).name.split("::").pop(), at = Math.floor(random() * Math.max(1, own.length - 3));
+      const text = k === 0 ? own : k === 1 ? "sig fir" : own.slice(at, at + 3 + Math.floor(random() * 3)).toUpperCase();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type(text);
+      s = await S();
+      const want = things.filter((x) => held(x.name, text)), count = /^(\d+) nom/.exec(s.note);
+      check((want.length ? count && Number(count[1]) === want.length : s.note.startsWith("Aucun nom")) && s.rows.length === Math.min(want.length, 60),
+            `« ${text} »: ${want.length} names hold it (${s.note})`);
+      check(s.rows.every((r) => held(r, text)), `« ${text} »: every name listed holds it`);
+      if (!text.includes(" ")) {
+        const rk = s.rows.map((r) => rankOf(r, text.toLowerCase())), best = want.map((x) => rankOf(x.name, text.toLowerCase())).sort((p, q) => p - q);
+        check(rk.join() === best.slice(0, rk.length).join(), `« ${text} »: the names that are it, then those that begin with it, then the others (${rk.slice(0, 8)})`);
+      }
+    }
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("compile");
+    s = await S();
+    check(s.rows.length > 2 && s.selected === 0, `« compile »: names, the first selected (${s.rows.length})`);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    s = await S();
+    let b = await R();
+    check(s.selected === 1 && s.at === 1 && b.rd.line === a.rd.line && b.t === a.t && b.sig === a.sig, `down, down, up: the second name, the card unmoved (${s.selected})`);
+    check(s.path.split(" › ")[0] === a.st[0].fn && s.path.split(" › ").pop() === s.rows[1], `its way written below (${s.path})`);
+    await page.keyboard.press("Escape");
+    b = await R();
+    check((await S()) === null && b.sig === a.sig && b.t === a.t, "Escape: the search closed, and only it");
+    // The button, the same names, Enter: the way written, opened in one move.
+    await rest();
+    await page.click("#find");
+    await page.keyboard.type("compile");
+    await page.keyboard.press("ArrowDown");
+    let path = (await S()).path.split(" › ");
+    while (path.length === 1) {                      // not the entry, already at the front
+      await page.keyboard.press("ArrowDown");
+      path = (await S()).path.split(" › ");
+    }
+    await page.keyboard.press("Enter");
+    await settled();
+    b = await R();
+    check((await S()) === null && b.t === a.t + 1 && b.st.map((f) => f.fn).join() === path.join(), `Enter: its way opened in one move (${b.st.map((f) => f.fn)}; ${path}; ${a.t} -> ${b.t})`);
+    await layoutRight();
+    b = await press("Control+z");
+    check(b.sig === a.sig, "Ctrl+Z: undone at once");
+    // A name taken by a click; no name found, Enter does nothing; a press elsewhere closes the search.
+    await page.keyboard.press("/");
+    await page.keyboard.type("compile");
+    const row = await ev(() => {                     // one below the first, not the entry
+      const l = [...document.querySelectorAll("#search li")].slice(2).find((x) => x.querySelector(".cards").textContent !== "1 carte");
+      l.scrollIntoView({ block: "nearest" });
+      const r = l.getBoundingClientRect();
+      return { x: r.left + 20, y: r.top + 8, name: l.querySelector("b").textContent };
+    });
+    await page.mouse.click(row.x, row.y);
+    b = await R();
+    check((await S()) === null && b.st[b.st.length - 1].fn === row.name && b.t === a.t + 1, `a click on a name: ${row.name} (${b.st[b.st.length - 1].fn})`);
+    await settled();
+    await page.keyboard.press("/");
+    await page.keyboard.type("zzz no such name");
+    await page.keyboard.press("Enter");
+    s = await S();
+    const c = await R();
+    check(!!s && s.note.startsWith("Aucun nom") && c.sig === b.sig, `no name found: said, and Enter does nothing (${s && s.note})`);
+    await page.mouse.click(3, 3);
+    check((await S()) === null && (await sig()) === b.sig, "a press elsewhere: the search closed, and only it");
+    check(errors.length === 0, "no page error");
+    console.log(`search: ${things.length} names, each with its way (${facts.hops} cards opened from the one before, ${facts.longest} cards at most, ` +
+                `${facts.edges} calls that make none shorter, ${facts.others} cards by a method that the class known does not run); ${again} taken (${sorts.size} sorts), ${opened} cards opened`);
+  };
+  if (PART !== "others") await searchScene();
+  if (PART === "search") return finish();
 
   // A card to start a scenario from, found from the entry: back to the start of
   // the walk, then down the calls in the order of the text (the first method at
