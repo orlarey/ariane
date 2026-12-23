@@ -93,7 +93,7 @@ function judged(m, commands, settings, folder, at) {
   // The same commands, for a clang of this machine: the folders of the project at their place.
   fs.writeFileSync(list, JSON.stringify(commands.units.map((u) => ({ directory: root, file: path.join(root, u.file),
     arguments: ["clang++", ...u.args.map((a) => a.replace(/^(-I)?\/p(\/|$)/, (_, i) => (i || "") + root + "/")), "-c", path.join(root, u.file), "-o", "x.o"] }))));
-  if (spawnSync("python3", ["-I", "-c", "import clang.cindex"]).status !== 0) return null;
+  if (spawnSync("python3", ["-c", "import clang.cindex"], { cwd: HERE }).status !== 0) return null;
   const r = spawnSync("python3", [path.join(HERE, "../tests/liens.py"), "--model", file, "--compile-commands", list, "--root", root, ...(settings.sources?.length ? settings.sources : ["."]).flatMap((d) => ["--project", d.replace(/^\//, "")]), "--jobs", String(os.availableParallelism())], { encoding: "utf8", maxBuffer: 1 << 28 });
   const said = (r.stdout + (r.status === 0 || r.stdout ? "" : r.stderr)).split("\n").filter((x) => x.trim());
   console.error("  " + said.slice(r.status === 0 ? -1 : -12).join("\n  "));

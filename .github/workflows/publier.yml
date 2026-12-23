@@ -53,6 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         parties: ["scenario links settings", "progress", "zoom hostile disk private ready", "annotate review", "answers draw before"]
     steps:
@@ -69,6 +70,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         projet: [ninja, tinyxml2]
     steps:

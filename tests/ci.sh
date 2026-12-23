@@ -23,6 +23,8 @@ case "$1" in
     esac
     work=$(mktemp -d)
     git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" "$from" "$work/project"
+    # The example of tinyxml2, and not what is given with it, which has a main too.
+    rm -rf "$work/project/contrib"
     : > "$work/none.txt"
     node reader/read.mjs "$work/project" --out "$work/index.json"
     python3 extract/codemodel.py --index "$work/index.json" --root "$work/project" --infrastructure "$work/none.txt" --describe "$2 $tag" --out "$work/model.json" --html "$work/page.html"
