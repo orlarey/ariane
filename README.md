@@ -48,6 +48,13 @@ se dessine dans le temps. Les données aussi sont des cartes : un champ, `gGloba
 nommés dans une fonction ouvrent la carte de leur classe, qui dit, pour chaque champ, les
 fonctions de la tranche qui l'écrivent et celles qui le lisent. Voir [`maquettes/`](maquettes/).
 
+**Le lecteur C++ de la page.** Première pièce de l'[application web](specification/L-APPLICATION-WEB.md) :
+clang 18, compilé en WebAssembly avec les règles de l'extraction. Il lit un projet C ou C++ dans le
+navigateur, sans CMake ni serveur : la page devine les commandes de compilation d'après les
+fichiers. Il donne, unité par unité, exactement les faits de l'extraction en Python. Le compilateur
+Faust entier est lu en deux minutes et demie sur quatre cœurs. Il n'est pas encore branché sur une
+interface.
+
 **Étape 1 : le haut du déroulé, tiré de la sortie de `faust -time`.** La page montre l'arbre des
 phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme.
 `examples/campagne-20260927-ocpp.json` est le modèle de la campagne de temps de compilation du
@@ -102,6 +109,27 @@ arbres et listes de `tlib`, les intervalles, les graphes, les erreurs, les utili
 constructeurs et prédicats de signaux et de boîtes, les utilitaires de texte des générateurs.
 Un appel à l'infrastructure reste visible dans les lignes. La liste est provisoire.
 
+## Usage : le lecteur de la page
+
+Il est dans `web/cxx/`, prêt à servir. Dans Node, il fait d'un dossier de sources l'index que lit
+`codemodel.py`, sans libclang et sans commandes de compilation (`--define` coche une option du projet) :
+
+```bash
+node reader/read.mjs FAUST --project compiler/ --define OCPP_BUILD --out index.json
+```
+
+Le reconstruire demande CMake, Ninja, les paquets `llvm-18` et `clang-18`, un dossier de travail de
+3 Go et près d'une heure la première fois ; ensuite, quand seul `reader.cpp` a changé, moins d'une
+minute :
+
+```bash
+reader/build.sh /tmp/ariane-reader
+```
+
+```bash
+reader/build.sh /tmp/ariane-reader link
+```
+
 ## Usage : les phases
 
 Produire la sortie de `-time` d'une compilation (faust l'écrit sur la sortie d'erreur) :
@@ -150,12 +178,17 @@ specification/   les spécifications (markpage)
 extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
                  codeindex.py indexe le code avec libclang, codemodel.py en tire le modèle (étape 2) ;
                  infrastructure.txt, faust-targets.cmake
+reader/          le lecteur C++ de la page : reader.cpp (les règles), build.sh, headers.py, read.mjs (dans Node)
 web/             la page statique : index.html, ariane.css, ariane.js
+web/cxx/         le lecteur construit, les en-têtes de Linux, et ce qui les fait lire un projet :
+                 commands.js, read.js, worker.js, unit.js, merge.js ; PROVENANCE.md
 maquettes/       des manières de voir essayées sur un bout du compilateur : pile/ (la table à cartes)
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
                  liens.py (la systématicité des liens), navigation.js (la navigation),
-                 pile.js (la maquette de la pile)
+                 pile.js (la maquette de la pile) ; pour le lecteur de la page, test_reader.py et
+                 commands.mjs (petits projets), reader.py (les mêmes faits que codeindex.py),
+                 guessed.py (les commandes devinées), reader.js (dans Chromium)
 ```
 
 ## Tests
@@ -166,6 +199,22 @@ python3 -m unittest discover -s tests
 
 ```bash
 node tests/navigation.js ariane-code.html
+```
+
+Le lecteur de la page a trois juges de plus, sur un vrai projet. Le premier compare ses faits à ceux de
+`codeindex.py`, unité par unité ; le deuxième lit le projet dans Chromium, sous la politique de
+contenu de l'application ; le troisième compare cet index à celui des vraies commandes :
+
+```bash
+python3 tests/reader.py --reader "node reader/read.mjs --request" --compile-commands /tmp/faust-cc/compile_commands.json --root FAUST --every 13
+```
+
+```bash
+node tests/reader.js FAUST --project compiler/ --out page.json
+```
+
+```bash
+python3 tests/guessed.py page.json index.json
 ```
 
 `test_codeindex.py` demande libclang ; il est sauté sans lui. `navigation.js` demande Playwright

@@ -17,6 +17,10 @@ du haut de ses phases jusqu'aux lignes de ses fonctions. La spécification de r�
   (llvm 18, `pip install clang==18.1.8`) pour lire le code. Rien n'est inféré au-delà de ce que
   clang résout ; ce qui compte comme infrastructure est une liste versionnée,
   `extract/infrastructure.txt`, que Yann décide.
+- **Le lecteur C++ de la page** (`reader/`, `web/cxx/`) applique les mêmes règles que
+  `extract/codeindex.py`. Une règle se change dans les deux à la fois, puis `reader/build.sh DOSSIER link`,
+  et `tests/reader.py` ne doit trouver aucune différence. Le `.wasm` pèse 7,5 Mo dans l'historique à
+  chaque version : ne le committer qu'une fois les juges passés.
 - Les identifiants de pas sont des chemins de clés, jamais des numéros de ligne.
 
 ## Le code
@@ -40,6 +44,10 @@ node tests/navigation.js /tmp/ariane-code.html
 python3 extract/codemodel.py --index <index.json> --root <faust> --entry compileOCPP --page maquettes/pile/index.html --out /tmp/ocpp.json --html /tmp/pile.html
 node tests/pile.js /tmp/pile.html
 ```
+
+Quand `reader/`, `web/cxx/` ou `extract/codeindex.py` a changé, les juges du lecteur en plus
+(`tests/reader.py`, `tests/reader.js`, `tests/guessed.py`, voir le README), sur ninja et tinyxml2 en
+entier et sur une unité de Faust sur 13.
 
 Une maquette (`maquettes/`) essaie une vue sur un bout du compilateur ; elle obéit aux mêmes
 règles : rien n'est deviné, ce qui est simulé est dit simulé.

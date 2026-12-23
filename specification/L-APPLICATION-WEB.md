@@ -150,41 +150,71 @@ Pour un projet dont on n'est pas l'auteur, les mêmes réglages se font dans la 
 
 # Lire le C++
 
-Le lecteur est clang, compilé en WebAssembly. Il s'exécute dans des *workers* de la page, sur les fichiers pris sur GitHub ou sur le disque. Il applique les règles de l'extraction actuelle (`extract/codeindex.py`) : les mêmes noms, les mêmes pas, les mêmes identifiants.
+Le lecteur est clang 18, compilé en WebAssembly avec les règles de l'extraction actuelle (`extract/codeindex.py`), récrites en C++ : les mêmes noms, les mêmes pas, les mêmes identifiants. Il s'exécute dans des *workers* de la page, sur les fichiers pris sur GitHub ou sur le disque. Il est **construit et jugé** depuis le 23 décembre 2026.
 
-L'extraction actuelle reste, en Python : elle devient le juge du lecteur.
+```tree "Le lecteur C++"
+ariane
+  reader                pour le construire et l'essayer
+    reader.cpp          les règles, en C++ sur libclang
+    headers.py          réunit les en-têtes du système
+    build.sh            refait tout, à versions fixées
+    read.mjs            le même lecteur, dans Node
+  web
+    cxx                 ce que la page charge
+      reader.wasm.gz    le lecteur, 7,5 Mo
+      headers.json.gz   1 271 en-têtes, 2,6 Mo
+      commands.js       devine les commandes
+      read.js           partage les unités entre workers
+      merge.js          réunit leurs réponses
+```
+
+L'extraction en Python reste : elle est le juge du lecteur. Chaque unité est lue par les deux, avec la même commande, et chaque fait est comparé :
+
+```tsv
+projet	unités comparées	faits comparés	différences
+tinyxml2 10.0.0	2 sur 2	14 419	0
+ninja 1.12.1	29 sur 29	36 234	0
+Faust 06377ae	21 sur 261 (une sur 13)	301 681	0
+```
 
 ## Sans CMake
 
 clang demande une commande de compilation par fichier. Sur un projet ordinaire, c'est CMake qui les écrit. La page n'a pas CMake ; elle les devine :
 
 Les unités
-:   sont tous les fichiers `.c`, `.cc`, `.cpp` et `.cxx` du projet, sauf les tests et les exemples.
+:   sont tous les fichiers `.c`, `.cc`, `.cpp` et `.cxx` du projet, sauf les tests et les exemples. Une bibliothèque faite seulement d'en-têtes se lit par ses en-têtes.
 
 Les dossiers d'en-têtes
-:   se lisent dans les `#include`. Si le projet contient `compiler/tlib/tree.hh` et qu'un fichier demande `"tree.hh"`, alors `compiler/tlib` est un de ces dossiers.
+:   se lisent dans les `#include`. Si le projet contient `compiler/tlib/tree.hh` et qu'un fichier demande `"tree.hh"`, alors `compiler/tlib` est un de ces dossiers. Un dossier que seuls des `"x"` demandent ne sert qu'à eux : le `getopt.h` de ninja ne doit pas cacher celui du système.
 
 Les en-têtes du système
-:   sont ceux de Linux, fournis par la page. Les 485 dont Faust et ninja ont besoin pèsent 1,2 Mo compressés.
+:   sont ceux de Linux, fournis par la page : la bibliothèque standard du C++, celle du C, et ceux de clang.
 
-Un essai du 23 décembre 2026 compare cette lecture à celle qui suit CMake :
+La norme
+:   est C++20 avec les extensions de GNU, que presque tous les projets supposent. Elle se règle.
+
+Ce qui est écarté (les tests, les exemples, `third_party/`, `vendor/`, `build/`) et les en-têtes introuvables sont listés, comme le reste.
+
+Le juge compare l'index que fait la page à celui de l'extraction en Python, qui suit les commandes de CMake. Sans aucun réglage :
 
 ```tsv
 mesure	Faust 06377ae	ninja 1.12.1	tinyxml2 10.0.0
 unités devinées, pour les unités réelles	272 pour 261	43 pour 29	3 pour 3
 unités réelles oubliées	0	0	0
-fonctions retrouvées	9 218 sur 9 221	472 sur 472	417 sur 417
-noms retrouvés, avec la même définition	99,55 %	99,46 %	100 %
-appels perdus, vers une fonction du projet	0,66 %	0,66 %	0 %
+fonctions perdues	3 sur 9 221	0 sur 472	0 sur 417
+noms perdus, ou menant ailleurs	0,72 % de 139 043	0,47 % de 5 929	0 sur 5 014
+appels perdus, vers une fonction du projet	0,66 % de 43 506	0,66 % de 1 215	0 sur 2 071
 ```
 
-Les unités en plus sont surtout celles que CMake écarte sur cette machine : le code pour Windows de ninja, les dorsaux LLVM de Faust.
+Les noms comptés ici sont ceux qui mènent hors de leur fonction ; les variables locales n'y sont pas. Les unités en plus sont celles que CMake écarte sur cette machine : le code pour Windows de ninja, les dorsaux LLVM de Faust.
 
 ## Les options du projet
 
 Presque tout ce qui manque dépend d'une option du projet, testée par un `#if` : `#ifdef OCPP_BUILD` dans `libcode.cpp`, `#ifdef USE_PPOLL` dans ninja. C'est peu, mais c'est important : la création du générateur ocpp en fait partie.
 
-La page dresse donc la liste des macros que le projet teste sans jamais les définir. Il y en a 111 dans Faust, dont celles du système et du compilateur, qu'elle met à part. On coche celles qu'on veut, et les unités concernées sont relues. Un auteur peut écrire son choix dans `ariane.json`. Avec les 17 options `*_BUILD` de la configuration `regular`, il manque 21 noms de Faust sur 277 977.
+La page dresse donc la liste des macros que le projet teste sans jamais les définir. Elle met à part celles qui commencent par un souligné, réservées au système et au compilateur. Il en reste 86 dans Faust, les plus testées en tête, et 7 dans ninja. On coche celles qu'on veut, et les unités concernées sont relues. Un auteur peut écrire son choix dans `ariane.json`.
+
+Avec les 17 options `*_BUILD` de la configuration `regular`, la page retrouve toutes les fonctions de Faust, tous leurs appels et tous les noms. Vingt noms sur 139 043 mènent à une autre déclaration du même type : `tvec`, par exemple, est écrit à la fois dans `tree.hh` et dans `dsp_factory.hh`, et la première lue l'emporte.
 
 Une branche écartée reste visible, en gris, avec sa condition. On voit ainsi qu'il y a là quelque chose à cocher.
 
@@ -192,26 +222,27 @@ Une bibliothèque absente (LLVM, Qt) laisse des noms sans définition. Ils sont 
 
 ## Le temps
 
-Le même essai a fait lire Faust par clang 22 dans Chromium (YoWASP, 22,5 Mo compressés), sur les quatre cœurs d'une machine ordinaire. Il a lu une unité sur six, soit 46, sans autre erreur que celles des options manquantes :
+Mesuré le 23 décembre 2026 dans Chromium, sur les quatre cœurs d'une machine ordinaire, avec quatre workers :
 
 ```tsv
-mesure	temps
-clang prêt, une fois chargé	2 s
-une unité de Faust, quatre workers ensemble	3,8 s (médiane), 8,9 s au plus
-46 unités	43 s
-les 272 unités, par extrapolation	environ 4 min
-une unité de ninja, seule (dans Node)	0,9 à 2,2 s
+mesure	Faust, 17 options	ninja	tinyxml2
+unités lues	272	43	3
+lecteur chargé et prêt	0,3 s	0,3 s	0,3 s
+première unité lue	7 s	2,5 s	1,9 s
+dernière unité lue	2 min 37 s	13 s	3 s
+mémoire, au plus, par worker	334 Mo	134 Mo	134 Mo
+unités perdues	0	0	0
 ```
 
-C'est à peu près le temps de l'extraction actuelle hors du navigateur. Trois choses le rendent supportable :
+Le chargement est mesuré sur un serveur local ; il faut y ajouter la réception de 10 Mo, la première fois. L'extraction en Python, hors du navigateur, demande 2 min 55 s pour le même Faust. Trois choses rendent l'attente supportable :
 
 - **On montre d'abord ce qu'on lit.** Le fichier du point de départ est analysé le premier, et sa carte s'ouvre après quelques secondes. Les autres suivent, en commençant par ceux que la carte au front appelle. L'en-tête dit combien de fichiers restent à lire.
-- **On ne lit les en-têtes du système qu'une fois**, précompilés. Cela retire un tiers du temps de calcul (mesuré hors du navigateur).
+- **On ne lit les en-têtes du C++ qu'une fois.** Le premier worker précompile ceux que le projet demande, pendant que les autres lisent déjà ; tous s'en servent ensuite. Faust passe ainsi de 3 min 33 s à 2 min 37 s au plus, et l'index est le même. Une unité qui a des erreurs avec eux est relue sans eux : c'est le texte du projet qui compte.
 - **On ne relit que ce qui a changé.** Le résultat est gardé par unité ; une unité est relue si son texte ou celui d'un de ses en-têtes a changé.
 
 Le lecteur n'utilise pas la mémoire partagée entre workers : elle demande des en-têtes HTTP que GitHub Pages ne permet pas de choisir.
 
-**Ce qui n'est pas encore prouvé.** L'essai utilise le compilateur clang, qui vérifie le code mais n'en donne pas les noms. Il reste à compiler en WebAssembly un programme qui les écrit, avec les mêmes bibliothèques. Le temps de ce travail en plus et la mémoire prise par quatre workers ne sont pas mesurés. C'est donc par là que commence le plan.
+**Un arrêt de clang ne perd qu'une unité.** Le worker est remplacé, et l'unité est montrée comme non lue, avec la raison. Un test le provoque ; ce n'est arrivé sur aucun des trois projets.
 
 # Les modèles prêts
 
@@ -472,7 +503,7 @@ Un commit ne change jamais. Un projet déjà ouvert se rouvre donc sans le rése
 Deux risques sont propres à cette application. Elle affiche le code de n'importe qui. Et elle partagerait l'origine `orlarey.github.io` avec faustcode et faustmodular, dont les jetons de publication sont gardés dans le `localStorage` de cette origine : un script glissé dans un projet et exécuté par Ariane pourrait les lire.
 
 - Le texte d'un projet n'entre dans la page que par `textContent`. C'est déjà le cas : ni la table ni l'ancienne page n'utilisent `innerHTML`.
-- La page porte une politique de contenu (CSP), écrite dans une balise `<meta>`, qui n'autorise que ses propres scripts, et des requêtes que vers elle-même, `api.github.com` et `raw.githubusercontent.com`. Le navigateur fait ainsi respecter lui-même le deuxième principe.
+- La page porte une politique de contenu (CSP), écrite dans une balise `<meta>`, qui n'autorise que ses propres scripts et le code WebAssembly (`'wasm-unsafe-eval'`), et des requêtes que vers elle-même, `api.github.com` et `raw.githubusercontent.com`. Le navigateur fait ainsi respecter lui-même le deuxième principe.
 - L'analyseur lit le code sans l'exécuter. Les réglages d'un projet (`ariane.json`) et les modèles ouverts sont vérifiés avant usage.
 - Ariane ne lit pas les jetons des autres applications. Le sien ne sert qu'à lire (*Contents: read*), et un seul dépôt.
 
@@ -484,7 +515,7 @@ La page autonome, avec un modèle inclus, reste possible : c'est le moyen d'envo
 
 Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23 décembre 2026** : le dépôt d'Ariane devient public quand l'application est utilisable, c'est-à-dire à la fin de l'étape 1. Jusque-là, il reste privé, et l'application s'essaie sur un serveur local ou par une page autonome. C'est Yann Orlarey qui change la visibilité, après trois vérifications :
 
-- **La licence.** Un fichier `LICENSE` pour Ariane, et celle de TypeScript (Apache 2.0) à côté de sa copie, à l'étape 2.
+- **La licence.** Un fichier `LICENSE` pour Ariane, celle de TypeScript (Apache 2.0) à côté de sa copie, à l'étape 2, et celles des en-têtes fournis avec le lecteur C++ : ceux de la bibliothèque standard sont sous GPL et LGPL, redistribués tels quels avec leurs notices (`web/cxx/PROVENANCE.md`).
 - **Les renvois.** La spécification de référence renvoie six fois à des notes de `orlarey/faust-migration`, qui est privé : un lecteur extérieur n'y trouverait rien. Ce qui est nécessaire est repris dans le texte, le reste est cité sans lien.
 - **L'historique.** Il devient public en entier. Relevé le 23 décembre 2026 : ni jeton, ni mot de passe, ni fichier de source ou modèle de Faust ; une adresse personnelle dans l'auteur d'un commit, la même que dans l'historique public de faustcode et de faustmodular.
 
@@ -492,8 +523,9 @@ Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23
 
 ```tsv
 règle	juge
-le lecteur C++	sur Faust, ninja et tinyxml2, il donne les mêmes noms, les mêmes définitions et les mêmes pas que l'extraction en Python, avec les mêmes commandes
-les commandes devinées	comparées à celles de CMake sur les mêmes projets : aucune unité oubliée, et chaque nom perdu dépend d'une branche de #if écartée
+le lecteur C++	tests/reader.py : sur Faust, ninja et tinyxml2, il donne exactement les faits de l'extraction en Python, avec les mêmes commandes
+les commandes devinées	tests/guessed.py : comparées à celles de CMake sur les mêmes projets, aucune unité oubliée, et moins de 1 % des noms perdus sans aucun réglage
+la lecture dans la page	tests/reader.js : dans Chromium, sous la politique de contenu de l'application, aucune unité perdue et aucune requête ailleurs
 les liens de TypeScript	pour chaque identificateur de chaque fichier, le service de langage de TypeScript (celui des éditeurs, « aller à la définition ») donne la même définition que le modèle ; l'écart est nul
 les entités et les pas	un petit projet dont tous les faits sont connus : chaque règle y a un cas, et chaque cas ambigu ses candidats
 la fermeture	faustcode est exécuté dans Chromium avec la mesure de couverture ; toute fonction exécutée du projet est dans la tranche, et chaque exception est comptée et expliquée
@@ -514,7 +546,7 @@ Chaque étape est mise en ligne et sert sans les suivantes.
 
 ## Étape 1 — L'application et le C++
 
-- **D'abord le lecteur C++ en WebAssembly**, seul point incertain : il est construit et jugé sur Faust, ninja et tinyxml2 avant tout le reste. S'il échoue, on revient aux modèles prêts pour le C++, et la spécification est revue.
+- **D'abord le lecteur C++ en WebAssembly**, seul point incertain. C'est fait (23 décembre 2026) : il lit Faust, ninja et tinyxml2 dans la page, et ses juges passent.
 - La table à cartes devient la page de l'application : Ouvrir (récents, GitHub, dossier du disque, fichier de modèle), en-tête, aide, marques et liste, liens.
 - Les commandes devinées, la liste des options à cocher, la lecture à mesure.
 - Un modèle prêt pour Faust, et l'action qui le refait.
