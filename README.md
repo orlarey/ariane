@@ -45,7 +45,7 @@ ne fait relire que ce qui a changé. Le compilateur Faust entier : première car
 
 En lisant, on annote : C et un chiffre disent qu'un commentaire n'est pas clair, que le code ne l'est pas, que
 les deux se contredisent, qu'on a compris ou non. Dans une version suivante, chaque annotation dont le texte a
-changé est à revoir. Les demandes partent en trois lots, chacun avec sa consigne, et reviennent avec les réponses
+changé est à revoir. Les demandes partent en quatre lots, chacun avec sa consigne, et reviennent avec les réponses
 d'une session, à relire. Voir la [spécification](specification/RELIRE-LE-CODE.md) ; le tirage au sort reste à faire.
 
 Il reste, pour l'étape 1 de la spécification de l'application : les modèles prêts et l'action qui les refait, et la mise

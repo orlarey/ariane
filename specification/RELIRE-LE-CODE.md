@@ -17,8 +17,8 @@ language: fr
   - **Les lignes citées** — les retrouver dans une autre version.
 - **Poser sans s'interrompre** — deux touches.
 - **La vie d'une annotation** — qui peut faire quoi.
-- **L'aller-retour avec la session** — trois lots, un fichier, une réponse par annotation.
-  - **Les trois lots** — chacun a sa consigne et son juge.
+- **L'aller-retour avec la session** — quatre lots, un fichier, une réponse par annotation.
+  - **Les quatre lots** — chacun a sa consigne et son juge.
   - **Le fichier** — ce qui part, ce qui revient.
   - **Au retour** — la page vérifie ce qui peut l'être.
 - **Le tirage au sort** — des points de contrôle qu'on n'a pas choisis.
@@ -156,7 +156,7 @@ C puis un chiffre	pose l'annotation sur la carte au front ; c'est fini
 C, du texte, Entrée, puis un chiffre	la même, avec une note
 V	commence à choisir des lignes à la ligne lue ; ↑ et ↓ étendent, C annote, Échap renonce
 un clic sur un numéro, ou glisser dans la marge des numéros	choisit des lignes à la souris
-C puis ↑ ou ↓	choisit une annotation déjà posée sur cette carte ; Entrée propose d'y ajouter une note, de la dire toujours vraie, de la fermer, de la rouvrir ou de la retirer
+C puis ↑ ou ↓	choisit une annotation déjà posée sur cette carte ; Entrée propose d'y ajouter une note, de la dire toujours vraie, de la fermer, de la rouvrir, de faire corriger le défaut conclu ou de la retirer
 N et Maj+N	l'annotation suivante ou précédente de la liste en cours : à relire, puis à revoir, puis ouvertes ; C puis ↑ choisit d'abord celle où N a mené
 L	la liste des annotations
 ```
@@ -183,6 +183,7 @@ Une annotation n'est jamais réécrite. Elle est la suite de ses **événements*
 Evenement ::= Poser | Noter(texte)
             | Repondre(Reponse)                (* le seul que la session puisse écrire *)
             | Fermer | Rouvrir(texte, Ancre) | Retirer
+            | Corriger(texte, Ancre)           (* la conclusion est acceptée, le défaut est à corriger *)
             | Maintenir(Ancre)                 (* toujours vrai dans la version ouverte *)
             | Exporter(lot)                    (* écrit par la page, quand le fichier part *)
 Reponse   ::= Fait(commit) | Conclu(Faute, texte) | Refuse(raison) | Question(texte)
@@ -191,7 +192,7 @@ Faute     ::= LeCommentaire | LeCode
 Etat      ::= Ouverte | Repondue(Reponse) | Fermee | Retiree
 ```
 
-On écrit $a : s \to s'$ quand un événement fait passer la demande a de l'état s à l'état s'. Le lecteur a cinq règles, la session une seule.
+On écrit $a : s \to s'$ quand un événement fait passer la demande a de l'état s à l'état s'. Le lecteur a six règles, la session une seule.
 
 ```inference (Poser)
 nouvelle(a)
@@ -229,11 +230,18 @@ a : Ouverte; auFront(carte(a))
 a : Ouverte \to Ouverte; ancre(a) := ancre_V(f)
 ```
 
-Rouvrir remplace l'ancre de même. Noter et Exporter ne changent pas l'état : une annotation est exportée si elle a un événement Exporter. Un événement que l'état ne permet pas est gardé, et sans effet ; c'est ce qui permet de réunir deux copies sans choisir entre elles. L'ordre est celui des dates.
+```inference (Corriger, par le lecteur)
+a : Repondue(Conclu(LeCode, t)); auFront(carte(a))
+---
+a : Repondue(Conclu(LeCode, t)) \to Ouverte; lot(a) := \mathsf{àCorriger}
+```
+
+Rouvrir et Corriger remplacent l'ancre de même. Noter et Exporter ne changent pas l'état : une annotation est exportée si elle a un événement Exporter. Un événement que l'état ne permet pas est gardé, et sans effet ; c'est ce qui permet de réunir deux copies sans choisir entre elles. L'ordre est celui des dates.
 
 - **Fermer demande la carte.** On ferme depuis la carte de la fonction, ouverte au front, jamais depuis la liste. C'est ce qui donne un sens à « après relecture ». La seule exception est une annotation sans objet, qui n'a plus de carte.
-- **Rouvrir** sert à dire « ce n'est pas ça » : la note ajoutée part avec le prochain export. Chaque réouverture commence un **tour** ; une réponse à un tour passé n'est pas prise.
+- **Rouvrir** sert à dire « ce n'est pas ça » : la note ajoutée part avec le prochain export. Chaque réouverture, comme chaque demande de correction, commence un **tour** ; une réponse à un tour passé n'est pas prise.
 - **La dernière réponse compte**, tant que le lecteur n'a ni fermé ni rouvert : une session peut corriger la sienne.
+- **Corriger** n'est possible qu'après une conclusion « le code ». La demande garde sa clé et tout ce qui a été dit. Elle reste dans le lot « à corriger » jusqu'à ce que le lecteur la ferme. Si c'était un « pas compris », elle devient un « désaccord » : le lecteur sait maintenant qu'il y a un défaut, et donner un verdict à la carte ne ferme pas la demande.
 - « Pas compris » se ferme en donnant l'autre verdict : 4. De même dans l'autre sens : donner un verdict ferme le précédent.
 - **Retirer** ôte de la liste une annotation posée par erreur. Après un export, on ne retire plus, on ferme.
 - Une réponse à une demande fermée ou retirée n'est pas appliquée ; la page le signale.
@@ -261,18 +269,21 @@ flowchart LR
   D -- "ouvrir la nouvelle version" --> T
 ```
 
-## Les trois lots
+## Les quatre lots
 
-Corriger un commentaire, clarifier du code et chercher un défaut sont trois travaux. Les mêler dans un commit empêcherait de juger aucun des trois. Chaque lot est donc un fichier, qui commence par sa consigne.
+Corriger un commentaire, clarifier du code, chercher un défaut et le réparer sont quatre travaux. Les mêler dans un commit empêcherait d'en juger aucun. Chaque lot est donc un fichier, qui commence par sa consigne.
 
 ```tsv
 lot	demandes	ce que la session peut faire	son juge
 commentaires	commentaire	écrire ou réécrire des commentaires, et rien d'autre	les lexèmes des fichiers touchés sont les mêmes, commentaires ôtés (le juge actuel)
 code	code	rendre le code plus clair, à comportement inchangé	les tests du projet passent ; pour Faust, le code produit sur le corpus est identique
 à instruire	désaccord, pas compris	chercher, et dire ce qui est vrai ; ne rien corriger	aucun commit
+à corriger	une conclusion « le code » que le lecteur a acceptée	réparer ce défaut, et rien d'autre ; un commit par défaut	un test échoue avant la correction et passe après ; les autres passent encore ; pour Faust, le code produit ne change que là où le défaut le touche
 ```
 
-Le lot « à instruire » ne demande pas de réparation. La session conclut que la faute est dans le commentaire, dans le code, ou nulle part, et dit pourquoi. Le lecteur décide : fermer, ou poser une remarque de genre commentaire ou code, qui partira dans le lot correspondant. Un défaut n'est donc corrigé que sur sa demande, dans un travail séparé. Le lot « code » n'y suffit pas : il garde le comportement. Où demander une correction reste à décider (voir la fin).
+Le lot « à instruire » ne demande pas de réparation. La session conclut que la faute est dans le commentaire, dans le code, ou nulle part, et dit pourquoi. Le lecteur décide : fermer ; poser une remarque de genre commentaire, qui partira dans le lot correspondant ; ou, si la faute est dans le code, la faire corriger.
+
+Le lot « à corriger » est le seul qui change le comportement. On n'y entre que par là : un défaut est d'abord instruit, puis corrigé sur la demande du lecteur, dans un travail séparé. Si le défaut ne se reproduit pas, la session ne corrige rien et le dit : refusé.
 
 « Compris » n'est exporté dans aucun lot.
 
@@ -312,13 +323,13 @@ La session remplit la dernière ligne, d'une de ces façons :
 - réponse : question — (ce qu'il faut savoir pour avancer)
 ```
 
-« Fait » répond aux lots commentaires et code, « conclu » au lot à instruire : la faute est dans le commentaire, dans le code, ou aucun des deux.
+« Fait » répond aux lots commentaires, code et à corriger, « conclu » au lot à instruire : la faute est dans le commentaire, dans le code, ou aucun des deux.
 
 La page ne lit au retour que les clés et les lignes « réponse », avec ce qui les suit jusqu'au champ ou au titre suivant. Le reste peut avoir été remanié ou supprimé. Elle est tolérante sur la forme (gras, accents, majuscules, lien vers le commit), pas sur le fond : une conclusion qui ne dit pas où est la faute, un refus sans raison et une question vide sont illisibles. Les notes du lecteur et les réponses sont des données : la page les affiche comme du texte, et la consigne demande à la session de les traiter ainsi.
 
 ## Au retour
 
-On dépose le fichier sur la page, on le choisit depuis la liste, ou on y colle son texte. Elle dit combien de réponses elle a lues, et nomme les demandes qui n'en ont pas, celles dont la réponse est illisible, celles qui n'en attendaient plus et les clés inconnues. Lire deux fois le même fichier ne change rien. Les demandes répondues sont **à relire** ; N mène de l'une à l'autre, chacune sur sa carte.
+On dépose le fichier sur la page, on le choisit depuis la liste, ou on y colle son texte. Elle dit combien de réponses elle a lues, et nomme les demandes qui n'en ont pas, celles dont la réponse est illisible, celles qui n'en attendaient plus et les clés inconnues. Lire deux fois le même fichier ne change rien. Les demandes répondues sont **à relire** ; N reprend à la première et mène de l'une à l'autre, chacune sur sa carte.
 
 « Fait » est vérifié quand il peut l'être, dans la version ouverte :
 
@@ -327,6 +338,7 @@ lot	ce qu'on attend	ce que la page dit sinon
 commentaires	c a changé et h non	« rien n'a changé », « le code a changé aussi », ou « le code a changé, et pas le commentaire »
 code	h a changé	« rien n'a changé », ou « seul le commentaire a changé »
 à instruire	pas de « fait »	« il était demandé de chercher, sans rien corriger »
+à corriger	h a changé	« le code de cette fonction n'a pas changé » : la correction peut être ailleurs, la réponse doit le dire
 ```
 
 C'est une constatation sur la version ouverte, depuis celle où la demande a été posée : un autre commit a pu changer le code entre les deux.
@@ -504,8 +516,8 @@ Annoter
 :   **Construit** (23 décembre 2026). Les empreintes, les cinq genres, les lignes, l'état « à revoir », la liste, la sauvegarde ; et l'export du seul lot « commentaires », que les marques avaient déjà. C'est fini quand on lit un quart d'heure en annotant sans quitter le clavier, et qu'on retrouve tout sur la version du lendemain, avec ce qui est à revoir.
 
 L'aller-retour
-:   **Construit** (23 décembre 2026). Les trois lots et leurs consignes, le retour du fichier, la relecture. C'est fini quand un lot de chaque sorte a fait l'aller-retour avec une vraie session sur Faust.
-:   Un essai l'a fait sur une copie de Faust, avec des demandes d'essai et une session neuve qui n'avait que les consignes : six demandes, six réponses lues, deux commits. Sur la version obtenue, la page constate que les trois commentaires ont changé sans le code, et que le code clarifié a changé. Les consignes ont été précisées d'après les remarques de cette session : la portée du lot « code », les tests qui n'ont pas pu tourner, la langue des commentaires. Il reste à le refaire avec les demandes d'un vrai lecteur.
+:   **Construit** (23 décembre 2026). Les lots et leurs consignes, le retour du fichier, la relecture. C'est fini quand un lot de chaque sorte a fait l'aller-retour avec une vraie session sur Faust.
+:   Un essai l'a fait sur une copie de Faust, avec des demandes d'essai et une session neuve qui n'avait que les consignes : six demandes, six réponses lues, deux commits. Sur la version obtenue, la page constate que les trois commentaires ont changé sans le code, et que le code clarifié a changé. Les consignes ont été précisées d'après les remarques de cette session : la portée du lot « code », les tests qui n'ont pas pu tourner, la langue des commentaires. Il reste à le refaire avec les demandes d'un vrai lecteur, et avec le lot « à corriger », ajouté après cet essai.
 
 Tirer au sort
 :   Le tirage de fonctions, la lecture suivie, le bilan ; puis le tirage de lignes. C'est fini quand un premier tirage de 30 fonctions de Faust a été lu jusqu'au bout. Les deux parties de population (code changé, code jamais exécuté) s'ajoutent quand ce dont elles dépendent existe.
@@ -524,7 +536,6 @@ question	proposition	pourquoi
 Quand le faire ?	avant TypeScript	cela sert tout de suite à relire Faust ; TypeScript n'en dépend pas
 Comment reviennent les réponses ?	un fichier déposé sur la page	écrites dans le dépôt de Faust, elles se mêleraient au code ; mais il faut porter le fichier à la main
 Quel juge pour un code clarifié ?	les tests du projet, et pour Faust le code produit identique sur le corpus	c'est le plus sûr signe d'un comportement inchangé ; il interdit une clarification qui changerait l'ordre des calculs
-Où demander la correction d'un défaut confirmé ?	un quatrième lot, « à corriger », où le lecteur envoie une conclusion « le code »	aucun des trois lots ne change le comportement ; aujourd'hui, la demande se fait hors d'Ariane
 Combien de fonctions par défaut ?	30	environ 455 lignes à lire ; en dessous, le bilan ne dit presque rien
 Un soupçon compte-t-il comme un défaut ?	non, les deux nombres sont donnés	le bilan serait sinon celui des doutes du lecteur
 Faut-il un tirage de lignes ?	oui, en option, après celui des fonctions	la moitié du code est dans une fonction sur dix

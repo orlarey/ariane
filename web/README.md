@@ -331,9 +331,9 @@ toutes les annotations du projet dans un fichier JSON ; relu dans un autre navig
 sont, et le relire deux fois ne change rien. Les annotations restent dans ce navigateur, qui peut les perdre : la liste
 dit combien n'ont pas été sauvegardées.
 
-**L'aller-retour avec une session.** La liste range les demandes en trois lots, un fichier Markdown chacun, à exporter
+**L'aller-retour avec une session.** La liste range les demandes en lots, un fichier Markdown chacun, à exporter
 ou à copier : « commentaires » (n'écrire que des commentaires), « code à clarifier » (à comportement inchangé), « à
-instruire » (chercher ce qui est vrai, sans rien corriger). Chaque fichier commence par sa consigne, et dit comment
+instruire » (chercher ce qui est vrai, sans rien corriger), « à corriger » (réparer un défaut confirmé). Chaque fichier commence par sa consigne, et dit comment
 répondre :
 
 ```text
@@ -346,7 +346,8 @@ répondre :
 Le fichier complété se dépose sur la page, se choisit depuis la liste, ou s'y colle. La page dit ce qu'elle a lu,
 nomme ce qui manque ou ne se lit pas, et place les demandes répondues en tête : N mène de l'une à l'autre, avec la
 réponse à côté. Pour « fait », elle dit ce qui a changé dans la version ouverte, et propose d'ouvrir le commit nommé si
-ce n'est pas celui-là. C puis ↑ et Entrée : fermer, ou rouvrir en disant pourquoi ; la demande repart alors avec le
+ce n'est pas celui-là. C puis ↑ et Entrée : fermer, ou rouvrir en disant pourquoi, ou, quand la
+réponse conclut que la faute est dans le code, la faire corriger ; la demande repart alors avec le
 prochain fichier, précédée de ce qui a été dit. Aucune réponse ne ferme une demande.
 
 ## Les juges de la page

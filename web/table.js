@@ -2523,7 +2523,7 @@
   function told(list) {
     return list.map((x) => el("div", { class: "one " + LOOKS[x.v.says] },
       el("div", { class: "head" }, el("b", {}, x.v.says), ", le " + dayOf(x.v.at) + (x.moved ? ", sous le nom " + x.v.on.q : "")
-        + (isOver(x) ? ", fermée" : x.v.state === "répondue" ? ", à relire" : "")),
+        + (isOver(x) ? ", fermée" : x.v.state === "répondue" ? ", à relire" : x.v.fix ? ", à corriger" : "")),
       x.review && x.v.state === "ouverte" ? el("div", { class: "again" }, "à revoir : " + reviewSays(x)) : null,
       ...x.v.said.map((t) => (t.note ? el("p", {}, t.note) : el("div", { class: "answer" }, ...(t.answer === x.v.answer ? answered(x) : ["Réponse : " + Notes.answerSays(t.answer)]))))));
   }
@@ -2627,7 +2627,9 @@
     if (open) out.push(note);
     if (open && x.review) out.push(["maintenir", "toujours vrai", () => { act(x, "maintenir", { on: anchorOf(x.u), lines: x.at === null ? null : linesAt(x.u, x.at, x.at + x.v.lines.text.length - 1) }); closeBar(true); }]);
     if (!isOver(x)) out.push(["fermer", "fermer", () => { act(x, "fermer"); closeBar(true); }]);
-    if (!open) out.push(["rouvrir", "rouvrir", write((text) => act(x, "rouvrir", { text, on: anchorOf(x.u), lines: x.at === null ? x.v.lines : linesAt(x.u, x.at, x.at + x.v.lines.text.length - 1) }))]);
+    const again = (does) => write((text) => act(x, does, { text, on: anchorOf(x.u), lines: x.at === null ? x.v.lines : linesAt(x.u, x.at, x.at + x.v.lines.text.length - 1) }));
+    if (!open) out.push(["rouvrir", "rouvrir", again("rouvrir")]);
+    if (Notes.canFix(x.v)) out.push(["corriger", "faire corriger", again("corriger")]);
     if (x.v.state === "répondue") out.push(note);
     if (href && x.v.state === "répondue") out.push(["ouvrir", "ouvrir " + x.v.answer.commit.slice(0, 10), () => { closeBar(true); writing.then(() => location.assign(href)); }]);
     if (open && !x.v.exported) out.push(["retirer", "retirer", () => { act(x, "retirer"); closeBar(true); }]);
@@ -2636,7 +2638,7 @@
   // The closed ones above, the last ones nearest; the one that N has led to is the nearest.
   const rowsOf = (u) => { const order = (x) => (isOver(x) ? 0 : x.v.uid === tour.at ? 2 : 1); return notesOn(u).slice().sort((a, b) => order(a) - order(b)); };
   const rowSays = (x) => [el("b", { class: LOOKS[x.v.says] }, x.v.says), x.at === null ? "" : " l. " + (U(x.u).l + x.at) + (x.v.lines.text.length > 1 ? "–" + (U(x.u).l + x.at + x.v.lines.text.length - 1) : ""),
-    isOver(x) ? " · fermée" : x.v.state === "répondue" ? " · à relire" : "", x.review && x.v.state === "ouverte" ? el("span", { class: "again" }, " · à revoir") : "", x.v.texts.length ? " · « " + x.v.texts.join(" / ") + " »" : "",
+    isOver(x) ? " · fermée" : x.v.state === "répondue" ? " · à relire" : x.v.fix ? " · à corriger" : "", x.review && x.v.state === "ouverte" ? el("span", { class: "again" }, " · à revoir") : "", x.v.texts.length ? " · « " + x.v.texts.join(" / ") + " »" : "",
     x.v.state === "répondue" ? el("div", { class: "answer" }, ...answered(x)) : ""];
   function drawBar() {
     const { u, at, mode, on } = bar, rows = rowsOf(u), acts = mode === "act" ? actsOf(on) : [];
@@ -2773,8 +2775,8 @@
   // The demands of a batch that can go in its file: open, and there in this version. Those that went already wait
   // for their answer: they go again only if the reader asks for it, or has added something since.
   let resend = false;
-  const demandsOf = (batch) => placed.filter((x) => batch.says.includes(x.v.says) && x.v.state === "ouverte" && x.u !== null).sort(inWalk);
-  function batchOf(batch, list) {
+  const demandsOf = (batch) => placed.filter((x) => Notes.batchOf(x.v) === batch && x.v.state === "ouverte" && x.u !== null).sort(inWalk);
+  function fileFor(batch, list) {
     const names = Notes.names([...held.keys()]);
     return Notes.batchText(batch, { project: M.source.project || M.source.describe, version: M.source.version, date: dayOf(Date.now()) }, list.map((x) => {
       const { v, u, at } = x, rec = U(u), l = rec.l + (at || 0), n = at === null ? 1 : v.lines.text.length;
@@ -2794,8 +2796,8 @@
       const list = l.filter((x) => resend || !x.v.sent), n = many(list.length, "demande"), title = el("b", {}, batch.title);
       if (!list.length) return el("p", {}, title, " : " + many(l.length, "demande exportée", "demandes exportées") + ", sans réponse pour l'instant");
       const out = el("button", { type: "button" }, "Exporter"), copy = el("button", { type: "button" }, "Copier");
-      out.addEventListener("click", () => { give(batch.file + "-" + fileOf() + "-" + today() + ".md", batchOf(batch, list), "text/markdown"); exported(batch, list); openNotes(batch.title + " : " + many(list.length, "demande exportée", "demandes exportées") + "."); });
-      copy.addEventListener("click", () => { navigator.clipboard.writeText(batchOf(batch, list)).then(() => { exported(batch, list); openNotes(batch.title + " : " + many(list.length, "demande copiée", "demandes copiées") + "."); }, () => nudge()); });
+      out.addEventListener("click", () => { give(batch.file + "-" + fileOf() + "-" + today() + ".md", fileFor(batch, list), "text/markdown"); exported(batch, list); openNotes(batch.title + " : " + many(list.length, "demande exportée", "demandes exportées") + "."); });
+      copy.addEventListener("click", () => { navigator.clipboard.writeText(fileFor(batch, list)).then(() => { exported(batch, list); openNotes(batch.title + " : " + many(list.length, "demande copiée", "demandes copiées") + "."); }, () => nudge()); });
       return el("p", { "data-batch": batch.name }, title, " : " + n + " ", out, " ", copy);
     }), gone ? el("label", {}, tick, " avec " + many(gone, "demande déjà exportée", "demandes déjà exportées")) : null);
   }
@@ -2815,7 +2817,7 @@
       if (!read.length) throw new Error("Rien à lire dans ce texte : ni demande « A-… », ni sauvegarde d'Ariane.");
       await writing;                      // those that the browser keeps are held
       const r = Notes.take(held, read), some = (list) => { const l = [...new Set(list)]; return l.slice(0, 20).join(", ") + (l.length > 20 ? " et " + (l.length - 20) + " autres" : ""); };
-      if (r.notes.length) keep(r.notes);
+      if (r.notes.length) { keep(r.notes); tour.at = null; }              // N begins again, at the first of them
       openNotes([r.notes.length ? many(r.notes.length, "réponse à relire", "réponses à relire") + " : N mène de l'une à l'autre." : "Aucune réponse nouvelle.",
         r.again.length && many(r.again.length, "réponse déjà lue", "réponses déjà lues") + ".", r.none.length && "Sans réponse : " + some(r.none) + ".",
         ...r.wrong.slice(0, 20).map(([name, what]) => "Réponse illisible, " + name + " : « " + what + " »."), r.wrong.length > 20 && "Et " + (r.wrong.length - 20) + " autres réponses illisibles.",
@@ -2836,7 +2838,7 @@
     const row = (x) => {
       const { v, u } = x, li = el("li", { class: x.u === null ? "gone" : "" }, el("b", { class: LOOKS[v.says] }, v.says), " ", el("span", { class: "name" }, u === null ? v.on.q : U(u).q),
         el("span", { class: "why" }, (u === null || !M.files ? v.on.file + (v.on.line ? ", l. " + v.on.line : "") : M.files[U(u).f] + ", l. " + (U(u).l + (x.at || 0)))
-          + (x.moved ? " · annotée sous le nom " + v.on.q : "") + (x.review && v.state === "ouverte" ? " · " + reviewSays(x) : "") + (v.sent && v.state === "ouverte" ? " · exportée le " + dayOf(v.sent) : "") + v.texts.map((t) => " · « " + t + " »").join("")));
+          + (x.moved ? " · annotée sous le nom " + v.on.q : "") + (x.review && v.state === "ouverte" ? " · " + reviewSays(x) : "") + (v.fix && v.state === "ouverte" ? " · à corriger" : "") + (v.sent && v.state === "ouverte" ? " · exportée le " + dayOf(v.sent) : "") + v.texts.map((t) => " · « " + t + " »").join("")));
       if (v.answer) li.append(el("div", { class: "answer" }, ...answered(x)));
       const href = v.state === "répondue" && openedAt(x);
       if (href) { const a = el("a", { href }, "ouvrir " + v.answer.commit.slice(0, 10)); a.addEventListener("click", (e) => e.stopPropagation()); li.append(a); }
@@ -2883,7 +2885,7 @@
   }
   const goNote = () => { const li = noteRows().find((x) => x.classList.contains("selected")); if (!li) nudge(); else if (li.classList.contains("gone")) nudge(); else li.go(); };
   // For tests: what is known of every annotation, and what the reader is doing.
-  const notesNow = () => placed.map((x) => ({ uid: x.v.uid, says: x.v.says, state: x.v.state, review: x.review, moved: x.moved, on: x.u === null ? null : U(x.u).q, id: x.v.on.id, at: x.at, lines: x.v.lines, texts: x.v.texts, exported: x.v.exported, sent: x.v.sent, round: x.v.round, answer: x.v.answer, h: x.v.on.h, c: x.v.on.c }));
+  const notesNow = () => placed.map((x) => ({ uid: x.v.uid, says: x.v.says, state: x.v.state, review: x.review, moved: x.moved, on: x.u === null ? null : U(x.u).q, id: x.v.on.id, at: x.at, lines: x.v.lines, texts: x.v.texts, exported: x.v.exported, sent: x.v.sent, round: x.v.round, fix: x.v.fix, answer: x.v.answer, h: x.v.on.h, c: x.v.on.c }));
   survey();
 
   // For tests and for the console.

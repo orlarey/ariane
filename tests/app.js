@@ -856,6 +856,26 @@ const PARTS = {
     await message(q, "1 réponse à relire", "an answer to the second is");
     await q.keyboard.press("Escape");
 
+    // The fault is in the code: the reader has it repaired, in a batch of its own.
+    const doubt = async () => (await notes(q)).find((x) => x.says === "désaccord"), wanted = async () => { for (let i = 0; i < 2; i++) { await q.keyboard.press("n"); await q.waitForTimeout(900); if ((await q.textContent("#said")).startsWith("désaccord")) return; } check(false, "N leads to the disagreement"); };
+    await wanted(); await q.keyboard.press("c"); await q.keyboard.press("ArrowUp"); await q.keyboard.press("Enter");
+    check(!(await q.textContent(".notebar .kinds")).includes("faire corriger"), "a comment at fault: nothing to repair in the code");
+    await q.keyboard.press("Escape"); await q.keyboard.press("Escape");
+    await drop(q, "x.md", answer(text, { "run": "conclu, le code — `run` counts twice" }));
+    await message(q, "1 réponse à relire", "the last answer counts");
+    await q.keyboard.press("Escape");
+    await wanted(); await act(q, "faire corriger"); await q.keyboard.type("yes, once"); await q.keyboard.press("Enter");
+    check((await doubt()).fix && (await doubt()).state === "ouverte", "to be repaired");
+    said = await list(q);
+    check(said.includes("À corriger : 1 demande ") && !said.includes("À instruire") && said.includes("· à corriger"), "in a batch of its own (" + said + ")");
+    if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/fix.png" });
+    const [third] = await Promise.all([q.waitForEvent("download"), q.click('#panel [data-batch="à corriger"] button:has-text("Exporter")')]), fix = fs.readFileSync(await third.path(), "utf8");
+    check(third.suggestedFilename().startsWith("a-corriger-some-small-") && fix.includes("un test qui échoue") && /^## A-[0-9a-f]{4}-3 — à corriger — run$/m.test(fix) && fix.includes("- réponse précédente : conclu, le code — `run` counts twice\n- note : yes, once\n- réponse :\n"), "its file says what was found (" + fix + ")");
+    await drop(q, "x.md", answer(fix, { "run": "fait, " + later + " — tests/run.cpp" }));
+    await message(q, "1 réponse à relire", "the answer to it");
+    check((await list(q)).includes("Dans cette version, le code de cette fonction n'a pas changé."), "what this version shows of it");
+    await q.keyboard.press("Escape");
+
     // An answer too long for the space beside the card: it is said, and the list has all of it.
     await q.evaluate(async () => { const N = ArianeNotes, [n] = (await N.store.load("github:some/small")).filter((x) => N.view(x).says === "désaccord"); await N.store.add([N.after(n, N.event("repondre", { kind: "question", text: "word ".repeat(1500) + "end" }))]); });
     await q.reload(); await read(q); await notes(q);

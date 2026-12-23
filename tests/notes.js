@@ -100,24 +100,28 @@ for (const [what, text, at] of [
 // ---- the life of an annotation ---------------------------------------------------------------------------------
 // The rules of the specification, written another way: what an event does in a state; anything else changes nothing.
 const RULES = { "ouverte repondre": "répondue", "ouverte fermer": "fermée", "répondue fermer": "fermée", "répondue rouvrir": "ouverte", "fermée rouvrir": "ouverte", "ouverte retirer": "retirée" };
-const DOES = ["noter", "maintenir", "exporter", "repondre", "fermer", "rouvrir", "retirer"];
+const DOES = ["noter", "maintenir", "exporter", "repondre", "fermer", "rouvrir", "retirer", "corriger"];
 const date = (i) => new Date(1.7e12 + i * 1000).toISOString();
 let lives = 0;
-for (const says of ["commentaire", "compris"]) {
+for (const says of ["commentaire", "pas compris", "compris"]) {
   const laid = N.lay("p", { says, on: on("1", "2"), lines: null, path: [], text: "why" });
   laid.events[0].at = date(0);
-  (function go(events, state, exported) {
+  // found: its last answer says that the fault is in the code; fix: the reader has asked for it to be repaired.
+  (function go(events, state, exported, found, fix) {
     const v = N.view({ ...laid, events: [laid.events[0], ...events.slice().reverse()] });         // the order of the list does not matter
     lives++;
-    check(v && v.state === state && v.says === says && v.texts[0] === "why", says + ", " + events.map((e) => e.does) + ": " + (v && v.state) + ", not " + state);
-    if (events.length === 5) return;
-    for (const does of DOES) {
-      const e = { ...N.event(does, { text: "t", kind: "fait", on: on("3", "4"), lines: null, batch: "commentaires" }), at: date(events.length + 1) };
-      const next = (does === "retirer" && exported) || (does === "repondre" && says === "compris") ? state : RULES[state + " " + does] || state;
+    check(v && v.state === state && v.says === (fix ? "désaccord" : says) && v.fix === fix && v.texts[0] === "why", says + ", " + events.map((e) => e.does) + ": " + (v && v.state) + ", not " + state);
+    if (events.length === (says === "compris" ? 4 : 5)) return;
+    for (const what of [...DOES, "conclure"]) {
+      const does = what === "conclure" ? "repondre" : what;
+      const e = { ...N.event(does, { text: "t", ...(what === "conclure" ? { kind: "conclu", fault: "le code" } : { kind: "fait" }), on: on("3", "4"), lines: null, batch: "commentaires" }), at: date(events.length + 1) };
+      const next = (does === "retirer" && exported) || (does === "repondre" && says === "compris") ? state
+        : does === "corriger" ? (state === "répondue" && found && !fix ? "ouverte" : state) : RULES[state + " " + does] || state;
+      const answered = does === "repondre" && says !== "compris" && (state === "ouverte" || state === "répondue");
       check(does !== "repondre" || next !== "fermée" || state === "fermée", "an answer closes nothing");
-      go([...events, e], next, exported || (does === "exporter" && state === "ouverte"));
+      go([...events, e], next, exported || (does === "exporter" && state === "ouverte"), answered ? what === "conclure" : found && next === "répondue", fix || (does === "corriger" && next !== state));
     }
-  })([], "ouverte", false);
+  })([], "ouverte", false, false, false);
 }
 {
   const n = N.lay("p", { says: "code", on: on("1", "2"), lines: null, path: [], text: "" });
@@ -131,7 +135,7 @@ for (const says of ["commentaire", "compris"]) {
 // ---- joining -----------------------------------------------------------------------------------------------------
 const some = () => {
   const n = N.lay("p", { says: N.SAYS[rnd(5)], on: on("1", "2"), lines: rnd(2) ? { at: 1, text: ["x"] } : null, path: ["main"], text: "t" + rnd(9) });
-  for (let i = rnd(6); i > 0; i--) n.events.push({ ...N.event(DOES[rnd(7)], { text: "é\u2028<b>" + rnd(9), kind: N.ANSWERS[rnd(4)], commit: ["", "4be19c2"][rnd(2)], fault: ["", ...N.FAULTS][rnd(4)], on: on("3", "4"), lines: null, batch: "code" }), at: new Date(Date.now() + rnd(4)).toISOString() });
+  for (let i = rnd(6); i > 0; i--) n.events.push({ ...N.event(DOES[rnd(8)], { text: "é\u2028<b>" + rnd(9), kind: N.ANSWERS[rnd(4)], commit: ["", "4be19c2"][rnd(2)], fault: ["", ...N.FAULTS][rnd(4)], on: on("3", "4"), lines: null, batch: "code" }), at: new Date(Date.now() + rnd(4)).toISOString() });
   return n;
 };
 const part = (n) => ({ ...n, events: n.events.filter((e, i) => i === 0 || rnd(2)) });
@@ -173,10 +177,12 @@ const itemOf = (n, called) => ({ name: called.get(n.uid), v: N.view(n), q: nasty
 const WAYS = { "fait": (t) => ["- réponse : fait, 4be19c2 — " + t, "- **Réponse :** Fait, `4be19c2` : " + t, "réponse: fait, 4be19c2, " + t, "- réponse :\n  fait, 4be19c2 — " + t, "- réponse :\n\n  - fait, 4be19c2 — " + t],
   "conclu": (t) => ["- réponse : conclu, le code — " + t, "* Réponse : Conclu : le code. " + t], "refusé": (t) => ["- réponse : refusé — " + t, "- reponse : REFUSE, " + t], "question": (t) => ["- réponse : question — " + t] };
 for (let i = 0; i < 400; i++) {
-  const held = new Map(), says = (b) => b.says[rnd(b.says.length)], batch = pick(N.BATCHES);
+  const held = new Map(), says = (b) => (b.says.length ? b.says[rnd(b.says.length)] : pick(["désaccord", "pas compris"])), batch = pick(N.BATCHES);
   for (let k = 1 + rnd(8); k > 0; k--) {
     let n = N.lay("p", { says: says(batch), on: on("1", "2"), lines: null, path: [], text: rnd(2) ? nasty() : "" }, [...held.keys()]);
     for (let r = rnd(3); r > 0; r--) n = N.after(N.after(n, N.event("fermer")), N.event("rouvrir", { text: nasty(), on: on("3", "4"), lines: null }));
+    if (batch.name === "à corriger") n = N.after(N.after(n, N.event("repondre", { kind: "conclu", fault: "le code", text: nasty() })), N.event("corriger", { text: rnd(2) ? nasty() : "", on: on("3", "4"), lines: null }));
+    check(N.batchOf(N.view(n)) === batch, "it is in the batch " + batch.name);
     held.set(n.uid, n);
   }
   const called = N.names([...held.keys()]), items = [...held.values()].map((n) => itemOf(n, called)), text = N.batchText(batch, { project: nasty(), version: nasty(), date: "24 décembre 2026" }, items);
@@ -233,6 +239,21 @@ for (let i = 0; i < 400; i++) {
   const understood = N.lay("p", { says: "compris", on: on("1", "2"), lines: null, path: [], text: "" });
   check(N.take(new Map([[understood.uid, understood]]), N.readAnswers("## A-" + understood.uid + "\n- réponse : fait")).closed.length === 1, "what is understood waits for no answer");
 }
+{
+  // A fault found, then repaired: the same demand, in another batch, with all that was said.
+  let n = N.lay("p", { says: "pas compris", on: on("1", "2"), lines: null, path: [], text: "why" });
+  const act = (does, more) => { n = N.after(n, N.event(does, { on: on("3", "4"), lines: null, text: "", ...more })); return N.view(n); };
+  for (const fault of ["le commentaire", "aucun des deux", ""]) { const v = act("repondre", { kind: "conclu", fault }); check(!N.canFix(v) && !act("corriger").fix, "nothing to repair when the fault is « " + fault + " »"); }
+  check(N.canFix(act("repondre", { kind: "conclu", fault: "le code", text: "forgets 0" })) && N.batchOf(N.view(n)).name === "à instruire", "the fault is in the code: it may be repaired, if the reader asks for it");
+  let v = act("corriger", { text: "yes" });
+  check(v.fix && v.round === 2 && v.state === "ouverte" && v.says === "désaccord" && !v.sent && N.batchOf(v).name === "à corriger" && N.verdictOf([v]) === null, "to be repaired: no longer a verdict on the card (" + JSON.stringify(v) + ")");
+  const text = N.batchText(N.batchOf(v), { project: "p", version: "1", date: "d" }, [{ name: "A-1234", v, q: "f", place: "a:1", commit: "1", id: "f", path: ["f"], review: "", lines: null, comment: "", other: null }]);
+  check(text.includes("## A-1234-2 — à corriger — f\n") && text.includes("- note : why\n") && text.includes("- réponse précédente : conclu, le code — forgets 0\n- note : yes\n- réponse :\n"), "the file says what was found (" + text + ")");
+  const done = (h, c) => N.checked(act("repondre", { kind: "fait" }), { h, c });
+  check(done("9", "4").ok && done("9", "9").ok && !done("3", "9").ok && done("3", "4").says === "le code de cette fonction n'a pas changé", "« fait » is checked on the code");
+  v = act("rouvrir", { text: "no" });
+  check(v.fix && v.round === 3 && N.batchOf(v).name === "à corriger" && !N.canFix(act("repondre", { kind: "conclu", fault: "le code" })), "opened again: still to be repaired");
+}
 // What the version open shows of « fait »: for each genre, what changed, whether it is as expected.
 for (const [says, h, c, ok, said] of [["commentaire", 0, 0, false, "rien n'a changé"], ["commentaire", 0, 1, true, "le commentaire a changé, et pas le code"], ["commentaire", 1, 0, false, "le code a changé, et pas le commentaire"], ["commentaire", 1, 1, false, "le code a changé aussi"],
   ["code", 0, 0, false, "rien n'a changé"], ["code", 0, 1, false, "seul le commentaire a changé"], ["code", 1, 0, true, "le code a changé"], ["code", 1, 1, true, "le code a changé"], ["désaccord", 1, 1, false, "il était demandé de chercher, sans rien corriger"], ["pas compris", 0, 0, false, "il était demandé de chercher, sans rien corriger"]]) {
@@ -240,7 +261,7 @@ for (const [says, h, c, ok, said] of [["commentaire", 0, 0, false, "rien n'a cha
   check(same(by({ kind: "fait" }), { ok, says: said }), says + ", " + h + c + ": " + JSON.stringify(by({ kind: "fait" })));
   check(by({ kind: "refusé" }) === null && N.checked(N.view(n), now) === null, "only « fait » is checked");
 }
-check(new Set(N.BATCHES.flatMap((b) => b.says)).size === 4 && N.BATCHES.flatMap((b) => b.says).length === 4 && N.SAYS.every((s) => N.isDemand(s) === N.BATCHES.some((b) => b.says.includes(s))), "every demand is in one batch, and « compris » in none");
+check(new Set(N.BATCHES.flatMap((b) => b.says)).size === 4 && N.BATCHES.flatMap((b) => b.says).length === 4 && N.SAYS.every((s) => N.isDemand(s) === (N.batchOf({ says: s }) !== null)), "every demand is in one batch, and « compris » in none");
 
 // ---- a backup ------------------------------------------------------------------------------------------------------
 {
