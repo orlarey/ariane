@@ -8,6 +8,7 @@ are judged by reader.py, guessed.py and reader.js.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,38 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual({f["name"] for f in index["functions"].values()}, {"a", "z"})
         self.assertEqual([(u["file"], bool(u["errors"])) for u in index["units"]],
                          [("a.cc", False), ("m.cc", True), ("z.cc", False)])
+
+    def test_read_again_what_changed(self):
+        """The index made of the answers kept and of the units read again is the one of a whole reading."""
+        first = {"a.cc": '#include "h.hh"\nint a() { return h(); }\n', "b.cc": '#include "k.hh"\nint b() { return K; }\n',
+                 "c.cc": "#ifdef WITH_OPT\nint c() { return 1; }\n#endif\n", "z.cc": "int z() { return 0; }\n",
+                 "inc/h.hh": "// Of h.\ninline int h() { return 1; }\n", "inc/k.hh": "#define K 1\n"}
+        steps = [("nothing changed", first, [], 0),
+                 ("a header", {**first, "inc/h.hh": "// New.\n\ninline int h() { return 2; }\n"}, [], 1),
+                 ("back to the first version", first, [], 0),
+                 ("a header that hides another", {**first, "k.hh": "#define K 2\n"}, [], 1),
+                 ("an option", first, ["--define", "WITH_OPT"], 1),
+                 ("a unit less", {k: v for k, v in first.items() if k != "a.cc"}, [], 0)]
+        with tempfile.TemporaryDirectory() as root:
+            def read(texts, options, *keep):
+                tree = tempfile.mkdtemp(dir=root)
+                for p, t in texts.items():
+                    os.makedirs(os.path.dirname(os.path.join(tree, p)), exist_ok=True)
+                    with open(os.path.join(tree, p), "w", encoding="utf-8") as fh:
+                        fh.write(t)
+                out = os.path.join(root, "index.json")
+                r = subprocess.run([NODE, os.path.join(ROOT, "reader", "read.mjs"), tree, "--workers", "2", "--out", out]
+                                   + options + list(keep), capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                with open(out, encoding="utf-8") as fh:
+                    return json.load(fh), int(re.findall(r"(\d+) read,", r.stderr)[-1])
+            keep = ["--keep", os.path.join(root, "kept")]
+            self.assertEqual(read(first, [], *keep)[1], 4)
+            for what, texts, options, again in steps:
+                with self.subTest(what):
+                    index, n = read(texts, options, *keep)
+                    self.assertEqual(n, again)
+                    self.assertEqual(index, read(texts, options)[0])
 
     @unittest.skipUnless(HAVE_CLANG, "libclang and its Python bindings are needed")
     def test_same_index(self):

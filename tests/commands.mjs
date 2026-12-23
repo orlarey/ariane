@@ -3,7 +3,7 @@
 //
 //   node tests/commands.mjs
 import assert from "node:assert/strict";
-import { guess, normal } from "../web/cxx/commands.js";
+import { blob, guess, matcher, normal, prints } from "../web/cxx/commands.js";
 import { Index } from "../web/cxx/merge.js";
 
 const project = (files) => new Map(Object.entries(files).map(([p, t]) => [p, new TextEncoder().encode(t)]));
@@ -27,7 +27,7 @@ const args = (g, file) => g.units.find((u) => u.file === file).args;
   assert.deepEqual(g.standard, ["getopt.h", "stdio.h", "vector"]);
 }
 { // Where several files answer, the nearest to who asks; the files outside the project come last.
-  const g = guess(project({ "a/one.cc": '#include "sub/h.hh"\n', "a/in/sub/h.hh": "", "b/in/sub/h.hh": "", "a/two.cc": '#include "far.hh"\n', "b/far.hh": "" }), { project: "a/" }, system);
+  const g = guess(project({ "a/one.cc": '#include "sub/h.hh"\n', "a/in/sub/h.hh": "", "b/in/sub/h.hh": "", "a/two.cc": '#include "far.hh"\n', "b/far.hh": "" }), { sources: ["a/"] }, system);
   assert.deepEqual(args(g, "a/one.cc").slice(2), ["-iquote", "/p/a/in", "-iquote", "/p/b"]);
 }
 { // The macros tested and never defined, those of the system apart; the options chosen.
@@ -42,12 +42,40 @@ const args = (g, file) => g.units.find((u) => u.file === file).args;
 assert.equal(normal("a/./b/../c"), "a/c");
 assert.equal(normal("../a"), null);
 
+{ // The files to receive, asked for as they are named; the patterns of what is left aside.
+  const files = project({ "a.cc": '#include "b.hh"\n', "b.hh": '#include "c.hh"\n', "c.hh": "", "d.hh": "" }), known = new Map([...files.keys()].map((p) => [p, null]));
+  assert.deepEqual(guess(known, { sources: [] }, system).wanted.sort(), ["a.cc", "b.hh", "c.hh", "d.hh"]);
+  const m = matcher(["gen/", "src/old/", "*.min.cc", "src/x*.cc"]);
+  assert.deepEqual(["gen/a.cc", "src/gen/a.cc", "src/old/b.cc", "lib/src/old/b.cc", "src/q.min.cc", "src/xy.cc", "src/z/xy.cc", "agen/a.cc"].map(m),
+    [true, true, true, false, true, true, false, false]);
+}
+{ // The print of a file: its content, where its includes lead, the options it names; nothing else.
+  assert.equal(await blob(new TextEncoder().encode("hello\n")), "ce013625030ba8dba906f756967f9e9ca394464a");   // git hash-object
+  const base = { "src/a.cc": '#include "h.hh"\n#ifdef OPT\n#endif\n', "src/b.cc": '#include "h.hh"\n#include "k.hh"\n', "inc/h.hh": "", "inc/k.hh": "" };
+  const of = async (texts, settings = {}) => { const f = project(texts); return (await prints(f, new Map(), guess(f, settings, system), settings)).prints; };
+  const was = await of(base), changed = (now) => [...now.keys()].filter((p) => now.get(p) !== was.get(p)).sort();
+  assert.deepEqual(changed(await of(base)), []);
+  assert.deepEqual(changed(await of({ ...base, "inc/k.hh": "int k;" })), ["inc/k.hh"]);
+  assert.deepEqual(changed(await of({ ...base, "src/k.hh": "" })), ["src/b.cc", "src/k.hh"]);        // it hides inc/k.hh
+  assert.deepEqual(changed(await of(base, { definitions: ["OPT"] })), ["src/a.cc"]);
+  // An include whose name is a macro: nothing defines it, or a header's name, or anything.
+  const by = async (define, more) => (await of({ "m.cc": "#ifdef M\n#include M\n#endif\n", "d.hh": define, ...more })).get("m.cc");
+  assert.equal(await by("", {}), await by("", { "x.hh": "" }));
+  assert.equal(await by('#define M "k.hh"', { "k.hh": "" }), await by('#define M "k.hh"', { "k.hh": "", "x.hh": "" }));
+  assert.notEqual(await by('#define M "k.hh"', { "k.hh": "" }), await by('#define M "k.hh"', { "x.hh": "" }));
+  assert.notEqual(await by("#define M STR(k.hh)", {}), await by("#define M STR(k.hh)", { "x.hh": "" }));
+  const { "inc/k.hh": gone, ...less } = base;
+  assert.deepEqual(changed(await of(less)), ["src/b.cc"]);
+}
 { // The merge does not depend on the order of the answers: the first unit counts, and for a variable the comment.
-  const none = { decl_comments: {}, classes: {}, typedefs: {}, enums: {}, macros: {}, errors: 0 };
-  const one = { ...none, file: "a.cc", functions: { f: { name: "f", line: 1 } }, variables: { v: { line: 1, definition: true } }, names: { "h.hh": [[1, 1, "f", "f"], [2, 1, "l", 2]] } };
-  const two = { ...none, file: "b.cc", functions: { f: { name: "f", line: 9 }, g: { name: "g" } }, variables: { v: { line: 2, comment: "why" } }, names: { "h.hh": [[1, 1, "f", "g"]], "b.cc": [[3, 1, "f", "f", 1]] },
-    decl_comments: { f: { comment: "of f" } } };
-  const index = (order) => { const x = new Index(); for (const r of order) x.add(r, [one, two, { file: "c.cc", errors: "stopped" }][r]); return x.done(); };
+  const texts = {
+    A: { functions: { f: { name: "f", line: 1 } }, variables: { v: { line: 1, definition: true } } },
+    B: { functions: { f: { name: "f", line: 9 }, g: { name: "g" } }, variables: { v: { line: 2, comment: "why" } }, decl_comments: { f: { comment: "of f" } } },
+    H: [[1, 1, "f", "f"], [2, 1, "l", 2]], I: [[1, 1, "f", "g"]], N: [[3, 1, "f", "f", 1]],
+  };
+  const units = [{ file: "a.cc", errors: 0, pieces: [["a.cc", "A", ""], ["h.hh", "", "H"]] },
+    { file: "b.cc", errors: 0, pieces: [["b.cc", "B", "N"], ["h.hh", "", "I"]] }, { file: "c.cc", errors: "stopped" }];
+  const index = (order) => { const x = new Index((h) => texts[h]); for (const r of order) x.add(r, units[r]); return x.done(); };
   const i = index([0, 1, 2]);
   assert.deepEqual(index([2, 1, 0]), i);
   assert.deepEqual(i.functions, { f: { name: "f", line: 1, comment: "of f" }, g: { name: "g" } });

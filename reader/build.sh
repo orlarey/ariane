@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the C++ reader of the page: clang 18 and reader.cpp, compiled to WebAssembly.
 #
-#   reader/build.sh WORK        writes web/cxx/reader.js, reader.wasm.gz and headers.json.gz
+#   reader/build.sh WORK        writes web/cxx/reader.js, reader.wasm.gz, headers.json.gz and version.json
 #   reader/build.sh WORK link   the last step alone, when only reader.cpp has changed
 #
 # WORK is a folder for what is downloaded and built (about 3 GB). The first build compiles clang, about
@@ -59,4 +59,6 @@ em++ -std=c++20 -O2 -fno-exceptions -fno-rtti -DCINDEX_NO_EXPORTS -Illvm/clang/i
   -sEXPORTED_RUNTIME_METHODS=FS,NODEFS,HEAPU8,UTF8ToString,stringToUTF8,lengthBytesUTF8
 cp out/reader.js "$OUT/reader.js"
 gzip -9nc out/reader.wasm > "$OUT/reader.wasm.gz"
+# What the answers kept by the page depend on: the reader, and the headers it gives to clang.
+printf '{ "version": "%s" }\n' "$(cat "$OUT/reader.wasm.gz" "$OUT/headers.json.gz" "$OUT/unit.js" | sha1sum | cut -c1-12)" > "$OUT/version.json"
 ls -l out/reader.wasm "$OUT"/reader.wasm.gz "$OUT"/headers.json.gz

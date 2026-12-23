@@ -43,6 +43,17 @@ def differences(a, b, at=""):
         yield f"{at}: {str(a)[:160]!r} / {str(b)[:160]!r}"
 
 
+def tables(answer):
+    """The tables of codeindex.py, from the pieces of an answer (see reader.cpp)."""
+    out = {t: {} for t in TABLES}
+    for file, facts, names in answer.get("pieces", []):
+        for t, records in (answer["texts"][facts] if facts else {}).items():
+            out[t].update(records)
+        if names:
+            out["names"][file] = answer["texts"][names]
+    return out
+
+
 def judge(job):
     entry, root, project, reader = job
     ix._named.clear()
@@ -58,10 +69,10 @@ def judge(job):
         other = json.loads(r.stdout)
     except ValueError:
         return unit, 0, [f"{unit}: no answer from the reader (code {r.returncode}): {(r.stdout + r.stderr)[-300:]}"], slow, fast
-    mine = json.loads(json.dumps(mine))
+    mine, theirs = json.loads(json.dumps(mine)), tables(other)
     facts = sum(len(v) for v in mine["names"].values()) + sum(len(f["steps"]) for f in mine["functions"].values()) \
         + sum(len(mine[t]) for t in TABLES if t != "names")
-    found = [d for t in TABLES for d in differences(mine[t], other.get(t), f"{unit} {t}")]
+    found = [d for t in TABLES for d in differences(mine[t], theirs[t], f"{unit} {t}")]
     if errors != other.get("errors"):
         found.append(f"{unit} errors: {errors} / {other.get('errors')} {other.get('first_error', '')}")
     return unit, facts, found, slow, fast

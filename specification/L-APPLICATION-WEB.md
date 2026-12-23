@@ -169,6 +169,7 @@ ariane
       commands.js       devine les commandes
       read.js           partage les unités entre workers
       merge.js          réunit leurs réponses
+      version.json      ce dont dépendent les réponses gardées
 ```
 
 L'extraction en Python reste : elle est le juge du lecteur. Chaque unité est lue par les deux, avec la même commande, et chaque fait est comparé :
@@ -515,7 +516,7 @@ Le plan d'un commit antérieur sert au suivant, mais on ne lui applique pas de d
 Reste à dire quand une unité est touchée. Une unité est lue par clang fichier après fichier, et ce qu'il y trouve ne dépend que de quatre choses : le texte de chaque fichier, l'endroit où mène chacun de ses `#include`, les options que ce texte nomme, et le lecteur lui-même.
 
 ::: definition [Empreinte d'un fichier dans une version]
-L'**empreinte** $\varphi_V(f)$ d'un fichier f dans une version V est le condensé de trois choses : le condensé de son contenu, celui que git lui donne ; la liste de ses `#include`, chacun avec le fichier du projet auquel il mène dans V, ou aucun ; les options choisies que son texte nomme, avec leur valeur.
+L'**empreinte** $\varphi_V(f)$ d'un fichier f dans une version V est le condensé de trois choses : le condensé de son contenu, celui que git lui donne ; la liste de ses `#include`, chacun avec le fichier du projet auquel il mène dans V, ou aucun (si son nom est une macro, ceux auxquels mènent les textes de cette macro) ; les options choisies que son texte nomme, avec leur valeur.
 :::
 
 ::: definition [Unité intacte]
@@ -532,17 +533,19 @@ clang est déterministe : à textes et options égaux, il fait la même chose. I
 
 La définition couvre les cas qu'une simple liste de fichiers modifiés oublierait : un en-tête ajouté qui en cache un autre du même nom, un dossier d'en-têtes devenu nécessaire, une option cochée. Cocher `OCPP_BUILD` ne fait relire que les unités dont un fichier le nomme.
 
-Les 195 derniers commits de Faust qui touchent `compiler/`, du 30 novembre au 16 décembre 2026, disent ce que cela économise :
+Les 196 derniers commits de Faust qui touchent `compiler/`, du 30 novembre au 16 décembre 2026, disent ce que cela économise :
 
 ```tsv
 écart entre les deux versions	unités à relire sur 261, en médiane
-un commit	3 (22 en moyenne)
-5 commits	112
-20 commits, soit quatre jours	123
-150 commits	218
+un commit	3 (26 en moyenne)
+5 commits	111
+20 commits, soit quatre jours	128
+150 commits	255
 ```
 
-Ces nombres sont estimés avec les dépendances du dernier commit. Une règle plus fine ne vaut pas sa complication : ignorer les commentaires et les corps de fonctions modifiés dans les en-têtes ferait passer la moyenne de 22 à 19.
+Ces nombres sont estimés avec les dépendances du dernier commit. L'économie est grande d'un commit au suivant, et faible au-delà de quelques jours : les unités à relire sont alors les plus longues. Après quatre jours, relire ce qui a changé prend les trois quarts du temps d'une lecture complète (34 s au lieu de 45, mesuré sur une unité de Faust sur cinq).
+
+Une règle plus fine ne vaut pas sa complication : ignorer les commentaires et les corps de fonctions modifiés dans les en-têtes de `compiler/` ne ferait baisser la moyenne que de trois unités.
 
 ## La réserve
 
@@ -580,7 +583,7 @@ Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23
 ```tsv
 règle	juge
 le lecteur C++	tests/reader.py : sur Faust, ninja et tinyxml2, il donne exactement les faits de l'extraction en Python, avec les mêmes commandes
-la relecture partielle	entre deux commits de Faust, l'index fait des réponses gardées et des unités relues est égal, fait pour fait, à celui d'une lecture complète ; de même après une option cochée, un en-tête ajouté qui en cache un autre, un fichier retiré
+la relecture partielle	tests/test_reader.py, et reader/read.mjs --keep sur un vrai projet : entre deux commits de Faust, l'index fait des réponses gardées et des unités relues est égal, fait pour fait, à celui d'une lecture complète ; de même après une option cochée, un en-tête ajouté qui en cache un autre, un fichier retiré
 les commandes devinées	tests/guessed.py : comparées à celles de CMake sur les mêmes projets, aucune unité oubliée, et moins de 1 % des noms perdus sans aucun réglage
 la lecture dans la page	tests/reader.js : dans Chromium, sous la politique de contenu de l'application, aucune unité perdue et aucune requête ailleurs
 les liens de TypeScript	pour chaque identificateur de chaque fichier, le service de langage de TypeScript (celui des éditeurs, « aller à la définition ») donne la même définition que le modèle ; l'écart est nul

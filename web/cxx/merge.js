@@ -2,31 +2,45 @@
 //
 // The same merge as extract/codeindex.py: of what several units show, the first one counts; for a
 // global variable, the declaration that carries the comment, else the definition. The answers may
-// come in any order: `rank` is the place of the unit in the order in which the units were given out.
+// come in any order: `rank` is the place of the unit in the order of the units. An answer is a list
+// of pieces (see reader.cpp); a piece that several units give counts once, for the first of them.
 
-const TABLES = ["functions", "decl_comments", "classes", "typedefs", "enums", "macros", "names"];
+const TABLES = ["functions", "decl_comments", "classes", "typedefs", "enums", "macros"];
 
 export class Index {
-  constructor() {
-    this.units = [];
-    this.tables = Object.fromEntries([...TABLES, "variables"].map((t) => [t, new Map()]));   // key -> [rank, record]
+  // piece: hash -> the piece itself, parsed. It is asked for once, when a unit first gives the hash.
+  constructor(piece) {
+    this.piece = piece;
+    this.units = new Map();        // rank -> { file, errors, first_error }
+    this.taken = new Map();        // hash of a piece, and the file it speaks of -> the lowest rank that gave it
+    this.tables = Object.fromEntries([...TABLES, "variables", "names"].map((t) => [t, new Map()]));   // key -> [rank, record]
   }
 
-  add(rank, answer) {
-    this.units.push({ file: answer.file, errors: answer.errors, ...(answer.first_error ? { first_error: answer.first_error } : {}) });
-    if (answer.functions === undefined) return;       // the unit could not be read
-    for (const t of TABLES) {
-      const table = this.tables[t];
-      for (const key in answer[t]) {
-        const old = table.get(key);
-        if (!old || rank < old[0]) table.set(key, [rank, answer[t][key]]);
+  // unit: { file, errors, first_error, pieces: [[file, facts, names]] }
+  add(rank, unit) {
+    this.units.set(rank, { file: unit.file, errors: unit.errors, ...(unit.first_error ? { first_error: unit.first_error } : {}) });
+    // Taken out first when it is replaced: the order of the index is the one of the ranks, then of the pieces.
+    const put = (table, key, record) => { table.delete(key); table.set(key, [rank, record]); };
+    const first = (table, key, record) => {
+      const old = table.get(key);
+      if (!old || rank < old[0]) put(table, key, record);
+    };
+    const fresh = (hash) => {
+      const old = this.taken.get(hash);
+      if (old !== undefined && old <= rank) return false;
+      this.taken.set(hash, rank);
+      return true;
+    };
+    for (const [file, facts, names] of unit.pieces || []) {
+      if (names && fresh(names + " " + file)) first(this.tables.names, file, this.piece(names));
+      if (!facts || !fresh(facts)) continue;
+      const p = this.piece(facts);
+      for (const t of TABLES) for (const key in p[t]) first(this.tables[t], key, p[t][key]);
+      for (const key in p.variables) {
+        const v = p.variables[key], old = this.tables.variables.get(key);
+        const d = old ? weight(v) - weight(old[1]) : 1;
+        if (d > 0 || (d === 0 && rank < old[0])) put(this.tables.variables, key, v);
       }
-    }
-    const weight = (v) => ("comment" in v ? 2 : 0) + (v.definition ? 1 : 0);
-    for (const key in answer.variables) {
-      const v = answer.variables[key], old = this.tables.variables.get(key);
-      const d = old ? weight(v) - weight(old[1]) : 1;
-      if (d > 0 || (d === 0 && rank < old[0])) this.tables.variables.set(key, [rank, v]);
     }
   }
 
@@ -40,21 +54,24 @@ export class Index {
       else if (d && d.comment !== f.comment) functions[usr] = { ...f, declared: d };
     }
     // The keys of the names are written once, in a table; a name gives its rank there.
-    const usrs = [], rank = new Map(), names = {};
+    const usrs = [], place = new Map(), names = {};
     for (const path of [...this.tables.names.keys()].sort()) {
       names[path] = this.tables.names.get(path)[1].map((n) => {
         if (n[2] === "l") return n;
-        if (!rank.has(n[3])) { rank.set(n[3], usrs.length); usrs.push(n[3]); }
-        const r = n.slice(); r[3] = rank.get(n[3]);
+        if (!place.has(n[3])) { place.set(n[3], usrs.length); usrs.push(n[3]); }
+        const r = n.slice(); r[3] = place.get(n[3]);
         return r;
       });
     }
+    const units = [...this.units.values()];
     return {
       format: "ariane-code/2",
-      source: { describe: "", project: "", ...source, units: this.units.length, units_with_errors: this.units.filter((u) => u.errors).length },
-      units: this.units.slice().sort((a, b) => (a.file < b.file ? -1 : 1)),
+      source: { describe: "", project: "", ...source, units: units.length, units_with_errors: units.filter((u) => u.errors).length },
+      units: units.sort((a, b) => (a.file < b.file ? -1 : 1)),
       functions, classes: plain("classes"), variables: plain("variables"), typedefs: plain("typedefs"),
       enums: plain("enums"), macros: plain("macros"), usrs, names,
     };
   }
 }
+
+const weight = (v) => ("comment" in v ? 2 : 0) + (v.definition ? 1 : 0);

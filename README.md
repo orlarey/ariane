@@ -118,6 +118,9 @@ Il est dans `web/cxx/`, prêt à servir. Dans Node, il fait d'un dossier de sour
 node reader/read.mjs FAUST --project compiler/ --define OCPP_BUILD --out index.json
 ```
 
+`--keep DOSSIER` garde les réponses : à la lecture suivante, de ce commit ou d'un autre, seules les
+unités que quelque chose a touchées sont relues.
+
 Le reconstruire demande CMake, Ninja, les paquets `llvm-18` et `clang-18`, un dossier de travail de
 3 Go et près d'une heure la première fois ; ensuite, quand seul `reader.cpp` a changé, moins d'une
 minute :

@@ -46,16 +46,16 @@ const server = http.createServer((q, r) => {
   page.on("console", (m) => { if (m.type() === "error" && !/favicon/.test(m.location().url)) faults.push(m.text()); });
   page.on("pageerror", (e) => faults.push(String(e)));
   await page.goto(origin + "/");
-  const settings = { project: option("--project", ""), definitions: all("--define"), every: Number(option("--every", 1)) };
+  const settings = { sources: all("--project"), definitions: all("--define"), every: Number(option("--every", 1)) };
   const out = await page.evaluate(async ({ list, settings, workers }) => {
     const { read, assets, spawn } = await import("/web/cxx/read.js");
     const files = new Map(await Promise.all(list.map(async (p) =>
       [p, new Uint8Array(await (await fetch("/project/" + p.split("/").map(encodeURIComponent).join("/"))).arrayBuffer())])));
     const t0 = performance.now(), at = [];
     const a = await assets(), opened = performance.now() - t0;
-    const run = read({ assets: a, spawn, files, settings, workers, progress: () => at.push(performance.now() - t0) });
+    const run = await read({ assets: a, spawn, files, settings, workers, progress: (count, unit) => { if (unit) at.push(performance.now() - t0); } });
     await run.done;
-    const t1 = performance.now(), index = run.index.done({ project: settings.project });
+    const t1 = performance.now(), index = run.index.done({ project: settings.sources.join(" ") });
     return { opened, first: at[0], last: at.at(-1), merged: performance.now() - t1, units: at.length, lost: run.lost, memory: run.memory(), text: JSON.stringify(index) };
   }, { list, settings, workers: Number(option("--workers", 4)) });
   await browser.close();

@@ -10,14 +10,20 @@
 // at a time. Compiled for the machine, it reads requests from the files named on
 // its command line and writes one line of JSON for each.
 //
-// A unit says only what the units read before it, by the same program, have not said.
+// A request is a text, one item per line: the root, the project (folders of the root,
+// separated by tabs), the file of the unit, then the arguments of the compiler.
 //
-// A request is a text, one item per line: the root, the project (a folder of the
-// root), the file of the unit, then the arguments of the compiler.
+// The answer says, for each file of the project that the unit reads, what it defines
+// (a JSON object: functions, decl_comments, classes, variables, typedefs, enums,
+// macros) and the names it writes (a JSON array). Each is a piece, known by the hash
+// of its text; a text is given once for all the units that a program reads:
+//
+//   { file, errors, first_error?, reads: [file], pieces: [[file, facts, names]], texts: { hash: text } }
 
 #include <clang-c/Index.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -196,15 +202,16 @@ bool letter(char c) { return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && 
 
 // ---- files ------------------------------------------------------------------------------------
 
-string gRoot, gProject;             // real paths
-std::set<string> gNamed;            // the files whose names were taken already, from another unit
+string         gRoot;      // real paths
+vector<string> gProjects;  // the folders whose code is read; the other headers of the root only serve to read it
 
-// What was said already, by table and key. The first unit that shows a declaration says it: a header
-// read again with the next unit has nothing new to say. Merging the answers in the order of the
-// units gives the index that whole answers would give.
-std::unordered_set<string>                    gSaid;
-std::unordered_map<string, std::pair<bool, bool>> gRank;  // of a variable: with a comment, a definition
-bool said(char table, const string& key) { return !gSaid.insert(table + key).second; }
+bool under(const string& path, const string& folder) { return path.compare(0, folder.size(), folder) == 0; }
+
+// Is this real path in the code to read?
+bool ours(const string& path)
+{
+    return std::any_of(gProjects.begin(), gProjects.end(), [&](auto& p) { return under(path, p); });
+}
 
 const string& real_path(const string& p)
 {
@@ -398,7 +405,7 @@ const char* kind_name(CXCursorKind k)
 bool in_project(CXCursor c)
 {
     CXFile f = loc(c).file;
-    return f && real_of(f).compare(0, gProject.size(), gProject) == 0;
+    return f && ours(real_of(f));
 }
 
 string qualified(CXCursor c)
@@ -411,11 +418,6 @@ string qualified(CXCursor c)
     }
     return r;
 }
-
-// libclang keeps, for all the declarations of a thing, the first comment it is asked for. What was said
-// already is skipped, but its comment is asked for all the same: the answers of this unit must not
-// depend on the units read before.
-void ask_comment(CXCursor c) { clang_disposeString(clang_Cursor_getRawCommentText(c)); }
 
 // The comment of a declaration, and where it begins, written to `o`; false without a comment.
 bool comment(CXCursor c, Object& o)
@@ -622,31 +624,42 @@ string type_class(CXType t)
     return usr(definition_or(d));
 }
 
+// The records of a kind, by key, in the order of the text; each with the file it speaks of.
 struct Table {
-    vector<string>                          keys;
-    std::unordered_map<string, string>      records;
+    struct Record {
+        string file, text;
+    };
+    vector<string>                     keys;
+    std::unordered_map<string, Record> records;
     bool has(const string& k) const { return records.count(k) != 0; }
-    void put(const string& k, string v)
+    void put(const string& k, const string& file, string text)
     {
-        auto [it, fresh] = records.insert_or_assign(k, std::move(v));
+        auto [it, fresh] = records.insert_or_assign(k, Record{file, std::move(text)});
         if (fresh) keys.push_back(k);
     }
-    string done() const
+    // The records of each file, as a JSON object; nothing for a file without any.
+    std::map<string, string> by_file() const
     {
-        string r = "{";
+        std::map<string, string> r;
         for (auto& k : keys) {
-            if (r.size() > 1) r += ",";
-            json_string(r, k);
-            r += ":";
-            r += records.at(k);
+            const Record& x = records.at(k);
+            string&       t = r[x.file];
+            t += t.empty() ? "{" : ",";
+            json_string(t, k);
+            t += ":";
+            t += x.text;
         }
-        return r + "}";
+        for (auto& [file, t] : r) t += "}";
+        return r;
     }
 };
 
 struct Unit {
     Table                                   functions, decl_comments, classes, variables, typedefs, enums, macros;
     std::unordered_map<string, std::set<Place>> written;  // by real path
+    std::unordered_map<string, std::pair<bool, bool>> rank;  // of a variable: with a comment, a definition
+
+    static string file_of(CXCursor c) { return rel(name_of(loc(c).file)); }
 
     static Object placed(CXCursor c, bool macro = false)
     {
@@ -693,7 +706,7 @@ struct Unit {
     {
         if (!clang_isCursorDefinition(c)) return;
         string u = usr(c);
-        if (said('c', u)) return ask_comment(c);
+        if (classes.has(u)) return;
         vector<string> bases, fields, methods;
         for (CXCursor f : children(c)) {
             Object o;
@@ -718,7 +731,7 @@ struct Unit {
         o.str("file", rel(name_of(loc(c).file))).num("line", start(c).line).num("end", end(c).line);
         o.raw("fields", array(fields)).raw("methods", array(methods));
         comment(c, o);
-        classes.put(u, o.done());
+        classes.put(u, file_of(c), o.done());
     }
 
     void add_variable(CXCursor c)
@@ -731,17 +744,17 @@ struct Unit {
         if (def) o.yes("definition");
         string k = type_class(t);
         if (!k.empty()) o.str("class", k);
-        std::pair<bool, bool> rank = {comment(c, o), def};
-        auto [it, fresh]           = gRank.try_emplace(u, rank);
-        if (!fresh && rank <= it->second) return;
-        it->second = rank;
-        variables.put(u, o.done());
+        std::pair<bool, bool> mine = {comment(c, o), def};
+        auto [it, fresh]           = rank.try_emplace(u, mine);
+        if (!fresh && mine <= it->second) return;
+        it->second = mine;
+        variables.put(u, file_of(c), o.done());
     }
 
     void add_declaration(CXCursor c, Table& table)
     {
         string u = usr(c);
-        if (said('d', u)) return c.kind == CXCursor_MacroDefinition ? void() : ask_comment(c);
+        if (table.has(u)) return;
         bool   macro = c.kind == CXCursor_MacroDefinition;
         Object o     = placed(c, macro);
         if (!macro) comment(c, o);
@@ -754,7 +767,7 @@ struct Unit {
             }
             o.raw("constants", array(ks));
         }
-        table.put(u, o.done());
+        table.put(u, file_of(c), o.done());
     }
 
     void visit(CXCursor at)
@@ -776,23 +789,17 @@ struct Unit {
             if (is_function(c.kind)) {
                 string u = usr(c);
                 if (clang_isCursorDefinition(c)) {
-                    // Said already, but its file has its names to give: what the body assigns is needed.
                     if (functions.has(u)) continue;
-                    bool again = said('f', u);
-                    if (again && gNamed.count(real_of(loc(c).file))) {
-                        ask_comment(c);
-                        continue;
-                    }
                     vector<CXCursor> local;
-                    string           f = function(c, local);
-                    if (!again) functions.put(u, std::move(f));
+                    functions.put(u, file_of(c), "");
+                    functions.put(u, file_of(c), function(c, local));
                     for (CXCursor k : local) {
                         add_class(k);
                         visit(k);
                     }
-                } else {
+                } else if (!decl_comments.has(u)) {
                     Object o;
-                    if (comment(c, o) && !said('m', u)) decl_comments.put(u, o.done());
+                    if (comment(c, o)) decl_comments.put(u, file_of(c), o.done());
                 }
             } else if (is_container(c.kind)) {
                 visit(c);
@@ -964,9 +971,9 @@ void names_of_macros(CXTranslationUnit tu, const vector<CXCursor>& tops, std::ma
     }
 }
 
-// The names of the file of the unit and of the files of the project it includes, those not taken
-// from another unit already.
-string names(CXTranslationUnit tu, const string& path, const Unit& unit, vector<string>& reads)
+// The names of the file of the unit and of the files of the project it includes: a JSON array by file.
+// `reads`: the files of the root that clang read, those outside the project too.
+std::map<string, string> names(CXTranslationUnit tu, const string& path, const Unit& unit, vector<string>& reads)
 {
     std::set<string> files = {real_path(path)};
     clang_getInclusions(
@@ -976,26 +983,21 @@ string names(CXTranslationUnit tu, const string& path, const Unit& unit, vector<
         },
         &files);
     std::map<string, Names> out;
-    for (auto& f : files)
-        if (f.compare(0, gProject.size(), gProject) == 0) {
-            reads.push_back(rel(f));
-            if (gNamed.insert(f).second) out[f];
-        }
+    for (auto& f : files) {
+        if (under(f, gRoot + "/")) reads.push_back(rel(f));
+        if (ours(f)) out[f];
+    }
     auto tops = children(clang_getTranslationUnitCursor(tu));
     for (CXCursor t : tops) {
         CXFile f = loc(t).file;
         if (f && out.count(real_of(f))) names_under(t, out, unit);
     }
     names_of_macros(tu, tops, out);
-    string r = "{";
+    std::map<string, string> texts;
     for (auto& [file, names] : out) {
-        if (r.size() > 1) r += ",";
-        json_string(r, rel(file));
-        r += ":[";
-        bool first = true;
+        string r = "[";
         for (auto& [at, n] : names) {
-            if (!first) r += ",";
-            first = false;
+            if (r.size() > 1) r += ",";
             r += "[" + std::to_string(at.first) + "," + std::to_string(at.second) + ",\"" + n.e.kind + "\",";
             if (n.e.kind == 'l')
                 r += std::to_string(n.e.line);
@@ -1003,10 +1005,87 @@ string names(CXTranslationUnit tu, const string& path, const Unit& unit, vector<
                 json_string(r, n.e.key);
             r += n.written ? ",1]" : "]";
         }
-        r += "]";
+        texts[rel(file)] = r + "]";
     }
-    return r + "}";
+    return texts;
 }
+
+// ---- the pieces of an answer ------------------------------------------------------------------
+
+// SHA-1, in hexadecimal.
+string sha1(const string& s)
+{
+    auto     rol  = [](uint32_t x, int n) { return x << n | x >> (32 - n); };
+    uint32_t h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+    auto     take_block = [&](const unsigned char* p) {
+        uint32_t w[80];
+        for (int i = 0; i < 16; i++) w[i] = uint32_t(p[4 * i]) << 24 | p[4 * i + 1] << 16 | p[4 * i + 2] << 8 | p[4 * i + 3];
+        for (int i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+        for (int i = 0; i < 80; i++) {
+            uint32_t f = i < 20 ? ((b & c) | (~b & d)) + 0x5A827999
+                       : i < 40 ? (b ^ c ^ d) + 0x6ED9EBA1
+                       : i < 60 ? ((b & c) | (b & d) | (c & d)) + 0x8F1BBCDC
+                                : (b ^ c ^ d) + 0xCA62C1D6;
+            uint32_t t = rol(a, 5) + f + e + w[i];
+            e = d, d = c, c = rol(b, 30), b = a, a = t;
+        }
+        h[0] += a, h[1] += b, h[2] += c, h[3] += d, h[4] += e;
+    };
+    auto*  p = reinterpret_cast<const unsigned char*>(s.data());
+    size_t n = s.size(), i = 0;
+    for (; i + 64 <= n; i += 64) take_block(p + i);
+    unsigned char last[128] = {};
+    memcpy(last, p + i, n - i);
+    last[n - i] = 0x80;
+    size_t   size = n - i < 56 ? 64 : 128;
+    uint64_t bits = uint64_t(n) * 8;
+    for (int k = 0; k < 8; k++) last[size - 1 - k] = (unsigned char)(bits >> (8 * k));
+    for (size_t k = 0; k < size; k += 64) take_block(last + k);
+    char hex[41];
+    snprintf(hex, sizeof hex, "%08x%08x%08x%08x%08x", h[0], h[1], h[2], h[3], h[4]);
+    return hex;
+}
+
+// What a unit says of a file is a piece of its answer. Most units that read a header say the same of
+// it: a piece is known by the hash of its text, and its text is given once.
+std::unordered_set<string> gGiven;
+
+string piece(const string& text, string& texts)
+{
+    if (text.empty()) return "\"\"";
+    string h = "\"" + sha1(text) + "\"";
+    if (gGiven.insert(h).second) texts += (texts.empty() ? "" : ",") + h + ":" + text;
+    return h;
+}
+
+// The answer for a unit, in pieces: for each file of the project, what it defines and the names it writes.
+void pieces(const Unit& u, const std::map<string, string>& names, Object& o)
+{
+    const std::pair<const char*, const Table*> tables[] = {
+        {"functions", &u.functions}, {"decl_comments", &u.decl_comments}, {"classes", &u.classes}, {"variables", &u.variables},
+        {"typedefs", &u.typedefs},   {"enums", &u.enums},                 {"macros", &u.macros}};
+    std::map<string, Object> facts;
+    for (auto& [name, table] : tables)
+        for (auto& [file, text] : table->by_file()) facts[file].raw(name, text);
+    std::set<string> files;
+    for (auto& [f, x] : facts) files.insert(f);
+    for (auto& [f, x] : names) files.insert(f);
+    string         texts;
+    vector<string> list;
+    for (auto& f : files) {
+        auto   a = facts.find(f);
+        auto   b = names.find(f);
+        string t = "[";
+        json_string(t, f);
+        t += "," + piece(a == facts.end() ? "" : a->second.done(), texts);
+        t += "," + piece(b == names.end() ? "" : b->second, texts) + "]";
+        list.push_back(t);
+    }
+    o.raw("pieces", array(list)).raw("texts", "{" + texts + "}");
+}
+
+// ---- a unit -----------------------------------------------------------------------------------
 
 // A request, line by line.
 vector<string> lines_of(const string& request)
@@ -1043,7 +1122,10 @@ string read_unit(const string& request)
     vector<string> lines = lines_of(request);
     if (lines.size() < 3) return "{\"errors\":\"a request has a root, a project and a file\"}";
     gRoot               = real_path(lines[0]);
-    gProject            = real_path(gRoot + "/" + lines[1]);
+    gProjects.clear();
+    std::istringstream folders(lines[1]);
+    for (string d; std::getline(folders, d, '\t');) gProjects.push_back(real_path(gRoot + "/" + d) + "/");
+    if (gProjects.empty()) gProjects.push_back(gRoot + "/");
     const string file   = lines[2];
 
     gNames.clear();
@@ -1070,10 +1152,9 @@ string read_unit(const string& request)
     Unit           u;
     vector<string> reads;
     u.visit(clang_getTranslationUnitCursor(tu));
-    o.raw("functions", u.functions.done()).raw("decl_comments", u.decl_comments.done()).raw("classes", u.classes.done());
-    o.raw("variables", u.variables.done()).raw("typedefs", u.typedefs.done()).raw("enums", u.enums.done());
-    o.raw("macros", u.macros.done()).raw("names", names(tu, file, u, reads));
-    o.raw("reads", strings(reads));  // the files of the project it was read from: it is stale when one of them changes
+    auto n = names(tu, file, u, reads);
+    pieces(u, n, o);
+    o.raw("reads", strings(reads));  // the unit is to be read again when one of them changes
     o.num("errors", errors);
     if (errors) o.str("first_error", first);
     clang_disposeTranslationUnit(tu);
@@ -1126,13 +1207,8 @@ int ariane_precompile(const char* request, const char* out)
     return errors;
 }
 
-// Forget what was said: the next unit says everything it shows.
-void ariane_forget()
-{
-    gNamed.clear();
-    gSaid.clear();
-    gRank.clear();
-}
+// Forget the pieces given: the next answers give their texts again.
+void ariane_forget() { gGiven.clear(); }
 }
 
 #if !defined(__EMSCRIPTEN__)

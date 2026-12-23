@@ -2,6 +2,7 @@
 // Read a C or C++ project with the reader of the page, in Node.
 //
 //   read.mjs ROOT --project src/ --out index.json [--define NAME[=VALUE]]... [--workers 4] [--every N] [--describe TEXT]
+//            [--keep FOLDER]     keep the answers in FOLDER, and read again only the units that something touched
 //   read.mjs --request FILE        one request of reader.cpp, its files taken from this machine (the judge)
 //
 // The first form does what the page does: the commands are guessed from the files, and the index
@@ -10,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { createHash } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { HEADER, SOURCE } from "../web/cxx/commands.js";
@@ -46,15 +48,29 @@ const walk = (d) => {
 };
 walk("");
 const t0 = performance.now(), seconds = () => ((performance.now() - t0) / 1000).toFixed(1) + " s";
-const assets = { wasm: await WebAssembly.compile(plain("reader.wasm.gz")), headers: JSON.parse(plain("headers.json.gz")) };
+const assets = { wasm: await WebAssembly.compile(plain("reader.wasm.gz")), headers: JSON.parse(plain("headers.json.gz")),
+  version: JSON.parse(fs.readFileSync(path.join(WEB, "version.json"), "utf8")).version };
 const spawn = () => {
   const w = new Worker(path.join(WEB, "worker.js"));
   return { post: (m) => w.postMessage(m), listen: (f, fail) => { w.on("message", f); w.on("error", fail); }, stop: () => w.terminate() };
 };
-const run = read({
-  assets, spawn, files, workers: Number(option("--workers", 4)),
-  settings: { project, definitions: all("--define"), standard: option("--standard"), every: Number(option("--every", 1)) },
-  progress: (n, of) => process.stderr.write(`\r${n}/${of} units, ${seconds()}`),
+// The answers kept, as files: one by piece, and one by unit with the last three answers.
+const keep = option("--keep");
+const name = (key) => path.join(keep, "u-" + createHash("sha1").update(key).digest("hex") + ".json");
+const load = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+if (keep) fs.mkdirSync(keep, { recursive: true });
+const kept = keep && {
+  find: async (key) => load(name(key)) || [],
+  texts: async (hashes) => new Map(hashes.map((h) => [h, load(path.join(keep, "p-" + h + ".json"))]).filter(([, p]) => p)),
+  save(key, answer, texts) {
+    for (const h in texts) fs.writeFileSync(path.join(keep, "p-" + h + ".json"), JSON.stringify(texts[h]));
+    fs.writeFileSync(name(key), JSON.stringify([answer, ...(load(name(key)) || [])].slice(0, 3)));
+  },
+};
+const run = await read({
+  assets, spawn, files, kept: kept || null, workers: Number(option("--workers", 4)),
+  settings: { sources: project ? [project] : [], definitions: all("--define"), standard: option("--standard"), every: Number(option("--every", 1)) },
+  progress: ({ read, kept, units }) => process.stderr.write(`\r${read} read, ${kept} kept, of ${units} units, ${seconds()}`),
 });
 await run.done;
 const index = run.index.done({ describe: option("--describe", ""), project });
