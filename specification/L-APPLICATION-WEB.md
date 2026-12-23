@@ -14,7 +14,11 @@ language: fr
 - **Les principes** — six règles que l'application ne transgresse pas.
 - **Ouvrir un projet** — un projet, ses versions, les quatre endroits d'où il vient.
   - **Les réglages d'un projet** — points de départ, dossiers écartés, infrastructure.
-- **Les modèles prêts** — le C++, analysé d'avance.
+- **Lire le C++** — clang en WebAssembly, dans la page.
+  - **Sans CMake** — ce qui se devine d'après les fichiers.
+  - **Les options du projet** — les seules choses qui ne se devinent pas.
+  - **Le temps** — montrer d'abord ce qu'on lit.
+- **Les modèles prêts** — un projet déjà lu, pour l'ouvrir aussitôt.
 - **Lire TypeScript et JavaScript** — l'analyse dans la page.
   - **Les entités** — ce qui a une carte, ce qui n'en a pas.
   - **Les pas** — ce qu'un texte lance.
@@ -49,7 +53,7 @@ markpage, faustcode et faustmodular ont la même forme. Ariane la reprend.
 ```tsv
 ce qu'elles ont en commun	ce qu'Ariane en fait
 une page statique, publiée sur GitHub Pages à chaque commit de main	la même chose
-tout le calcul dans le navigateur (mise en page, compilateur Faust en WebAssembly)	l'analyse de TypeScript et de JavaScript ; celle du C++ est faite d'avance
+tout le calcul dans le navigateur (mise en page, compilateur Faust en WebAssembly)	l'analyse du C++, de TypeScript et de JavaScript
 un seul Ouvrir, sur plusieurs volumes : la bibliothèque du navigateur, le disque, GitHub	un seul Ouvrir : récents, modèles prêts, GitHub, disque
 les dépôts GitHub lus sans compte, avec un jeton pour les dépôts privés	la même lecture ; Ariane n'écrit jamais
 des liens vers un fichier à un commit donné	des liens vers une fonction à un commit donné
@@ -96,7 +100,7 @@ GitHub
 :   un champ reçoit `propriétaire/dépôt`, ou l'adresse d'une page du dépôt, avec ou sans branche, commit ou dossier. La lecture demande à `api.github.com` le commit de la branche et la liste des fichiers, soit deux requêtes, puis les fichiers un à un à `raw.githubusercontent.com`, comme le fait `StoreReader` de faustmodular. Un dépôt privé demande un jeton limité à la lecture de ce dépôt.
 
 Disque
-:   un dossier choisi dans la boîte du système, ou déposé sur la page. Chrome et Edge retiennent le dossier et peuvent le relire ; ailleurs, on le choisit de nouveau. On peut aussi ouvrir un fichier de modèle (`.json` ou `.json.gz`) produit par l'extraction. C'est ainsi qu'on ouvre un projet C++ privé.
+:   un dossier choisi dans la boîte du système, ou déposé sur la page. Chrome et Edge retiennent le dossier et peuvent le relire ; ailleurs, on le choisit de nouveau. On peut aussi ouvrir un fichier de modèle (`.json` ou `.json.gz`) produit par l'extraction. Un projet privé s'ouvre ainsi sans rien envoyer nulle part.
 
 La page choisit comment lire :
 
@@ -105,10 +109,8 @@ if le fichier est un modèle then
   l'afficher
 else if un modèle prêt existe pour ce dépôt et cette version then
   charger le modèle prêt et l'afficher
-else if le projet a des fichiers TypeScript ou JavaScript then
-  les analyser dans la page et afficher le résultat
-else if le projet a des fichiers C ou C++ then
-  dire que ce langage demande un modèle, et comment le produire
+else if le projet a des fichiers C, C++, TypeScript ou JavaScript then
+  les analyser dans la page, et afficher ce qui est lu à mesure
 else
   dire que le langage n'est pas lu, et nommer ceux qui le sont
 end
@@ -138,37 +140,88 @@ Un fichier `ariane.json`, à la racine du projet, est facultatif :
 `departs`
 : Les points de départ, s'ils ne sont pas ceux de la règle ci-dessous.
 
+`definitions`
+: Pour le C++, les options de compilation du projet, par exemple `OCPP_BUILD`.
+
 `infrastructure`
 : Les chemins dont les fonctions ne sont pas des pas. Leur nom reste un lien.
 
 Pour un projet dont on n'est pas l'auteur, les mêmes réglages se font dans la page, et le navigateur les garde. Pour un projet C++, la liste actuelle `extract/infrastructure.txt` devient le champ `infrastructure` du projet Faust.
 
-# Les modèles prêts
+# Lire le C++
 
-Le C++ ne s'analyse pas dans la page. Il faut les commandes de compilation du projet, les en-têtes du système et, pour le compilateur Faust, trois à quatre minutes sur quatre cœurs. `clangd` existe en WebAssembly (17 Mo compressés) ; il n'a pas été essayé, et il aurait les mêmes besoins. Le modèle est donc fait d'avance, par l'extraction actuelle.
+Le lecteur est clang, compilé en WebAssembly. Il s'exécute dans des *workers* de la page, sur les fichiers pris sur GitHub ou sur le disque. Il applique les règles de l'extraction actuelle (`extract/codeindex.py`) : les mêmes noms, les mêmes pas, les mêmes identifiants.
 
-Le dépôt d'Ariane décrit chaque projet dans un fichier de `projets/` :
+L'extraction actuelle reste, en Python : elle devient le juge du lecteur.
 
-```json "projets/faust.json"
-{
-  "nom": "faust",
-  "depot": "grame-cncm/faust",
-  "branche": "master-dev-efficiency",
-  "commandes": "cmake -S build -B $OUT -C build/backends/regular.cmake -C $ARIANE/extract/faust-targets.cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang",
-  "sources": ["compiler/"],
-  "departs": ["main"],
-  "infrastructure": [
-    "compiler/tlib/", "compiler/interval/", "compiler/DirectedGraph/", "compiler/errors/",
-    "compiler/utils/", "compiler/signals/signals.", "compiler/boxes/boxes.", "compiler/generator/Text."
-  ]
-}
+## Sans CMake
+
+clang demande une commande de compilation par fichier. Sur un projet ordinaire, c'est CMake qui les écrit. La page n'a pas CMake ; elle les devine :
+
+Les unités
+:   sont tous les fichiers `.c`, `.cc`, `.cpp` et `.cxx` du projet, sauf les tests et les exemples.
+
+Les dossiers d'en-têtes
+:   se lisent dans les `#include`. Si le projet contient `compiler/tlib/tree.hh` et qu'un fichier demande `"tree.hh"`, alors `compiler/tlib` est un de ces dossiers.
+
+Les en-têtes du système
+:   sont ceux de Linux, fournis par la page. Les 485 dont Faust et ninja ont besoin pèsent 1,2 Mo compressés.
+
+Un essai du 23 décembre 2026 compare cette lecture à celle qui suit CMake :
+
+```tsv
+mesure	Faust 06377ae	ninja 1.12.1	tinyxml2 10.0.0
+unités devinées, pour les unités réelles	272 pour 261	43 pour 29	3 pour 3
+unités réelles oubliées	0	0	0
+fonctions retrouvées	9 218 sur 9 221	472 sur 472	417 sur 417
+noms retrouvés, avec la même définition	99,55 %	99,46 %	100 %
+appels perdus, vers une fonction du projet	0,66 %	0,66 %	0 %
 ```
 
-Une action GitHub du dépôt d'Ariane les parcourt chaque nuit, et à la demande. Pour chaque projet dont la branche a bougé, elle extrait le modèle, lui passe le juge des liens, puis le publie. Un modèle qui échoue au juge n'est pas publié, et la version précédente reste.
+Les unités en plus sont surtout celles que CMake écarte sur cette machine : le code pour Windows de ninja, les dorsaux LLVM de Faust.
 
-Les modèles sont publiés avec l'application, dans le même site : `modeles/index.json` en donne la liste, et `modeles/faust/<commit>.json.gz` le contenu. Celui du compilateur Faust pèse 2,4 Mo. On garde les dix dernières versions de chaque projet, soit 24 Mo pour Faust ; un site GitHub Pages peut en contenir 1 000. Ils sont conservés entre deux nuits dans une *release* du dépôt, et non dans son historique, qui ne grossit donc pas.
+## Les options du projet
 
-**Un modèle contient le texte du projet.** On ne publie ainsi que des projets publics, dont la licence permet de redistribuer le code. Pour un projet privé, comme `orlarey/faust`, on fait le modèle chez soi avec la même commande, et on l'ouvre depuis le disque.
+Presque tout ce qui manque dépend d'une option du projet, testée par un `#if` : `#ifdef OCPP_BUILD` dans `libcode.cpp`, `#ifdef USE_PPOLL` dans ninja. C'est peu, mais c'est important : la création du générateur ocpp en fait partie.
+
+La page dresse donc la liste des macros que le projet teste sans jamais les définir. Il y en a 111 dans Faust, dont celles du système et du compilateur, qu'elle met à part. On coche celles qu'on veut, et les unités concernées sont relues. Un auteur peut écrire son choix dans `ariane.json`. Avec les 17 options `*_BUILD` de la configuration `regular`, il manque 21 noms de Faust sur 277 977.
+
+Une branche écartée reste visible, en gris, avec sa condition. On voit ainsi qu'il y a là quelque chose à cocher.
+
+Une bibliothèque absente (LLVM, Qt) laisse des noms sans définition. Ils sont montrés comme les noms non résolus.
+
+## Le temps
+
+Le même essai a fait lire Faust par clang 22 dans Chromium (YoWASP, 22,5 Mo compressés), sur les quatre cœurs d'une machine ordinaire. Il a lu une unité sur six, soit 46, sans autre erreur que celles des options manquantes :
+
+```tsv
+mesure	temps
+clang prêt, une fois chargé	2 s
+une unité de Faust, quatre workers ensemble	3,8 s (médiane), 8,9 s au plus
+46 unités	43 s
+les 272 unités, par extrapolation	environ 4 min
+une unité de ninja, seule (dans Node)	0,9 à 2,2 s
+```
+
+C'est à peu près le temps de l'extraction actuelle hors du navigateur. Trois choses le rendent supportable :
+
+- **On montre d'abord ce qu'on lit.** Le fichier du point de départ est analysé le premier, et sa carte s'ouvre après quelques secondes. Les autres suivent, en commençant par ceux que la carte au front appelle. L'en-tête dit combien de fichiers restent à lire.
+- **On ne lit les en-têtes du système qu'une fois**, précompilés. Cela retire un tiers du temps de calcul (mesuré hors du navigateur).
+- **On ne relit que ce qui a changé.** Le résultat est gardé par unité ; une unité est relue si son texte ou celui d'un de ses en-têtes a changé.
+
+Le lecteur n'utilise pas la mémoire partagée entre workers : elle demande des en-têtes HTTP que GitHub Pages ne permet pas de choisir.
+
+**Ce qui n'est pas encore prouvé.** L'essai utilise le compilateur clang, qui vérifie le code mais n'en donne pas les noms. Il reste à compiler en WebAssembly un programme qui les écrit, avec les mêmes bibliothèques. Le temps de ce travail en plus et la mémoire prise par quatre workers ne sont pas mesurés. C'est donc par là que commence le plan.
+
+# Les modèles prêts
+
+Un modèle prêt est un projet déjà lu, publié avec l'application. Il évite l'attente : le modèle entier de Faust s'affiche en une seconde. Il n'est jamais nécessaire.
+
+Le dépôt d'Ariane liste ces projets dans `projets/`, avec leur branche et leurs réglages. Une action GitHub les parcourt chaque nuit. Pour chaque projet dont la branche a bougé, elle lance dans Node le même lecteur que la page, passe le juge des liens, puis publie le modèle. Un modèle qui échoue au juge n'est pas publié, et la version précédente reste.
+
+Les modèles sont dans le même site : `modeles/index.json` en donne la liste, et `modeles/faust/<commit>.json.gz` le contenu. Celui du compilateur Faust pèse 2,4 Mo. On garde les dix dernières versions de chaque projet, soit 24 Mo pour Faust ; un site GitHub Pages peut en contenir 1 000. Ils sont conservés entre deux nuits dans une *release* du dépôt, et non dans son historique, qui ne grossit donc pas.
+
+**Un modèle contient le texte du projet.** On ne publie ainsi que des projets publics, dont la licence permet de redistribuer le code. Un projet privé, comme `orlarey/faust`, se lit dans la page, depuis le disque.
 
 # Lire TypeScript et JavaScript
 
@@ -439,6 +492,8 @@ Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23
 
 ```tsv
 règle	juge
+le lecteur C++	sur Faust, ninja et tinyxml2, il donne les mêmes noms, les mêmes définitions et les mêmes pas que l'extraction en Python, avec les mêmes commandes
+les commandes devinées	comparées à celles de CMake sur les mêmes projets : aucune unité oubliée, et chaque nom perdu dépend d'une branche de #if écartée
 les liens de TypeScript	pour chaque identificateur de chaque fichier, le service de langage de TypeScript (celui des éditeurs, « aller à la définition ») donne la même définition que le modèle ; l'écart est nul
 les entités et les pas	un petit projet dont tous les faits sont connus : chaque règle y a un cas, et chaque cas ambigu ses candidats
 la fermeture	faustcode est exécuté dans Chromium avec la mesure de couverture ; toute fonction exécutée du projet est dans la tranche, et chaque exception est comptée et expliquée
@@ -448,7 +503,7 @@ la comparaison	on plante des changements connus entre deux versions (ajout, retr
 le réseau	toutes les requêtes d'une session sont relevées ; aucune ne va ailleurs qu'au site et au projet demandé
 le texte hostile	un projet dont les noms, les commentaires et les fichiers contiennent du HTML et du JavaScript ; rien ne s'exécute, et aucun élément n'est créé
 la table	tests/pile.js, sans aucun nom de Faust, sur quatre modèles : Faust, ninja, tinyxml2, markpage
-la rapidité	le modèle de Faust s'affiche en moins de 3 s ; markpage est lu en moins de 10 s, réception comprise
+la rapidité	le modèle prêt de Faust s'affiche en moins de 3 s ; en lisant Faust dans la page, la première carte s'ouvre en moins de 15 s ; markpage est lu en moins de 10 s, réception comprise
 ```
 
 Les juges actuels restent, dont celui des liens en C++.
@@ -457,22 +512,22 @@ Les juges actuels restent, dont celui des liens en C++.
 
 Chaque étape est mise en ligne et sert sans les suivantes.
 
-## Étape 1 — L'application et les modèles prêts
+## Étape 1 — L'application et le C++
 
-- La table à cartes devient la page de l'application : Ouvrir (récents, modèles prêts, fichier de modèle), en-tête, aide, marques et liste, liens `?model=`.
-- Les projets C++ décrits dans `projets/`, l'action qui prépare les modèles, d'abord pour Faust.
+- **D'abord le lecteur C++ en WebAssembly**, seul point incertain : il est construit et jugé sur Faust, ninja et tinyxml2 avant tout le reste. S'il échoue, on revient aux modèles prêts pour le C++, et la spécification est revue.
+- La table à cartes devient la page de l'application : Ouvrir (récents, GitHub, dossier du disque, fichier de modèle), en-tête, aide, marques et liste, liens.
+- Les commandes devinées, la liste des options à cocher, la lecture à mesure.
+- Un modèle prêt pour Faust, et l'action qui le refait.
 - Les défauts trouvés par l'essai du 22 décembre : trois liens manquants dans ninja, un nom mal placé dans tinyxml2 (`XMLNode`), les scénarios de `tests/pile.js` qui cherchent des noms de Faust, `tests/navigation.js` et `tests/pile.js` trop lents sur ces modèles.
-- La politique de contenu et le juge du texte hostile.
-
+- La politique de contenu, les juges du réseau et du texte hostile.
 - À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne.
 
-C'est fini quand on ouvre l'adresse sur un ordinateur qui n'a rien d'installé, et qu'on arrive à une fonction du compilateur Faust par un lien.
+C'est fini quand, sur un ordinateur qui n'a rien d'installé, on ouvre l'adresse, on choisit un dossier C++ du disque ou un dépôt de GitHub, et on l'explore.
 
 ## Étape 2 — TypeScript et JavaScript
 
-- La lecture d'un dossier, puis d'un dépôt GitHub ; les liens `?repo=` ; les réglages.
 - L'analyse dans un worker, avec les règles de cette spécification.
-- Les juges des liens, de la fermeture et du réseau.
+- Les juges des liens et de la fermeture.
 
 C'est fini quand markpage, faustcode, faustmodular et Ariane elle-même s'ouvrent par leur nom, et que les juges passent sur les quatre.
 
@@ -488,11 +543,11 @@ L'exécution et les options, étapes 3 et 6 du plan de la spécification de réf
 # Hors périmètre
 
 - **Modifier le code.** Ariane lit ; un éditeur écrit.
-- **Les autres langages** (Rust, Python, Faust). Le modèle n'en exclut aucun, mais chacun demande un analyseur qui résout les noms. Un analyseur de syntaxe seul ne suffit pas : il faudrait deviner.
+- **Les autres langages** (Rust, Python, Faust). Le modèle n'en exclut aucun, mais chacun demande un analyseur qui résout les noms et tient dans la page. Un analyseur de syntaxe seul ne suffit pas : il faudrait deviner.
 - **Les fichiers `.vue` et `.svelte`**, le CSS, et le HTML hors de ses scripts.
 - **Le travail à plusieurs** : partager ses marques passe par la liste exportée.
 - **Le téléphone** : la page s'y ouvre, mais la table demande un clavier et de la place.
-- **Les très gros projets.** Rien n'a été mesuré au-delà de 124 fichiers TypeScript.
+- **Les très gros projets.** Rien n'a été mesuré au-delà de Faust (272 unités C++) et de markpage (124 fichiers TypeScript).
 
 # Les décisions à prendre
 
@@ -500,7 +555,7 @@ L'exécution et les options, étapes 3 et 6 du plan de la spécification de réf
 question	proposition	pourquoi
 Quelle licence ?	MIT, comme faustcode	la plus simple pour qui veut reprendre le code ; markpage est sous AGPL, qui oblige une version modifiée mise en ligne à publier son code
 Quelle adresse ?	orlarey.github.io/ariane	la même que les autres, sans rien à payer. Un domaine à elle isolerait Ariane des jetons de faustcode et de faustmodular ; la politique de contenu réduit ce risque sans le supprimer
-Quels modèles prêts ?	Faust, branche master-dev-efficiency, et ninja comme exemple	la branche est publique ; ninja montre qu'Ariane n'est pas réservée à Faust
+Quels modèles prêts ?	Faust, branche master-dev-efficiency, et ninja comme exemple	la branche est publique ; les autres projets se lisent dans la page
 Quelle langue pour l'interface ?	le français, avec tous les textes dans un seul fichier	l'anglais s'ajoutera sans toucher au code ; les autres applications sont en anglais ou dans les deux langues
 Que faire de l'ancienne page ?	la garder dans maquettes/deroule/	elle seule montre les temps de -time
 ```
