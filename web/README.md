@@ -10,6 +10,7 @@ gardé, les erreurs) est dans la [spécification](../specification/L-APPLICATION
 | `index.html`, `ariane.css` | la page : l'en-tête, la page vide, la table, les boîtes de dialogue, l'aide |
 | `table.js` | la table à cartes ; elle ne connaît que le modèle qu'on lui donne |
 | `notes.js` | les annotations : leurs empreintes, leurs états, ce qui est à revoir, la réunion de deux copies, où elles sont gardées |
+| `draw.js` | le tirage au sort : ce que donne une graine, ce qui compte pour un bilan, les intervalles exacts, le temps, la ligne qui rejoue un tirage |
 | `app.js` | l'application : ouvrir, lire à mesure, les réglages, l'adresse, ce qui est gardé |
 | `address.js` | la forme des liens, dans les deux sens |
 | `github.js` | un dépôt public de GitHub : ses versions, son arbre, ses fichiers |
@@ -350,6 +351,29 @@ ce n'est pas celui-là. C puis ↑ et Entrée : fermer, ou rouvrir en disant pou
 réponse conclut que la faute est dans le code, la faire corriger ; la demande repart alors avec le
 prochain fichier, précédée de ce qui a été dit. Aucune réponse ne ferme une demande.
 
+## Tirer au sort
+
+T ouvre le tirage : tant de fonctions, tirées parmi toutes celles que les départs atteignent, hors infrastructure.
+La graine vient du navigateur, au clic. Il faut que tout le projet soit lu.
+
+Tant qu'un tirage est en cours, l'en-tête dit « Tirage : 7 sur 30 » et N ouvre la première fonction qui reste à
+lire, par le plus court chemin depuis le départ. On lit et on annote comme d'habitude : la fonction est lue quand elle
+a son verdict (C 4 ou C 5) ; C 6 la passe, sans la remplacer. Maj+N revient à la précédente. Le temps est mesuré
+jusqu'au verdict, sauf quand la page est cachée ou après deux minutes sans un geste ; un clic sur ce temps, dans le
+panneau, le corrige. « Suspendre » rend N aux annotations, « Reprendre » le ramène au tirage, « Clore » compte ce qui
+reste comme passé.
+
+Le bilan dit, pour quatre critères, combien de fonctions sont en défaut sur combien, combien d'inconnues, et entre
+quelles bornes est la part des fonctions en défaut du programme entier, à 95 %. Passer une fonction élargit
+l'intervalle. « Défaut confirmé » se remplit après coup, quand les réponses des sessions reviennent et que le lecteur
+les accepte. Tous les tirages sont gardés, même abandonnés, avec les annotations et dans la même sauvegarde.
+
+Le bilan s'exporte, avec une ligne `ariane-tirage/1 …` qui, collée dans « Rejouer un tirage » par un autre lecteur,
+fait lire les mêmes fonctions.
+
+On peut aussi tirer des **lignes**, et lire la fonction de chacune : les longues sortent plus souvent, et le bilan
+parle alors de la part du code, et non de la part des fonctions.
+
 ## Les juges de la page
 
 Le juge des annotations, `tests/notes.js`, passe sans navigateur : les empreintes sur des changements plantés, ce qui
@@ -358,9 +382,15 @@ ordres, une sauvegarde abîmée au hasard, des fichiers de demandes répondus de
 fausses réponses. `tests/prints.py` compare les empreintes de la page à celles d'un programme
 écrit à part, sur tous les textes d'un modèle.
 
+Le juge du tirage, `tests/draw.js`, passe sans navigateur aussi : chaque fonction, chaque paire et chaque ligne
+sortent aussi souvent que prévu sur des milliers de graines ; ce qui compte pour un bilan, cas par cas ; passer une
+fonction ne resserre jamais un intervalle ; le temps ; la ligne qui rejoue ; une sauvegarde abîmée. `tests/draw.py`
+refait à part, en Python, les tirages, le compte des lignes de code et les bornes, en nombres exacts, et calcule
+que l'intervalle contient la vraie valeur au moins 95 fois sur 100.
+
 Le juge de l'application, `tests/app.js`, joue GitHub et ferme le réseau : toute requête qui irait ailleurs
 qu'au site et au projet demandé est un échec. Il vérifie la page vide, l'adresse et le partage, la lecture à
-mesure, les réglages, le zoom, le disque, les annotations, un dépôt privé, et un projet hostile dont les noms et
+mesure, les réglages, le zoom, le disque, les annotations, le tirage au sort, un dépôt privé, et un projet hostile dont les noms et
 les fichiers contiennent des scripts. Sa tête dit ses parties, une par une.
 
 Le juge de la table, `tests/pile.js`, fait un parcours au hasard (entrer, avancer, fermer le front par Échap,
@@ -390,7 +420,7 @@ R) et vérifie :
   qu'une carte ou une pile glissée sans être remise ne change la largeur d'aucune carte ;
 - que chaque nom de la carte au front est dessiné là où les faits le mettent, tel qu'il est écrit,
   de sa sorte, souligné s'il est affecté, et lien s'il mène quelque part (ou sous un appel au même
-  endroit), et qu'aucun autre ne l'est ; qu'un nom suivi depuis le front donne la carte de sa
+  endroit, ou qui le contient), et qu'aucun autre ne l'est ; qu'un nom suivi depuis le front donne la carte de sa
   définition, posée sur lui, lue à la ligne de la définition (le curseur sur le champ nommé, pour
   un champ), ou, dans la carte elle-même, la lecture à sa ligne ; que les écrivains puis les
   lecteurs d'un champ sont parmi les liens de sa ligne, comme les faits les donnent, et qu'une
@@ -462,7 +492,7 @@ de commentaire de chaque corps va avec une ligne de code, chaque ligne qui en a 
 bulle du curseur paraît quand sa ligne en a, et B redonne toutes les lignes), et une longue lecture
 automatique ne lève pas d'erreur. `WALK=60 TICKS=200 node tests/pile.js page.html`
 raccourcit les deux parcours. `SCENES=0` laisse les scénarios, `SCENES=search` ne garde que celui de
-la recherche, `SCENES=beside` que celui des voisines, `SCENES=notes` que ceux des commentaires, `SCENES=others` que les autres, `WALK=0 TICKS=0`
+la recherche, `SCENES=beside` que celui des voisines, `SCENES=notes` que ceux des commentaires, `SCENES=draw` que ceux du tirage (trente fonctions, puis trente lignes, lues jusqu'au bout), `SCENES=others` que les autres, `WALK=0 TICKS=0`
 laisse les parcours : les
 parties, indépendantes, peuvent être lancées en même temps. Sur chaque carte du parcours au hasard,
 les arrêts de ← → sont comparés aux liens dessinés, sauf les locales et les noms à leur propre

@@ -23,6 +23,8 @@
 //              renamed, moved, taken away; the list, N; two tabs; the export, the backup, forgetting a project
 //   answers    the three batches given to a session and brought back: dropped, chosen, pasted; what this version
 //              shows of « fait »; to read again, closed, opened again; the version that an answer names
+//   draw       functions drawn: those that the seed gives, computed here; read with N, passed, closed; the time;
+//              the balance, its line in another browser, another version, another population; the backup
 //   before     the marks of the first pages; a browser that keeps nothing
 //   private    a repository that wants a token, the limit of GitHub, a file cut
 const http = require("http"), fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto");
@@ -110,6 +112,14 @@ const NEXT = { ...SMALL,
   "src/shape.hh": SMALL["src/shape.hh"].replace(/struct Disc[^]*?};\n/, ""),
   "src/shape.cpp": SMALL["src/shape.cpp"].replace(/int Disc.*\n/, "").replace("{ helper2(); return side * side; }", "{\n  helper2();\n  return side*side;\n}"),
   "src/tools.cpp": SMALL["src/tools.cpp"].replace("static void helper2()", "// Counts.\nstatic void count_it()").replace("{ helper2(); }", "{ count_it(); }") };
+// Forty functions, reached one from the other; one is not, and one is infrastructure.
+const MANY = {
+  "src/main.cpp": "#include \"all.hh\"\n// The program.\nint main() {\n  return " + Array.from({ length: 8 }, (_, i) => "f" + i * 5 + "(1)").join(" + ") + ";\n}\nint alone(int x) { return f1(x); }\n",
+  "src/all.hh": Array.from({ length: 40 }, (_, i) => "int f" + i + "(int x);\n").join("") + "int tool(int x);\n",
+  "src/all.cpp": "#include \"all.hh\"\n" + Array.from({ length: 40 }, (_, i) => `// Number ${i}.\nint f${i}(int x)\n{\n${"  x += tool(x);   // once more\n\n".repeat(i % 7)}  return ${i % 5 < 4 ? "f" + (i + 1) + "(x)" : "x"};\n}\n`).join(""),
+  "util/tool.cpp": "#include \"../src/all.hh\"\nint tool(int x) { return x; }\n",
+  "ariane.json": JSON.stringify({ infrastructure: ["util/"] }),
+};
 const LIBRARY = { "lib/a.cpp": "int one() { return 1; }\nint two() { return one() + one(); }\n", "lib/b.cpp": "int one();\nint three() { return one() + 2; }\n" };
 const TWO = { ...LIBRARY, "apps/x.cpp": "int one();\nint main() { return one(); }\n", "apps/y.cpp": "int two();\nint main() { return two(); }\n" };
 const EVIL = "<img src=x onerror=window.hacked=1></script><script>window.hacked=1</script>";
@@ -125,6 +135,7 @@ const REPOS = {
   "some/library": repository(LIBRARY, SHA("5ab1e6"), ["trunk"]),
   "some/two": repository(TWO, SHA("77aa88"), ["trunk"]),
   "some/set": repository({ ...TWO, "ariane.json": JSON.stringify({ sources: ["lib/", "apps/"], departs: ["apps/y.cpp#main"], ecarter: ["lib/b.cpp"] }) }, SHA("99bb00"), ["trunk"]),
+  "some/many": repository(MANY, SHA("4d616e79004d616e7900"), ["trunk"], { later: repository({ ...MANY, "src/main.cpp": MANY["src/main.cpp"].replace("f0(1)", "f0(2)") }, SHA("4d616e7901"), ["next"]) }),
   "some/broken": repository({ ...SMALL, "ariane.json": JSON.stringify({ sources: "src" }) }, SHA("bad0ba"), ["trunk"]),
   "some/hostile": repository(HOSTILE, SHA("6e6f70"), ["trunk"]),
   "some/scripts": repository({ "a.py": "print(1)", "b.ts": "let x = 1;" }, SHA("abcd12"), ["trunk"]),
@@ -279,7 +290,7 @@ const PARTS = {
       await rest(p);
       links.push([p.url(), await stack(p)]);
     }
-    check(new Set(links.map((l) => l[0])).size > 3, "several piles");
+    check(new Set(links.map((l) => l[0])).size > 3, "several piles (" + links.map((l) => l[1].join(">")) + ")");
     await Promise.all(links.map(async ([link, want]) => {
       const q = await open(link.slice(url.length));
       await read(q);
@@ -299,7 +310,7 @@ const PARTS = {
     check(await q.evaluate(() => { const s = window.table.search(); return s && s.found.length === 2; }), "the search opened with it");
   },
 
-  async progress({ check, open, read, rest, stack }) {
+  async progress({ check, fresh, open, read, rest, stack }) {
     // Enough units for the reading to last.
     const files = { ...SMALL };
     for (let i = 0; i < 24; i++) files["src/more" + i + ".cpp"] = `#include <map>\n#include <string>\n#include <regex>\nint more${i}(int x) { std::map<std::string, int> m; m["a"] = x; return m["a"]; }\n`;
@@ -311,17 +322,27 @@ const PARTS = {
     check(early[0] && /sur 27/.test(early[1]), "the first card is there before the end, and the header says how far the reading is (" + early + ")");
     await p.keyboard.press("Enter");
     const went = await stack(p);
+    const drew = await p.evaluate(async () => { const soon = document.querySelector("#settings").hidden, d = await window.table.draw({ of: "fonctions", n: 2 }), said = document.querySelector("#panel").textContent; return [soon, d, said]; });
+    check(!drew[0] || (drew[1] === null && drew[2].includes("quand tout le projet est lu")), "no draw before all is read (" + drew + ")");
+    await p.keyboard.press("Escape");
     await read(p);
     await rest(p);
     check((await stack(p)).join() === went.join() && went.length === 2, "the walk begun during the reading goes on (" + went + ")");
     check(await p.evaluate(() => window.table.time().now) === 1, "with its time line");
     // The names of a link are read first.
-    const q = await open("?repo=some/long&at=main&at=more23");
-    const [done] = await (await q.waitForFunction(() => window.table && window.table.stack().length === 2 && [document.querySelector("#reading").textContent], null, { timeout: 30000 })).jsonValue();
+    // What is read is shown every three seconds at most: a dozen units more, for the second card to come well before the
+    // end. What the header said when it came is noted by the page itself: this file could look too late.
+    for (let i = 24; i < 36; i++) files["src/more" + i + ".cpp"] = files["src/more1.cpp"].replace("more1(", `more${i}(`);
+    REPOS["some/longer"] = repository(files, SHA("3333dd"), ["trunk"]);
+    const ctx = await fresh();
+    await ctx.addInitScript(() => addEventListener("DOMContentLoaded", () => new MutationObserver((l, o) => { if (window.table && window.table.stack().length === 2) { window.came = document.querySelector("#reading").textContent; o.disconnect(); } }).observe(document.body, { childList: true, subtree: true })));
+    const q = await open("?repo=some/longer&at=main&at=more23", ctx);
+    const [done] = await (await q.waitForFunction(() => window.came !== undefined && [window.came], null, { timeout: 30000 })).jsonValue();
     await read(q);
     await rest(q);
     check((await stack(q)).join() === "main,more23", "the pile of a link, after the reading (" + (await stack(q)) + ")");
     check(done !== "", "shown before the end of it (" + done + ")");
+    if (process.env.TELL) console.log("the second card came at: " + done);
   },
 
   async settings({ check, fresh, open, read, rest, stack, url }) {
@@ -474,12 +495,30 @@ const PARTS = {
     await p.keyboard.press("c");
     await p.keyboard.press("ArrowUp");
     await p.keyboard.press("Escape");
+    // A draw made by someone else, and a line that has HTML for a project.
+    const drawn = await p.evaluate(async (evil) => {
+      await window.table.draw({ of: "fonctions", n: 2 });
+      await window.table.noted();
+      const N = ArianeNotes, [d] = await N.store.load("github:some/hostile", "draws"), e = d.events[0], id = "0123456789abcdef";
+      return N.backup([], [{ uid: id, project: d.project, events: [{ ...e, id, at: "2026-12-01T00:00:00.000Z", commit: evil, from: [evil], page: "javascript:window.hacked=1", drawn: e.drawn.map((f) => ({ ...f, q: evil, file: evil })) }] }]);
+    }, EVIL);
+    await p.keyboard.press("l");
+    await p.setInputFiles("#panel input[type=file]", { name: "x.json", mimeType: "application/json", buffer: Buffer.from(drawn) });
+    await p.waitForFunction(() => document.querySelector("#panel .message")?.textContent.includes("1 tirage lu"));
+    await p.keyboard.press("Escape"); await p.keyboard.press("t");
+    await p.click("#panel .balances tr[data-draw]");
+    check((await p.textContent("#panel .balance")).split(EVIL).length > 3 && !(await p.$('#panel a')), "a draw is shown as written, and its address is not followed (" + (await p.textContent("#panel .balance")) + ")");
+    await p.click("#panel details summary");
+    await p.fill('#panel input[type="text"]', "ariane-tirage/1 projet=" + encodeURIComponent(EVIL) + " commit=" + encodeURIComponent(EVIL) + " de=fonctions n=1 graine=0123456789abcdef population=2 condensat=0123456789abcdef page=" + encodeURIComponent("javascript:window.hacked=1"));
+    await p.click('#panel button:has-text("Rejouer")');
+    check((await p.textContent("#panel .message")).includes(EVIL) && !(await p.$('#panel a')), "and so is a line");
+    await p.keyboard.press("Escape");
     await p.click("#settings");
     check((await p.inputValue("#dialog input[type=text]")).includes("<img"), "the settings are shown as written");
     await p.keyboard.press("Escape");
     await rest(p);
     check((await p.evaluate(() => [...document.querySelectorAll("#pile .ln")].some((l) => l.textContent.includes("<img src=x")))), "the text is shown as written");
-    check((await count()) === before && before === "0,4" && !(await p.evaluate(() => window.hacked)), "no element made of it, nothing run (" + (await count()) + ")");
+    check((await count()) === before && before === "0,5" && !(await p.evaluate(() => window.hacked)), "no element made of it, nothing run (" + (await count()) + ")");
     for (const q of ["?repo=" + encodeURIComponent(EVIL), "?repo=some/small&ref=" + encodeURIComponent(EVIL), "?repo=some/small&at=" + encodeURIComponent(EVIL)]) {
       const r = await open(q, p.context());
       await r.waitForFunction(() => window.table && !document.querySelector("#settings").hidden || document.querySelector("#message.failed"), null, { timeout: 30000 });
@@ -900,6 +939,205 @@ const PARTS = {
   },
 
   // What the first pages kept, and a browser that keeps nothing.
+  async draw({ check, fresh, open, read, rest, stack, seen, url }) {
+    const ctx = await fresh({ acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] });
+    // A browser that kept annotations before there were draws.
+    const first = await open("", ctx);
+    await first.evaluate(() => new Promise((ok, no) => {
+      const r = indexedDB.open("ariane-notes", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("notes", { keyPath: "uid" }).createIndex("project", "project"); r.result.createObjectStore("saved"); };
+      r.onerror = no;
+      r.onsuccess = () => { const t = r.result.transaction(["notes", "saved"], "readwrite"), n = ArianeNotes.lay("github:some/many", { says: "code", on: { id: "c:@F@alone#I#", q: "alone", file: "src/main.cpp", line: 6, commit: "x", h: null, c: null }, lines: null, path: [], text: "kept" }); t.objectStore("notes").put(n); t.objectStore("saved").put("2026-12-01T00:00:00.000Z", "github:some/many"); t.oncomplete = () => { r.result.close(); ok(); }; };
+    }));
+    const p = await open("?repo=some/many&at=main&at=f5", ctx);
+    await read(p);
+    await rest(p);
+    const draws = (q) => q.evaluate(async () => { await window.table.noted(); return window.table.draws(); }), last = async (q) => (await draws(q)).list.at(-1);
+    const notes = (q) => q.evaluate(async () => { await window.table.noted(); return window.table.notes(); });
+    const header = (q) => q.evaluate(() => (document.querySelector("#draw").hidden ? "" : document.querySelector("#draw").textContent)), panel = async (q) => { if (!(await q.isVisible("#panel"))) await q.keyboard.press("t"); return q.textContent("#panel"); };
+    const message = async (q, want, what) => { await q.waitForFunction((t) => document.querySelector("#panel .message")?.textContent.includes(t), want, { timeout: 5000 }).catch(async () => check(false, what + ": " + (await q.textContent("#panel")).slice(0, 500))); };
+    const say = async (q, ...digits) => { for (const k of digits) { await q.keyboard.press("c"); await q.keyboard.press("Digit" + k); } };
+    check((await notes(p)).length === 1 && (await notes(p))[0].texts[0] === "kept", "the annotations kept before there were draws are there");
+
+    // Drawn: from the functions reached, by the seed; nothing moves, nothing is asked.
+    const asked = seen.length, was = [await stack(p), p.url()].join(), said = await panel(p);
+    check(said.includes("41 fonctions atteintes depuis main") && !(await header(p)), "what is drawn from: neither what is not reached nor the infrastructure (" + said + ")");
+    await p.fill('#panel input[type="number"]', "0");
+    await p.evaluate(() => document.querySelector("#panel form").requestSubmit());
+    check((await draws(p)).list.length === 0, "not less than one");
+    await p.fill('#panel input[type="number"]', "42");
+    await p.click('#panel button:has-text("Tirer")');
+    await message(p, "entre 1 et 41", "not more than there are");
+    await p.fill('#panel input[type="number"]', "6");
+    await p.click('#panel button:has-text("Tirer")');
+    await message(p, "Tiré : 6 fonctions à lire", "drawn");
+    let d = await last(p);
+    const ids = await p.evaluate(() => window.table.ids()), sha = (t) => crypto.createHash("sha256").update(t).digest("hex"), pop = ids.filter((x) => /@F@(f\d+#I#|main)/.test(x));
+    const want = (seed) => pop.map((id) => [sha(seed + "4d616e7900" + id), id]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, 6).map((x) => x[1]).join();
+    check(pop.length === 41 && d.commit === "4d616e7900" && d.drawn.map((f) => f.id).join() === want(d.seed) && /^[0-9a-f]{16}$/.test(d.seed), "the six that the seed gives, in its order (" + [pop.length, d.commit, d.seed] + d.drawn.map((f) => f.id) + ", not " + want(d.seed) + ")");
+    check([await stack(p), p.url()].join() === was && (await header(p)) === "Tirage : 1 sur 6", "nothing moves; the header says it (" + (await header(p)) + ")");
+    const shown = async (q) => (await q.$$eval("#panel .balance li .name", (l) => l.map((x) => x.textContent))).join();
+    check((await shown(p)) === d.drawn[0].q && (await panel(p)).includes("5 autres à venir"), "those to come are not named (" + (await shown(p)) + ")");
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + "/drawn.png" });
+
+    // Read: N goes to the first, a verdict or « passer » lets it go on; the time is what was spent there.
+    await p.keyboard.press("n");
+    const front = async (q) => (await stack(q)).at(-1);
+    check(!(await p.isVisible("#panel")) && (await front(p)) === d.drawn[0].q, "N: the first one (" + (await front(p)) + ")");
+    check((await p.textContent("#pile .card.top .chip.drawn")) === "tirage 1 · à lire", "its band says it");
+    const from = Date.now();
+    for (let i = 0; i < 8; i++) { await p.mouse.move(600 + i, 500); await p.waitForTimeout(150); }
+    await p.keyboard.press("n");
+    await p.waitForSelector("#said:not([hidden])");
+    check((await p.textContent("#said")).includes("attend un verdict") && (await front(p)) === d.drawn[0].q, "N again: it waits for a verdict");
+    // Hidden, the page counts no time.
+    const hide = (v) => p.evaluate((v) => { Object.defineProperty(document, "hidden", { configurable: true, get: () => v }); document.dispatchEvent(new Event("visibilitychange")); }, v);
+    await hide(true); const gone = Date.now(); await p.waitForTimeout(1500); await hide(false); const away = Date.now() - gone;
+    await p.waitForTimeout(1100);
+    await say(p, 1, 3, 4);
+    const spent = Date.now() - from;
+    d = await last(p);
+    let r = d.drawn[0];
+    check(r.state === "lue" && r.says === "compris" && JSON.stringify(r.marks) === '{"commentaire":1,"code":0,"conforme":1,"défaut":null}', "read, with its two remarks (" + JSON.stringify(r) + ")");
+    check(r.ms > 1500 && r.ms <= spent - away + 300 && (await draws(p)).timed === null, "the time spent, the page hidden not counted (" + [r.ms, spent, away] + ")");
+    check((await header(p)) === "Tirage : 2 sur 6" && (await p.textContent("#pile .card.top .chip.drawn")) === "tirage 1 · lue", "and the header goes on");
+    await p.keyboard.press("n");
+    check((await front(p)) === d.drawn[1].q, "N: the second");
+    await p.keyboard.press("c");
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + "/pass.png" });
+    check((await p.textContent(".notebar .kinds")).includes("6 passer"), "C offers to pass it");
+    await p.keyboard.press("Digit6");
+    check((await last(p)).drawn[1].state === "passée" && (await header(p)) === "Tirage : 3 sur 6", "passed");
+    await say(p, 6);
+    check(!!(await p.evaluate(() => window.table.bar())), "once: C no longer offers it");
+    await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
+    await p.keyboard.press("n"); await p.keyboard.press("Shift+N");
+    check((await front(p)) === d.drawn[1].q && (await header(p)) === "Tirage : 2 sur 6", "Shift N: back to the one that was passed (" + (await header(p)) + ")");
+    await say(p, 5);
+    check((await last(p)).drawn[1].says === "pas compris", "which can still be read");
+
+    // A card opened from it: its verdict is for that card; and the time goes on.
+    await p.keyboard.press("n");
+    const third = d.drawn[2];
+    check((await draws(p)).timed === third.id, "the time of the third runs");
+    await p.evaluate(() => window.table.goTo(window.table.findable().findIndex((x) => x.name === "main")));
+    check((await draws(p)).timed === (d.drawn[2].q === "main" ? third.id : (await draws(p)).timed), "wherever one goes");
+    check(seen.length === asked, "no request while one draws and reads (" + (seen.length - asked) + ")");
+    // The page loaded again, and another tab, are at the same place.
+    await rest(p); await p.reload(); await read(p); await draws(p);
+    check((await header(p)) === "Tirage : 3 sur 6" && (await last(p)).drawn[0].ms >= 1500, "loaded again: the same place (" + (await header(p)) + ")");
+    const other = await open("?repo=some/many", ctx);
+    await read(other); await draws(other);
+    await other.keyboard.press("n"); await say(other, 4); await draws(other);
+    await p.waitForFunction(() => document.querySelector("#draw").textContent === "Tirage : 4 sur 6", null, { timeout: 5000 }).catch(async () => check(false, "read in another tab, it is here too (" + (await header(p)) + ")"));
+    await other.close();
+
+    // The panel: a time corrected, suspended, taken again, closed.
+    await panel(p);
+    await p.click("#panel .balance li .time");
+    await p.keyboard.type("7t"); await p.keyboard.press("Enter");
+    r = (await last(p)).drawn[0];
+    check(r.said && r.ms === 420000 && (await panel(p)).includes("7 min (corrigé)") && (await panel(p)).includes("7 min, dont 1 temps corrigé"), "the time can be corrected, and it is said (" + JSON.stringify(r) + (await panel(p)).slice(0, 300) + ")");
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + "/reading.png" });
+    await p.click('#panel button:has-text("Suspendre")');
+    await p.keyboard.press("Escape");
+    check(!(await header(p)) && (await p.evaluate(() => window.table.draws().followed)) === null, "suspended");
+    await p.keyboard.press("n");
+    await p.waitForSelector("#said:not([hidden])");
+    check((await front(p)) !== (await last(p)).drawn[3].q || (await p.textContent("#said")).length > 0, "N goes to the annotations again");
+    await rest(p); await p.reload(); await read(p); await draws(p);
+    check(!(await header(p)), "still suspended when the page is loaded again");
+    await panel(p);
+    await p.click("#panel .balances tr[data-draw]");
+    await p.click('#panel button:has-text("Reprendre")');
+    check((await header(p)) === "Tirage : 4 sur 6", "taken again");
+    const [file] = await Promise.all([p.waitForEvent("download"), p.click('#panel button:has-text("Exporter le bilan")')]), text = fs.readFileSync(await file.path(), "utf8");
+    check(file.suggestedFilename().startsWith("tirage-some-many-") && ["# Tirage du ", ", le premier sur ce commit", "some/many 4d616e7900, depuis main", "6 fonctions sur 41, graine " + d.seed, "3 lues, 0 passée, 3 à lire", "commentaire pas clair   1 sur 6, 3 inconnues", "code non conforme       1 sur 6, 4 inconnues", "ariane-tirage/1 projet=github%3Asome%2Fmany commit=4d616e7900 de=fonctions n=6 graine=" + d.seed].every((x) => text.includes(x)), "the balance in a file (" + text + ")");
+    await p.click('#panel button:has-text("Copier la ligne")');
+    await p.waitForSelector('#panel button:has-text("Copiée")');
+    const line = await p.evaluate(() => navigator.clipboard.readText());
+    check(text.includes("\n" + line + "\n"), "and its line, copied");
+    await p.click('#panel button:has-text("Clore")');
+    check(!(await last(p)).closed, "closing says first how many will be passed");
+    await p.click('#panel button:has-text("les 3 qui restent seront passées")');
+    d = await last(p);
+    check(d.closed && d.drawn.map((f) => f.state).join() === "lue,lue,lue,passée,passée,passée" && !(await header(p)) && (await panel(p)).includes("3 lues, 3 passées"), "closed: the rest is passed (" + d.drawn.map((f) => f.state) + ")");
+    check((await shown(p)).split(",").length === 6, "and all are named");
+    await p.keyboard.press("Escape");
+
+    // Lines, another kind of draw; the balances of both, apart.
+    await panel(p);
+    await p.selectOption("#panel select", "lignes");
+    await p.fill('#panel input[type="number"]', "20");
+    await p.click('#panel button:has-text("Tirer")');
+    await message(p, "Tiré : ", "lines drawn");
+    d = await last(p);
+    check(d.of === "lignes" && d.rank === 2 && d.drawn.reduce((s, f) => s + f.times, 0) === 20 && d.drawn.length < 20, "twenty lines, in fewer functions (" + d.drawn.length + ")");
+    const again = d.drawn.find((f) => f.older);
+    check((await panel(p)).includes("20 lignes sur ") && (await p.$$eval("#panel .balances", (l) => l.map((x) => x.querySelector("h3").textContent + x.querySelectorAll("tr[data-draw]").length))).join() === "Tirages de fonctions1,Tirages de lignes1", "the two kinds are apart");
+    check(!again || again.state === "à lire", "a verdict given before does not count");
+    if (process.env.SHOT) { await p.evaluate(() => { document.querySelector("#panel").scrollTop = 1e6; }); await p.screenshot({ path: process.env.SHOT + "/balances.png" }); }
+    await p.keyboard.press("Escape");
+
+    // The backup, in another browser; there, the line makes the same draw.
+    await p.keyboard.press("t"); await p.keyboard.press("l");
+    check((await p.textContent("#panel")).includes(" et 2 tirages depuis la sauvegarde du 1 décembre 2026"), "the list counts the draws not saved (" + (await p.textContent("#panel .note")) + ")");
+    const [json] = await Promise.all([p.waitForEvent("download"), p.click('#panel button:has-text("Sauvegarder")')]), saved = path.join(os.tmpdir(), "ariane-draw-" + process.pid + ".json");
+    fs.copyFileSync(await json.path(), saved);
+    const mine = JSON.stringify((await draws(p)).list);
+    const q = await open("?repo=some/many");
+    await read(q); await draws(q);
+    const requests = seen.length;
+    await panel(q);
+    const paste = async (s, t) => { await panel(s); if (!(await s.isVisible('#panel input[type="text"]'))) await s.click("#panel details summary"); await s.fill('#panel input[type="text"]', t); await s.click('#panel button:has-text("Rejouer")'); };
+    await paste(q, "f1, f2");
+    await message(q, "Ce n'est pas la ligne d'un tirage", "a line that is not one");
+    await paste(q, line.replace("some%2Fmany", "some%2Fsmall"));
+    await message(q, "celui d'un autre projet, some/small", "another project");
+    await paste(q, line);
+    await message(q, "Tiré : 6 fonctions", "done again");
+    const redone = await last(q), original = JSON.parse(mine)[0];
+    check(redone.replayed && !redone.other && redone.drawn.map((f) => f.id).join() === original.drawn.map((f) => f.id).join() && (await panel(q)).includes(", rejoué"), "the same functions, and it is said to be done again");
+    await q.keyboard.press("Escape"); await q.keyboard.press("l");
+    for (const [n, says] of [[1, "2 tirages lus, dont 2 nouveaux"], [2, "2 tirages lus, dont 0 nouveau"]]) {
+      if (!(await q.isVisible("#panel"))) await q.keyboard.press("l");
+      await q.setInputFiles("#panel input[type=file]", saved);
+      await message(q, says, "the backup, read " + n);
+    }
+    fs.unlinkSync(saved);
+    const both = (await draws(q)).list;
+    check(both.length === 3 && both.filter((x) => mine.includes(x.uid)).every((x) => JSON.stringify(x.drawn) === JSON.stringify(JSON.parse(mine).find((y) => y.uid === x.uid).drawn)), "the same draws, with what was found");
+    check(seen.length === requests, "no request while one draws, reads a balance, saves");
+
+    // Other settings: another population, and it is said. Another version: the line says which.
+    const s = await open("?repo=some/many&from=f5");
+    await read(s); await draws(s);
+    await paste(s, line.replace("n=6", "n=3"));
+    await message(s, "la population n'est pas celle du tirage d'origine (5 fonctions ici, 41 là-bas)", "another population");
+    check((await last(s)).other && (await last(s)).drawn.every((f) => /^f[5-9]$/.test(f.q)) && (await last(s)).page.includes("&from=f5"), "drawn all the same, from what is there");
+    const t = await open("?repo=some/many&ref=next", ctx);
+    await read(t); await draws(t);
+    check(!(await header(t)) && (await draws(t)).list.every((x) => !x.here), "a draw is of one version: not followed in the next one");
+    await panel(t);
+    await t.click("#panel .balances tr[data-draw] >> nth=1");
+    check(!(await panel(t)).includes("Reprendre") && (await t.getAttribute('#panel .balance a:has-text("ouvrir cette version")', "href")) === "?repo=some/many&ref=4d616e7900", "but shown, with the address of its version");
+    await paste(t, line);
+    await message(t, "celui d'une autre version, 4d616e7900", "the line of another version");
+    await t.click('#panel .message a:has-text("Ouvrir cette version")');
+    await read(t);
+    check(t.url().startsWith(url + "?repo=some/many&ref=4d616e7900"), "and the way to it (" + t.url() + ")");
+
+    // Forgetting the project forgets them.
+    const e = await open("", ctx);
+    await e.click("#recents .forget");
+    await e.waitForSelector('#recents .forget:has-text("et ses 2 tirages")', { timeout: 5000 }).catch(async () => check(false, "forgetting a project says the draws that go with it (" + (await e.textContent("#recents")) + ")"));
+    const [copy] = await Promise.all([e.waitForEvent("download"), e.click('#recents .forget:has-text("les sauvegarder")')]);
+    check(JSON.parse(fs.readFileSync(await copy.path(), "utf8")).draws.length === 2, "saved from there");
+    await e.click('#recents .forget:has-text("et ses 2 tirages")');
+    await e.waitForFunction(() => !document.querySelector("#recents"), null, { timeout: 5000 });
+    check((await e.evaluate(async () => (await ArianeNotes.store.load("github:some/many", "draws")).length)) === 0, "then forgotten");
+  },
+
   async before({ check, fresh, open, read }) {
     const ctx = await fresh(), p = await open("?repo=some/small", ctx);
     await read(p);
@@ -919,6 +1157,8 @@ const PARTS = {
     await q.evaluate(() => window.table.noted());
     await q.keyboard.press("l");
     check((await q.textContent("#panel")).includes("ne garde rien ici") && (await q.evaluate(() => window.table.notes().length)) === 1, "a browser that keeps nothing: one annotates all the same, and it is said");
+    await q.evaluate(() => window.table.draw({ of: "fonctions", n: 3 }));
+    check((await q.evaluate(async () => { await window.table.noted(); return window.table.draws().list.length; })) === 1 && (await q.textContent("#draw")) === "Tirage : 1 sur 3", "and one draws");
   },
 
   async private({ check, open, read, stack, seen }) {

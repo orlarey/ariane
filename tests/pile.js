@@ -64,6 +64,9 @@
 // the cards opened from the one left closed, in one move; the one after and the one
 // before are inverse; none at either end, none for the entry; a virtual call offers
 // its methods, and giving up changes nothing.
+// A draw of thirty functions (T), then of thirty lines, read to the end: the functions drawn, computed here from the
+// model and the seed, are those of the page; N leads to each in its order, by a way of the search; each is said,
+// or passed; what the balance holds at the end is what was said.
 // The scenarios after the walks assume nothing of the entry: each starts from a
 // card found from it, down its calls in the order of the text (the first method
 // at a choice), the first that has what the scenario needs, and counts from that
@@ -79,10 +82,10 @@ const path = require("path");
 // WALK and TICKS shorten the random walk and the automatic walk (600, 1500).
 // SCENES=0 leaves the scenarios out, SCENES=search runs that of the search alone,
 // SCENES=beside that of the cards beside alone, SCENES=notes those of the comments,
-// SCENES=others all but these three; WALK=0 TICKS=0 leaves the walks out: the parts can
+// SCENES=draw that of the draws, SCENES=others all but these four; WALK=0 TICKS=0 leaves the walks out: the parts can
 // then be run side by side.
 const WALK = Number(process.env.WALK || 600), TICKS = Number(process.env.TICKS || 1500), SCENES = process.env.SCENES !== "0", PART = process.env.SCENES;
-const runs = (part) => !["search", "beside", "notes", "others"].includes(PART) || PART === part;
+const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes(PART) || PART === part;
 
 (async () => {
   const file = process.argv[2];
@@ -304,7 +307,7 @@ const runs = (part) => !["search", "beside", "notes", "others"].includes(PART) |
   // The comments apart: none lost; on the top card, the lines marked, the bubble of the cursor.
   // The names of the card at the front: each drawn where the facts put it, the
   // name as written, its kind, whether it is assigned there, a link when it leads
-  // somewhere; or under a call at the same place. No other name drawn.
+  // somewhere; or under a call at the same place, or within it (the class in a call of ~Class). No other name drawn.
   let nameChecks = 0, namesSeen = 0, stopsSeen = 0;
   const namesRight = async () => {
     const r = await ev(() => {
@@ -316,9 +319,9 @@ const runs = (part) => !["search", "beside", "notes", "others"].includes(PART) |
       };
       return { all: window.table.names(), drawn: window.table.nameLinks(),
                shown: [...card.querySelectorAll("pre .ln")].map((x) => Number(x.dataset.i)),
-               calls: [...card.querySelectorAll("pre .ln a.call")].map(at) };
+               calls: [...card.querySelectorAll("pre .ln a.call")].map((a) => [at(a), a.textContent.length]) };
     });
-    const calls = new Set(r.calls), shown = new Set(r.shown);
+    const calls = new Set(r.calls.flatMap(([from, n]) => { const [i, col] = from.split(":").map(Number); return Array.from({ length: n }, (_, k) => i + ":" + (col + k)); })), shown = new Set(r.shown);
     const key = (off, col, name, kind, write, link) => [off, col, name, kind, !!write, !!link].join(":");
     const want = r.all.filter(([off, col]) => shown.has(off) && !calls.has(off + ":" + col))
       .map(([off, col, , name, kind, write, dest]) => key(off, col, name, kind, write, dest));
@@ -1280,6 +1283,54 @@ const runs = (part) => !["search", "beside", "notes", "others"].includes(PART) |
   };
   if (runs("notes")) await notesScene();
   if (PART === "notes") return finish();
+
+  const drawScene = async () => {
+    const crypto = require("crypto"), sha = (t) => crypto.createHash("sha256").update(t).digest("hex"), order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    let turn = 12345;
+    const any = (n) => { turn = (Math.imul(turn, 1103515245) + 12345) >>> 0; return Math.floor(turn / 4294967296 * n); };
+    for (const of of ["fonctions", "lignes"]) {
+      await ev(async () => { await window.table.noted(); await ArianeNotes.store.forget(document.querySelector("#project").textContent); });      // what the first reading said would count in the second
+      await page.reload();
+      await ready();
+      await ev(() => window.table.noted());
+      const { all, pop } = await ev(() => ({ all: ARIANE_EMBEDDED_MODEL.functions.filter((f) => !f.o).map((f) => f.u), pop: window.table.population() }));
+      check(all.length > 0 && pop.length === all.length && pop.map((f) => f.id).sort(order).join("\n") === all.slice().sort(order).join("\n"), `drawn from every function reached, and no other (${pop.length}, ${all.length})`);
+      const n = Math.min(30, pop.length), uid = await ev((a) => window.table.draw(a), { of, n });
+      await ev(() => window.table.noted());
+      const now = async () => (await ev(() => window.table.draws())).list.find((d) => d.uid === uid), d = await now();
+      let want;
+      if (of === "fonctions") want = pop.map((f) => [sha(d.seed + d.commit + f.id), f.id]).sort((a, b) => order(a[0], b[0])).slice(0, n).map((x) => x[1]);
+      else {
+        const lines = pop.slice().sort((a, b) => order(a.id, b.id)).flatMap((f) => Array(f.lines).fill(f.id));
+        want = Array.from({ length: n }, (_, j) => lines[Number(BigInt("0x" + sha(d.seed + d.commit + (j + 1)).slice(0, 16)) % BigInt(lines.length))]);
+      }
+      check(d.drawn.map((f) => f.id).join("\n") === [...new Set(want)].join("\n") && d.drawn.every((f) => f.times === want.filter((x) => x === f.id).length), `${of}: those that the seed gives, in its order`);
+      await page.keyboard.press("Escape");
+      const told = [];
+      for (let i = 0; i < d.drawn.length; i++) {
+        await page.keyboard.press("n");
+        const at = await ev(() => { const S = window.table.state(), m = window.table; return { u: S[S.length - 1].unit, id: m.ids()[S[S.length - 1].unit], way: S.map((f) => f.unit).join(), header: document.querySelector("#draw").textContent }; });
+        const way = await ev((u) => { const m = window.table, i = m.findable().findIndex((x, k) => { if (!x.sort.startsWith("fonction") || x.key !== null) return false; const w = m.way(k); return w && w[w.length - 1][4] === u; }); return i < 0 ? null : m.way(i).map((c) => c[4]).join(); }, at.u);
+        check(way === at.way || (await ev(() => window.table.state().length)) === 1, `${of}, N: by the way of the search (${at.way}, ${way})`);
+        check(at.id === d.drawn[i].id && at.header === `Tirage : ${i + 1} sur ${d.drawn.length}`, `${of}, N: the ${i + 1}th (${at.id}, ${at.header})`);
+        const kind = any(10), says = kind === 0 ? null : kind < 3 ? "pas compris" : "compris", remarks = says && any(4) === 0 ? [1 + any(3)] : [];
+        for (const k of [...remarks, says === null ? 6 : says === "compris" ? 4 : 5]) { await page.keyboard.press("c"); await page.keyboard.press("Digit" + k); }
+        told.push({ says, marks: says ? { commentaire: +remarks.includes(1), code: +remarks.includes(2), conforme: remarks.includes(3) ? 1 : says === "compris" ? 0 : null, "défaut": remarks.includes(3) || says === "pas compris" ? null : 0 } : { commentaire: null, code: null, conforme: null, "défaut": null } });
+      }
+      const end = await now();
+      end.drawn.forEach((f, i) => check(f.says === told[i].says && f.state === (told[i].says ? "lue" : "passée") && JSON.stringify(f.marks) === JSON.stringify(told[i].marks), `${of}: what was said of ${f.q} (${JSON.stringify([f.state, f.marks])}, not ${JSON.stringify(told[i])})`));
+      await page.keyboard.press("n");
+      const text = await page.textContent("#panel .balance"), sum = (k) => told.reduce((s, t, i) => s + (t.marks[k] === 1 ? end.drawn[i].times : 0), 0);
+      check(text.includes(`${told.filter((t) => t.says).length} lue`) && [...await page.$$eval("#panel .balance tr", (l) => l.map((r) => [...r.cells].map((c) => c.textContent)))].every((r, i) => r[1].startsWith(sum(["commentaire", "code", "conforme", "défaut"][i]) + " sur " + n)), `${of}: the balance counts what was said (${text.slice(0, 600)})`);
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + "/draw-" + of + ".png" });
+      await page.click('#panel button:has-text("Clore")');
+      check((await now()).closed && await page.isHidden("#draw"), `${of}: closed`);
+      await page.keyboard.press("Escape");
+      console.log(`draw: ${d.drawn.length} functions for ${n} ${of} out of ${pop.length}, ${end.drawn.reduce((s, f) => s + f.lines, 0)} lines of code, read to the end`);
+    }
+  };
+  if (runs("draw")) await drawScene();
+  if (PART === "draw") return finish();
 
   // A card to start a scenario from, found from the entry: back to the start of
   // the walk, then down the calls in the order of the text (the first method at

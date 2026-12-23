@@ -46,6 +46,18 @@
     return { code, comments };
   }
 
+  // How many lines of a text hold code: not those that are blank, or of comment only.
+  function codeLines(lines) {
+    const held = new Set();
+    let at = 0;
+    for (const [t] of lines.map((l) => l.replace(/\r$/, "")).join("\n").matchAll(PIECE)) {
+      const cuts = t.split("\n");
+      if (!isComment(t) && !/^(?:\s|\\\r?\n)/.test(t)) cuts.forEach((l, i) => { if (l.trim()) held.add(at + i); });
+      at += cuts.length - 1;
+    }
+    return held.size;
+  }
+
   // The words of a comment, without the marks around it: the same when it is only cut into other lines.
   const words = (comment) => comment.replace(/^[ \t]*(?:\/\/+[!<]*|\/\*+[!<]*|\*+(?!\/))/gm, " ").replace(/\*+\/$/, " ").split(/\s+/).filter(Boolean);
 
@@ -175,10 +187,11 @@
   // ---- a backup ----------------------------------------------------------------------------------------------
 
   const FORMAT = "ariane-notes/1";
-  const backup = (notes) => JSON.stringify({ format: FORMAT, at: new Date().toISOString(), notes }, null, 1);
+  const backup = (notes, draws = []) => JSON.stringify({ format: FORMAT, at: new Date().toISOString(), notes, draws }, null, 1);
 
   // What a file holds, checked field by field: someone else may have written it. { notes, wrong: how many
-  // annotations or events could not be read }; an error when it is not a backup.
+  // annotations or events could not be read, draws: as they are written, for draw.js to check }; an error when it is
+  // not a backup.
   const TEXT = 20000;
   function readBackup(content) {
     let x;
@@ -210,7 +223,7 @@
       wrong += events.length - good.length;
       notes.push({ uid: n.uid, project: n.project, events: good.filter((e) => e.does !== "poser" || e.id === n.uid) });
     }
-    return { notes, wrong };
+    return { notes, wrong, draws: Array.isArray(x.draws) ? x.draws : [] };
   }
 
   // ---- the file for a session, and its answers -----------------------------------------------------------------
@@ -360,15 +373,19 @@
 
   // ---- what the browser keeps ------------------------------------------------------------------------------
 
-  // A base of its own, apart from what can be read or computed again: "notes", by uid; "saved", by project,
-  // the date of its last backup. Without one (a private window), the annotations last as long as the page.
+  // A base of its own, apart from what can be read or computed again: "notes", by uid; "draws" (see draw.js), by uid;
+  // "saved", by project, the date of its last backup. Without one (a private window), the annotations last as long as the page.
   function open() {
     let opened = null;
-    const memory = new Map(), dates = new Map(), told = new Set();
+    const memory = { notes: new Map(), draws: new Map() }, dates = new Map(), told = new Set();
     const base = () => (opened ||= new Promise((ok) => {
       let r;
-      try { r = indexedDB.open("ariane-notes", 1); } catch (e) { ok(null); return; }
-      r.onupgradeneeded = () => { r.result.createObjectStore("notes", { keyPath: "uid" }).createIndex("project", "project"); r.result.createObjectStore("saved"); };
+      try { r = indexedDB.open("ariane-notes", 2); } catch (e) { ok(null); return; }
+      r.onupgradeneeded = (e) => {
+        const lists = e.oldVersion < 1 ? ["notes", "draws"] : ["draws"];
+        for (const name of lists) r.result.createObjectStore(name, { keyPath: "uid" }).createIndex("project", "project");
+        if (e.oldVersion < 1) r.result.createObjectStore("saved");
+      };
       r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opened = null; }; ok(r.result); };
       r.onerror = r.onblocked = () => ok(null);
     }));
@@ -389,27 +406,27 @@
     const tell = (projects) => { if (channel) for (const p of new Set(projects)) channel.postMessage(p); };
     const self = {
       kept: async () => !!(await base()),
-      // The annotations of a project.
-      async load(project) {
-        if (!(await base())) return [...memory.values()].filter((n) => n.project === project);
-        return (await run("notes", "readonly", (s, give) => { const r = s.index("project").getAll(project); r.onsuccess = () => give(r.result); })) || [];
+      // The annotations of a project; or its draws.
+      async load(project, what = "notes") {
+        if (!(await base())) return [...memory[what].values()].filter((n) => n.project === project);
+        return (await run(what, "readonly", (s, give) => { const r = s.index("project").getAll(project); r.onsuccess = () => give(r.result); })) || [];
       },
-      // Annotations joined to those that are kept, in one transaction: another tab may write at the same time.
+      // Annotations, or draws, joined to those that are kept, in one transaction: another tab may write at the same time.
       // Gives how many were not there, or have more events than before.
-      async add(notes) {
+      async add(notes, what = "notes") {
         let more = 0;
         const put = (n, was, write) => { const now = was ? join(was, n) : join(n, n); if (!was || now.events.length > was.events.length) { more++; write(now); } };
-        if (!(await base())) for (const n of notes) put(n, memory.get(n.uid), (x) => memory.set(x.uid, x));
-        else await run("notes", "readwrite", (s) => { for (const n of notes) { const r = s.get(n.uid); r.onsuccess = () => put(n, r.result, (x) => s.put(x)); } });
+        if (!(await base())) for (const n of notes) put(n, memory[what].get(n.uid), (x) => memory[what].set(x.uid, x));
+        else await run(what, "readwrite", (s) => { for (const n of notes) { const r = s.get(n.uid); r.onsuccess = () => put(n, r.result, (x) => s.put(x)); } });
         if (more) tell(notes.map((n) => n.project));
         return more;
       },
       async count(project) { return (await self.load(project)).map(view).filter((v) => v && v.state !== "retirée").length; },
       async forget(project) {
-        for (const n of await self.load(project)) if (memory.has(n.uid)) memory.delete(n.uid); else await run("notes", "readwrite", (s) => { s.delete(n.uid); });
+        for (const what of ["notes", "draws"]) for (const n of await self.load(project, what)) if (memory[what].has(n.uid)) memory[what].delete(n.uid); else await run(what, "readwrite", (s) => { s.delete(n.uid); });
         dates.delete(project);
         await run("saved", "readwrite", (s) => { s.delete(project); });
-        try { localStorage.removeItem("ariane.marks:" + project); } catch (e) { /* nothing was kept */ }
+        try { for (const k of ["marks:", "draw:"]) localStorage.removeItem("ariane." + k + project); } catch (e) { /* nothing was kept */ }
         tell([project]);
       },
       // The marks of the first pages, taken once.
@@ -426,7 +443,7 @@
     return self;
   }
 
-  const api = { SAYS, ANSWERS, FORMAT, isVerdict, isDemand, lexemes, words, digest, fingerprints, view, toReview, verdictOf, findLines, event, lay, after, join, names, backup, readBackup, fromMarks, open,
+  const api = { SAYS, ANSWERS, FORMAT, isVerdict, isDemand, lexemes, codeLines, words, digest, fingerprints, view, toReview, verdictOf, findLines, event, lay, after, join, names, backup, readBackup, fromMarks, open,
     BATCHES, FAULTS, batchOf, canFix, answerSays, batchText, answerOf, readAnswers, take, checked };
   if (typeof module === "object" && module.exports) module.exports = api;
   else { api.store = open(); window.ArianeNotes = api; }

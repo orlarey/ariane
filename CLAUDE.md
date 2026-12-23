@@ -49,20 +49,24 @@ node tests/navigation.js /tmp/ariane.html
 python3 extract/codemodel.py --index <index.json> --root <faust> --page maquettes/deroule/index.html --out /tmp/code.json --html /tmp/ariane-code.html
 node tests/navigation.js /tmp/ariane-code.html
 node tests/notes.js
+node tests/draw.js
 node tests/app.js
 python3 extract/codemodel.py --index <index.json> --root <faust> --entry compileOCPP --out /tmp/ocpp.json --html /tmp/pile.html
 python3 tests/prints.py /tmp/ocpp.json
+python3 tests/draw.py /tmp/ocpp.json
 node tests/pile.js /tmp/pile.html
 ```
 
 `tests/navigation.js` ne sert que si l'ancienne page ou `extract/timetree.py` a changé ; `tests/app.js` et
 `tests/pile.js`, que si `web/` ou le modèle a changé. `tests/pile.js` passe aussi sur ninja et tinyxml2, qui
-ont montré des défauts que Faust cachait. Ses parties (`SCENES=search`, `beside`, `notes`, `others`, `0`) et
+ont montré des défauts que Faust cachait. Ses parties (`SCENES=search`, `beside`, `notes`, `draw`, `others`, `0`) et
 celles de `tests/app.js` se lancent en même temps, trois ou quatre à la fois ; mais `progress` occupe tous les
 cœurs : pas deux à la fois.
 
 Les empreintes des annotations (`web/notes.js`) sont gardées dans le navigateur du lecteur : changer leur
-calcul rend toutes ses annotations « à revoir ». Ne le faire que pour un défaut, dans `tests/prints.py` aussi.
+calcul rend toutes ses annotations « à revoir ». Ne le faire que pour un défaut, dans `tests/prints.py` aussi. De même pour le tirage (`web/draw.js`,
+`tests/draw.py`) : ce qui est condensé, l'ordre et la ligne qui rejoue un tirage ne changent pas, sinon une graine
+déjà notée ne donne plus les mêmes fonctions.
 
 Quand `reader/`, `web/cxx/` ou `extract/codeindex.py` a changé, les juges du lecteur en plus
 (`tests/reader.py`, `tests/reader.js`, `tests/guessed.py`, voir le README), sur ninja et tinyxml2 en

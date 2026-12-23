@@ -96,7 +96,7 @@
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
-  const heldBy = new Map();        // the annotations read already, by project: a table opened again has them at once
+  const heldBy = new Map(), drawsBy = new Map();        // the annotations and the draws read already, by project: a table opened again has them at once
 
   function open(M, saved, hooks = {}) {
   if (!M || !/^ariane-model\/[1234]$/.test(M.format) || !Array.isArray(M.functions) || !M.functions.length) throw new Error("ce n'est pas un modèle de code d'Ariane");
@@ -1191,6 +1191,7 @@
     renderPile();
     renderState();
     renderTrail();
+    tendDraw();
     if (hooks.changed) hooks.changed();
   }
   // The name of the project and its version, and what the model holds.
@@ -2256,12 +2257,13 @@
       return;
     }
     if (name !== "play") stop();
+    watchHand.gesture(clock());                  // the gamepad, which the page does not hear
     const moves = {
       up: () => moveLine(-1), down: () => moveLine(1), left: () => item(-1), right: () => item(1),
       "step left": () => step(-1), "step right": () => step(1), "beside up": () => turn(-1), "beside down": () => turn(1),
       open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
-      full: fullScreen, help: openHelp, note: openBar, pick: beginPick, notes: openNotes, "next note": () => nextNote(1), "previous note": () => nextNote(-1), bubbles: toggleBubbles, tidy, find: () => openSearch(),
+      full: fullScreen, help: openHelp, note: openBar, pick: beginPick, notes: openNotes, draws: openDraws, "next note": () => nextNote(1), "previous note": () => nextNote(-1), bubbles: toggleBubbles, tidy, find: () => openSearch(),
     };
     moves[name]();
   }
@@ -2287,7 +2289,7 @@
     else if (root.requestFullscreen) root.requestFullscreen().catch(() => nudge());
     else nudge();
   }
-  const KEYS = { Backspace: "close", f: "full", F: "full", "?": "help", c: "note", C: "note", v: "pick", V: "pick", l: "notes", L: "notes", n: "next note", N: "next note", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
+  const KEYS = { Backspace: "close", f: "full", F: "full", "?": "help", c: "note", C: "note", v: "pick", V: "pick", l: "notes", L: "notes", t: "draws", T: "draws", n: "next note", N: "next note", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
                  " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy", "/": "find" };
   // Shift, or the left trigger held: from call to call, to the card beside, all the links of the line.
   const withShift = (name) => ({ open: "data", left: "step left", right: "step right", up: "beside up", down: "beside down", "next note": "previous note" }[name] || name);
@@ -2301,9 +2303,12 @@
       return;
     }
     if (panel) {
-      if (e.key === "Escape" || (e.key === "?" && panel === "help") || (/^l$/i.test(e.key) && panel === "notes" && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); closePanel(); }
-      else if (panel === "notes" && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); selectNote(e.key === "ArrowUp" ? -1 : 1); }
-      else if (panel === "notes" && e.key === "Enter" && !e.target.closest("button, summary")) { e.preventDefault(); goNote(); }
+      if (e.key !== "Escape" && e.target.closest && e.target.closest("input, textarea, select")) return;        // it is typed
+      if (/^n$/i.test(e.key) && panel === "draws" && followed && !e.ctrlKey && !e.metaKey) { e.preventDefault(); closePanel(); command(e.shiftKey ? "previous note" : "next note"); }
+      else if (e.key === "Escape" || (KEYS[e.key] === panel && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); closePanel(); }
+      else if (["notes", "draws", "help"].includes(KEYS[e.key]) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); command(KEYS[e.key]); }        // from one to the other
+      else if (panel !== "help" && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); selectNote(e.key === "ArrowUp" ? -1 : 1); }
+      else if (panel !== "help" && e.key === "Enter" && !e.target.closest("button, summary, a")) { e.preventDefault(); goNote(); }
       return;
     }
     if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
@@ -2373,10 +2378,10 @@
   // and where they are kept is in notes.js. Here: C and a digit lays one on the card at the front, and
   // moves nothing; V chooses lines; the band and the margin of a card show them; L lists them, N goes from
   // one to the next.
-  const Notes = window.ArianeNotes, project = hooks.key || M.source.project || M.source.describe || "page";
+  const Notes = window.ArianeNotes, Draw = window.ArianeDraw, project = hooks.key || M.source.project || M.source.describe || "page";
   const whole = () => !hooks.whole || hooks.whole();             // all of the project has been read
-  if (!heldBy.has(project)) heldBy.set(project, new Map());
-  const held = heldBy.get(project);          // the annotations of the project, by their uid
+  for (const by of [heldBy, drawsBy]) if (!by.has(project)) by.set(project, new Map());
+  const held = heldBy.get(project), drawsHeld = drawsBy.get(project);          // the annotations of the project, and its draws, by their uid
   const LOOKS = { commentaire: "k1", code: "k2", "désaccord": "k3", compris: "k4", "pas compris": "k5" };
   const DAY = { day: "numeric", month: "long", year: "numeric" }, dayOf = (at) => new Date(at).toLocaleDateString("fr-FR", DAY);
   const many = (n, one, more = one + "s") => n.toLocaleString("fr-FR") + " " + (n > 1 ? more : one);
@@ -2421,6 +2426,7 @@
       if (x.u !== null) { if (!onUnits.has(x.u)) onUnits.set(x.u, []); onUnits.get(x.u).push(x); }
     }
     for (const list of onUnits.values()) list.sort((a, b) => (a.v.at < b.v.at ? -1 : 1));
+    surveyDraws();
   }
   const notesOn = (u) => onUnits.get(u) || [];
   const isOver = (x) => x.v.state === "fermée";
@@ -2450,29 +2456,35 @@
   // (its number of writes, by uid) is not lost when the annotations are read again.
   let writing = Promise.resolve(), savedAt = null, stored = true;
   const unwritten = new Map();
-  function keep(list) {
+  function keep(list, what = "notes") {
+    const into = what === "draws" ? drawsHeld : held;
     for (const n of list) {
-      held.set(n.uid, held.has(n.uid) ? Notes.join(held.get(n.uid), n) : n);
+      into.set(n.uid, into.has(n.uid) ? Notes.join(into.get(n.uid), n) : n);
       unwritten.set(n.uid, (unwritten.get(n.uid) || 0) + 1);
     }
     survey();
     dressAll();
-    writing = writing.then(() => Notes.store.add(list)).then(() => { for (const n of list) unwritten.set(n.uid, unwritten.get(n.uid) - 1); },
+    tendDraw();
+    writing = writing.then(() => Notes.store.add(list, what)).then(() => { for (const n of list) unwritten.set(n.uid, unwritten.get(n.uid) - 1); },
       () => complain("Le navigateur refuse de garder les annotations : les sauvegarder (L) avant de fermer la page."));
   }
   const act = (x, does, more) => keep([Notes.after(held.get(x.v.uid), Notes.event(does, more))]);
   // Those that the browser keeps: read at the opening, and when another tab has changed them.
   async function readNotes() {
-    const [list, date, kept] = await Promise.all([Notes.store.load(project), Notes.store.saved(project), Notes.store.kept()]);
+    const [list, drawn, date, kept] = await Promise.all([Notes.store.load(project), Notes.store.load(project, "draws"), Notes.store.saved(project), Notes.store.kept()]);
     if (over.signal.aborted) return;
-    const mine = [...held.values()].filter((n) => unwritten.get(n.uid));
-    held.clear();
-    for (const n of [...list, ...mine]) held.set(n.uid, held.has(n.uid) ? Notes.join(held.get(n.uid), n) : n);
+    for (const [into, there] of [[held, list], [drawsHeld, drawn]]) {
+      const mine = [...into.values()].filter((n) => unwritten.get(n.uid));
+      into.clear();
+      for (const n of [...there, ...mine]) into.set(n.uid, into.has(n.uid) ? Notes.join(into.get(n.uid), n) : n);
+    }
     savedAt = date;
     stored = kept;
     survey();
     dressAll();
+    tendDraw();
     if (panel === "notes") openNotes();
+    else if (panel === "draws" && !$("panel").contains(document.activeElement)) openDraws();        // unless something is being typed there
   }
   const reread = () => (writing = writing.then(readNotes).catch(() => complain("Les annotations gardées par ce navigateur ne se lisent pas.")));
   writing = Notes.store.adopt(project).catch(() => {});
@@ -2483,7 +2495,8 @@
   // The band says the verdict and the remarks; the margin has a stroke beside the lines annotated; what quoted
   // lines that are no longer there is shown at the head. Nothing else of the card is drawn again.
   function chips(u) {
-    const box = el("span", { class: "said-of" }), said = saidOf(u);
+    const box = el("span", { class: "said-of" }), said = saidOf(u), drawn = drawnAs(u);
+    if (drawn) box.append(el("span", { class: "chip drawn", title: "tirée au sort : numéro " + (drawn.i + 1) + " sur " + followed.list.length }, "tirage " + (drawn.i + 1) + " · " + drawn.r.state));
     for (const says of ["compris", "pas compris", "commentaire", "code", "désaccord"]) {
       const list = said.filter((x) => x.v.says === says), back = list.filter((x) => x.v.state === "répondue"), again = list.filter((x) => x.review || back.includes(x));
       if (!list.length) continue;
@@ -2527,8 +2540,9 @@
       x.review && x.v.state === "ouverte" ? el("div", { class: "again" }, "à revoir : " + reviewSays(x)) : null,
       ...x.v.said.map((t) => (t.note ? el("p", {}, t.note) : el("div", { class: "answer" }, ...(t.answer === x.v.answer ? answered(x) : ["Réponse : " + Notes.answerSays(t.answer)]))))));
   }
-  function showTip(list, box) {
-    tip.replaceChildren(...told(list));
+  const showTip = (list, box) => sayTip(told(list), box);
+  function sayTip(content, box) {
+    tip.replaceChildren(...content);
     tip.hidden = false;
     tip.classList.toggle("cut", tip.scrollHeight > tip.clientHeight + 1);        // too long: the list has all of it, and it is said
     const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -2649,7 +2663,7 @@
       rows.length && mode !== "write" ? el("ol", { class: "there" }, ...rows.map((x) => { const li = el("li", { class: x === on ? "selected" : "" }, ...rowSays(x)); li.addEventListener("click", (e) => { e.stopPropagation(); bar.on = x; bar.mode = "act"; bar.k = 0; drawBar(); }); return li; })) : null,
       field || (bar.text.trim() && mode === "say" ? el("p", { class: "text" }, "« " + bar.text.trim() + " »") : null),
       mode === "act" ? el("div", { class: "kinds" }, ...acts.map(([, text, go], i) => keyed(i + 1, text, i === bar.k ? "selected" : "", go)))
-        : mode === "say" ? el("div", { class: "kinds" }, ...Notes.SAYS.map((says, i) => keyed(i + 1, says, LOOKS[says], () => lay(i)))) : null,
+        : mode === "say" ? el("div", { class: "kinds" }, ...Notes.SAYS.map((says, i) => keyed(i + 1, says, LOOKS[says], () => lay(i))), canPass(u) ? keyed(Notes.SAYS.length + 1, "passer (tirage)", "", pass) : null) : null,
       el("p", { class: "note" }, mode === "write" ? "Entrée finit la note (Maj Entrée : une autre ligne) ; Échap y renonce." : mode === "act" ? "Un chiffre, ou ↑ ↓ et Entrée ; Échap revient."
         : about + " : un chiffre annote ; un texte commence une note, Entrée la finit" + (rows.length ? " ; ↑ choisit une annotation" : "") + " ; Échap renonce."),
     ].filter(Boolean));
@@ -2679,6 +2693,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = digitOf(e), rows = rowsOf(bar.u), acts = mode === "act" ? actsOf(bar.on) : null;
     if (e.key === "Escape") { stay(); if (acts) { bar.mode = "say"; drawBar(); } else closeBar(true); }
+    else if (k === Notes.SAYS.length + 1 && !acts && canPass(bar.u)) { stay(); pass(); }
     else if (k && k <= (acts || Notes.SAYS).length) { stay(); if (acts) acts[k - 1][2](); else lay(k - 1); }
     else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       stay();
@@ -2692,6 +2707,10 @@
     } else if (!acts && (e.key.length === 1 || e.key === "Dead" || e.key === "Process")) { bar.mode = "write"; bar.on = null; drawBar(); }      // the key goes on, into the note
   }
   document.addEventListener("pointerdown", (e) => { if (bar && !e.target.closest(".notebar")) closeBar(); }, { capture: true, signal: over.signal });
+
+  // A function drawn that will not be read: it is counted, and none takes its place.
+  const canPass = (u) => { const x = drawnAs(u); return !!x && x.r.state === "à lire"; };
+  function pass() { const { u } = bar; closeBar(); actDraw(followed.v.uid, "passer", { fn: ids[u] }); }
 
   // -- laying one
   const linesAt = (u, a, b) => ({ at: a, text: U(u).x.slice(a, b + 1) });
@@ -2756,6 +2775,7 @@
   // N: the next of the list as it was when one went to the last one, since what was done there may have taken it
   // elsewhere, or out of the list; at the end, round to the other.
   function nextNote(d) {
+    if (followed) return nextDrawn(d);
     const now = tourOf(), from = tour.uids.indexOf(tour.at), rest = from < 0 ? [] : d > 0 ? tour.uids.slice(from + 1) : tour.uids.slice(0, from).reverse();
     if (!now.length) { nudge(); return false; }
     const next = rest.map((uid) => now.find((x) => x.v.uid === uid)).find(Boolean);
@@ -2805,12 +2825,14 @@
   // A text given back: the answers of a session, or a backup. What was read of it is said in the list.
   async function takeText(text) {
     try {
+      const line = Draw.readLine(text);
+      if (line && !/^\s*[{[]/.test(text)) { await replay(line); return; }
       if (/^\s*[{[]/.test(text)) {
-        const { notes, wrong } = Notes.readBackup(text), others = notes.filter((n) => n.project !== project).length;
-        const more = await Notes.store.add(notes);
+        const read = Notes.readBackup(text), { notes } = read, kept = Draw.clean(read.draws), wrong = read.wrong + kept.wrong, others = [...notes, ...kept.draws].filter((n) => n.project !== project).length;
+        const more = await Notes.store.add(notes), drawn = await Notes.store.add(kept.draws, "draws");
         await reread();
         openNotes(many(notes.length, "annotation lue", "annotations lues") + ", dont " + more + (more > 1 ? " nouvelles ou complétées" : " nouvelle ou complétée")
-          + (others ? " ; " + others + " d'un autre projet" : "") + (wrong ? " ; " + many(wrong, "partie illisible", "parties illisibles") + ", laissées de côté" : "") + ".");
+          + (kept.draws.length ? " ; " + many(kept.draws.length, "tirage lu", "tirages lus") + ", dont " + drawn + (drawn > 1 ? " nouveaux ou complétés" : " nouveau ou complété") : "") + (others ? " ; " + others + " d'un autre projet" : "") + (wrong ? " ; " + many(wrong, "partie illisible", "parties illisibles") + ", laissées de côté" : "") + ".");
         return;
       }
       const read = Notes.readAnswers(text);
@@ -2818,7 +2840,7 @@
       await writing;                      // those that the browser keeps are held
       const r = Notes.take(held, read), some = (list) => { const l = [...new Set(list)]; return l.slice(0, 20).join(", ") + (l.length > 20 ? " et " + (l.length - 20) + " autres" : ""); };
       if (r.notes.length) { keep(r.notes); tour.at = null; }              // N begins again, at the first of them
-      openNotes([r.notes.length ? many(r.notes.length, "réponse à relire", "réponses à relire") + " : N mène de l'une à l'autre." : "Aucune réponse nouvelle.",
+      openNotes([r.notes.length ? many(r.notes.length, "réponse à relire", "réponses à relire") + (followed ? " : un tirage est en cours, et N le suit ; la liste mène à chacune." : " : N mène de l'une à l'autre.") : "Aucune réponse nouvelle.",
         r.again.length && many(r.again.length, "réponse déjà lue", "réponses déjà lues") + ".", r.none.length && "Sans réponse : " + some(r.none) + ".",
         ...r.wrong.slice(0, 20).map(([name, what]) => "Réponse illisible, " + name + " : « " + what + " »."), r.wrong.length > 20 && "Et " + (r.wrong.length - 20) + " autres réponses illisibles.",
         r.older.length && "Donnée avant la réouverture, donc laissée de côté : " + some(r.older) + ".", r.closed.length && "N'attend plus de réponse : " + some(r.closed) + ".",
@@ -2833,7 +2855,7 @@
 
   function openNotes(message) {
     const at = panel === "notes" ? $("panel").scrollTop : 0, open = panel === "notes" ? [...$("panel").querySelectorAll("details")].map((d) => d.open) : [];
-    const all = [...held.values()].map(viewOf).filter((v) => v && v.state !== "retirée"), since = all.filter((v) => !savedAt || v.last > savedAt).length;
+    const all = [...held.values()].map(viewOf).filter((v) => v && v.state !== "retirée"), fresh = (v) => !savedAt || v.last > savedAt, since = all.filter(fresh).length, drawn = draws.filter((x) => fresh(x.v)).length;
     const reached = F.filter((rec) => rec && !rec.o).length, understood = F.filter((rec, u) => { const x = rec && !rec.o && verdictOn(u); return x && x.v.says === "compris" && !x.review; }).length;
     const row = (x) => {
       const { v, u } = x, li = el("li", { class: x.u === null ? "gone" : "" }, el("b", { class: LOOKS[v.says] }, v.says), " ", el("span", { class: "name" }, u === null ? v.on.q : U(u).q),
@@ -2852,22 +2874,22 @@
     file.addEventListener("change", () => { if (file.files.length) takeFile(file.files[0]); });
     const saveAll = () => {
       const when = new Date().toISOString();
-      give("annotations-" + fileOf() + "-" + today() + ".json", Notes.backup([...held.values()]), "application/json");
+      give("annotations-" + fileOf() + "-" + today() + ".json", Notes.backup([...held.values()], [...drawsHeld.values()]), "application/json");
       savedAt = when;
       Notes.store.saveNow(project, when).catch(() => {});
-      openNotes("Sauvegarde écrite : " + many(all.length, "annotation") + ".");
+      openNotes("Sauvegarde écrite : " + many(all.length, "annotation") + (draws.length ? " et " + many(draws.length, "tirage") : "") + ".");
     };
     openPanel("notes", el("h2", {}, "Annotations"),
       message ? el("div", { class: "message", role: "status" }, ...[].concat(message).map((t) => el("p", {}, t))) : null,
       el("p", { class: "note" }, many(understood, "fonction comprise", "fonctions comprises") + " sur " + many(reached, "atteinte") + ". "
-        + (!stored ? "Ce navigateur ne garde rien ici : sauvegarder avant de fermer la page." : since ? many(since, "annotation posée ou modifiée", "annotations posées ou modifiées") + (savedAt ? " depuis la sauvegarde du " + dayOf(savedAt) + "." : ", jamais sauvegardées.") : all.length ? "Tout est sauvegardé depuis le " + dayOf(savedAt) + "." : "")),
+        + (!stored ? "Ce navigateur ne garde rien ici : sauvegarder avant de fermer la page." : since || drawn ? [since && many(since, "annotation posée ou modifiée", "annotations posées ou modifiées"), drawn && many(drawn, "tirage")].filter(Boolean).join(" et ") + (savedAt ? " depuis la sauvegarde du " + dayOf(savedAt) + "." : ", jamais sauvegardé" + (since ? "es" : drawn > 1 ? "s" : "") + ".") : all.length || draws.length ? "Tout est sauvegardé depuis le " + dayOf(savedAt) + "." : "")),
       ...(placed.length ? groups().filter(([, l]) => l.length).map(([title, l, folded], i) => { const ol = el("ol", {}, ...l.map(row)), head = title + " (" + l.length + ")";
         if (!folded) return el("section", {}, el("h3", {}, head), title === "Sans objet" ? el("p", { class: "note" }, "Ce qu'elles visaient n'est pas dans cette version, telle qu'elle est lue ici : retiré, réécrit et renommé à la fois, ou hors de ce que les réglages atteignent.") : null, ol);
         return el("details", { "data-title": title }, el("summary", {}, head), ol); }) : [el("p", {}, "Aucune annotation. C, puis un chiffre, annote la carte au front.")]),
       batchesPart(),
       el("p", { class: "buttons" },
-        all.length ? el("button", { type: "button", onclick: saveAll }, "Sauvegarder") : null,
-        el("button", { type: "button", onclick: () => file.click() }, "Lire des réponses ou une sauvegarde"), file),
+        all.length || draws.length ? el("button", { type: "button", onclick: saveAll }, "Sauvegarder") : null,
+        el("button", { type: "button", onclick: () => file.click() }, "Lire des réponses ou une sauvegarde"), el("button", { type: "button", onclick: () => openDraws() }, "Tirage au sort (T)"), file),
       el("p", { class: "note" }, "Le fichier peut aussi être déposé sur la page, ou son texte collé ici."));
     [...$("panel").querySelectorAll("details")].forEach((d, i) => { if (open[i]) d.open = true; });
     $("panel").scrollTop = message ? 0 : at;            // what is said is at the head
@@ -2875,7 +2897,7 @@
     selectNote(0);
   }
   // In the list, the arrows and Enter.
-  const noteRows = () => [...$("panel").querySelectorAll("li")].filter((li) => li.go && li.offsetParent !== null);
+  const noteRows = () => [...$("panel").querySelectorAll("li, tr")].filter((li) => li.go && li.offsetParent !== null);
   function selectNote(d) {
     const rows = noteRows(), i = rows.findIndex((li) => li.classList.contains("selected")), to = rows[Math.max(0, Math.min(rows.length - 1, i + d))];
     if (i >= 0) rows[i].classList.remove("selected");
@@ -2886,6 +2908,208 @@
   const goNote = () => { const li = noteRows().find((x) => x.classList.contains("selected")); if (!li) nudge(); else if (li.classList.contains("gone")) nudge(); else li.go(); };
   // For tests: what is known of every annotation, and what the reader is doing.
   const notesNow = () => placed.map((x) => ({ uid: x.v.uid, says: x.v.says, state: x.v.state, review: x.review, moved: x.moved, on: x.u === null ? null : U(x.u).q, id: x.v.on.id, at: x.at, lines: x.v.lines, texts: x.v.texts, exported: x.v.exported, sent: x.v.sent, round: x.v.round, fix: x.v.fix, answer: x.v.answer, h: x.v.on.h, c: x.v.on.c }));
+
+  // ---- the draws ------------------------------------------------------------------------------------------
+  // Functions drawn from all those that the entries reach, to be read one after the other: how they are drawn and what
+  // is said of them is in draw.js. Here: T opens the panel, which draws, shows what was found, and closes; as long
+  // as a draw is followed, the header says where it is, N goes from one of its functions to the next, and the time
+  // spent on each is measured.
+  const version = M.source.version || M.source.describe || "", FOLLOWS = "ariane.draw:" + project;
+  let everyone = null;
+  // What is drawn from: every function reached, out of the infrastructure, { id, u, lines: how many hold code }.
+  function population() {
+    everyone ||= F.flatMap((rec, u) => (rec && !rec.o && unitById.get(ids[u]) === u ? [{ id: ids[u], u, lines: Notes.codeLines(rec.x || []) }] : []));
+    return everyone;
+  }
+  // The draws of the project, from the first: { v (see draw.js view), rank: on its commit, here: its functions are in this
+  // version, list: what was found, computed when it is asked for }; and the one that is followed, or null.
+  let draws = [], followed = null, follows = null;
+  try { follows = localStorage.getItem(FOLLOWS); } catch (e) { /* the last one open */ }
+  function surveyDraws() {
+    const views = [...drawsHeld.values()].map(Draw.view).filter(Boolean).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.uid < b.uid ? -1 : 1));
+    draws = views.map((v) => {
+      let list = null;
+      return { v, rank: Draw.nth(v, views), here: v.commit === version && v.drawn.every((f) => unitById.has(f.id)), get list() { return (list ||= Draw.found(v, [...held.values()])); } };
+    });
+    const open = draws.filter((x) => x.here && !x.v.closed);
+    followed = follows === "none" ? null : open.find((x) => x.v.uid === follows) || open[open.length - 1] || null;
+  }
+  function followDraw(uid) {
+    follows = uid || "none";
+    try { localStorage.setItem(FOLLOWS, follows); } catch (e) { /* as long as the page */ }
+    survey();
+    dressAll();
+    tendDraw();
+  }
+  const actDraw = (uid, does, more) => keep([Notes.after(drawsHeld.get(uid), Notes.event(does, more))], "draws");
+  const unitOfDrawn = (r) => unitById.get(r.f.id);
+  // Of a unit: what was drawn, { r, i: its place }, or null.
+  function drawnAs(u) {
+    const i = followed ? followed.list.findIndex((r) => unitOfDrawn(r) === u) : -1;
+    return i < 0 ? null : { r: followed.list[i], i };
+  }
+  const firstLeft = () => followed.list.findIndex((r) => r.state === "à lire");
+
+  // The time: it runs from the moment a function drawn is at the front, whatever is opened after it, until it has its
+  // verdict or is passed, or another one is read. timed: { uid: the draw, id: the function, again: it had been passed }.
+  const watchHand = Draw.stopwatch(), clock = () => performance.now();
+  let timed = null;
+  function timeTo(next) {
+    const was = timed, ms = was ? watchHand.take(clock()) : 0;
+    timed = next;
+    if (!next) watchHand.stop(clock()); else if (!document.hidden) watchHand.run(clock());
+    if (was && ms >= 1000) actDraw(was.uid, "temps", { fn: was.id, ms });
+  }
+  const pauseTime = () => { if (timed) { timeTo(timed); watchHand.stop(clock()); } };
+  // What the header says of the draw, and whose time runs, after anything has changed.
+  function tendDraw() {
+    const b = $("draw"), left = followed ? firstLeft() : -1;
+    if (timed) {
+      const r = followed && followed.v.uid === timed.uid ? followed.list.find((x) => x.f.id === timed.id) : null;
+      if (!r || r.state === "lue" || (r.state === "passée" && !timed.again)) timeTo(null);
+    }
+    if (followed && left >= 0 && unitOfDrawn(followed.list[left]) === top().fn && (!timed || timed.id !== followed.list[left].f.id)) timeTo({ uid: followed.v.uid, id: followed.list[left].f.id, again: false });
+    if (!b) return;
+    b.hidden = !followed;
+    if (followed) { const at = timed ? followed.list.findIndex((r) => r.f.id === timed.id) : left; b.textContent = "Tirage : " + (at < 0 ? "fini, à clore" : at + 1 + " sur " + followed.list.length); }
+  }
+  for (const type of ["keydown", "pointermove", "pointerdown", "wheel"]) document.addEventListener(type, () => watchHand.gesture(clock()), { capture: true, passive: true, signal: over.signal });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseTime(); else if (timed) watchHand.run(clock()); }, listening);
+  window.addEventListener("pagehide", pauseTime, listening);
+  if ($("draw")) $("draw").addEventListener("click", (e) => { e.currentTarget.blur(); openDraws(); }, listening);
+
+  // To the i-th function, by the shortest way.
+  function visitDrawn(i) {
+    const r = followed.list[i], u = unitOfDrawn(r);
+    if (top().fn !== u) openWay({ cards: wayTo({ u, key: null, l: U(u).l }).cards, read: null });
+    if (r.state === "passée") timeTo({ uid: followed.v.uid, id: r.f.id, again: true });
+    tendDraw();
+    return true;
+  }
+  // N: the first one that is still to be read, and when there is none, the balance; Shift and N: the one before.
+  function nextDrawn(d) {
+    const { list } = followed, at = list.findIndex((r) => unitOfDrawn(r) === top().fn), left = firstLeft();
+    if (d < 0) { const from = at >= 0 ? at : left >= 0 ? left : list.length; if (from) return visitDrawn(from - 1); nudge(); return false; }
+    if (left < 0) { openDraws(); return false; }
+    if (at !== left) return visitDrawn(left);
+    const chip = cards.get(top().id).el.querySelector(".chip.drawn");
+    nudge();
+    hideTip();
+    if (chip) sayTip([el("p", {}, "Cette fonction attend un verdict : C, puis 4 (compris) ou 5 (pas compris). C, puis 6, la passe.")], chip.getBoundingClientRect());
+    led = setTimeout(hideTip, 6000);
+    return false;
+  }
+
+  // One more draw, kept from now on. asked: { of, n }, and seed, digest, size when it is done again.
+  async function drawNow(asked) {
+    if (!whole()) { openDraws("On ne peut tirer que quand tout le projet est lu."); return null; }
+    const all = population().filter((f) => asked.of === "fonctions" || f.lines), lines = all.reduce((s, f) => s + f.lines, 0), most = Math.min(Draw.MOST, asked.of === "lignes" ? lines : all.length);
+    if (!Number.isInteger(asked.n) || asked.n < 1 || asked.n > most) { openDraws(most ? "Il faut un nombre entre 1 et " + most + "." : "Il n'y a rien à tirer ici."); return null; }
+    const seed = asked.seed || Draw.seed(), byId = new Map(all.map((f) => [f.id, f]));
+    const [digest, got] = await Promise.all([Draw.condensate(asked.of, all), Draw.pick(asked.of, asked.n, seed, version, all)]);
+    if (over.signal.aborted) return null;
+    const drawn = got.map(({ id, times }) => { const f = byId.get(id), { commit, ...anchor } = anchorOf(f.u); return { ...anchor, lines: f.lines, times }; });
+    const other = !!asked.seed && (asked.digest !== digest || asked.size !== all.length);
+    const e = Notes.event("tirer", { of: asked.of, n: asked.n, seed, commit: version, from: entries.map((u) => F[u].q), page: (hooks.at && hooks.at(version, null)) || "", size: all.length, lines, digest, replayed: !!asked.seed, other, drawn });
+    looked = null;
+    keep([{ uid: e.id, project, events: [e] }], "draws");
+    followDraw(e.id);
+    openDraws(["Tiré : " + many(drawn.length, "fonction") + " à lire, " + many(drawn.reduce((s, f) => s + f.lines, 0), "ligne") + " de code. N ouvre la première."].concat(
+      other ? "Attention : la population n'est pas celle du tirage d'origine (" + many(all.length, "fonction") + " ici, " + asked.size.toLocaleString("fr-FR") + " là-bas). Les fonctions tirées peuvent être différentes." : []));
+    return e.id;
+  }
+  // The line that another reader has given.
+  function replay(line) {
+    const open = line.page ? [" ", el("a", { href: line.page }, "Ouvrir cette version"), ", puis y coller la ligne."] : [];
+    if (line.project !== project) { openDraws([["Ce tirage est celui d'un autre projet, " + line.project.replace(/^[^:]*:/, "") + ".", ...open]]); return null; }
+    if (line.commit !== version) { openDraws([["Ce tirage est celui d'une autre version, " + line.commit + ".", ...open]]); return null; }
+    return drawNow(line);
+  }
+
+  // -- the panel
+  let looked = null;                 // the draw whose balance is shown, when it is not the one followed
+  const REMARKS = { commentaire: ["commentaire", "k1"], code: ["code", "k2"], conforme: ["désaccord", "k3"], "défaut": ["défaut confirmé", "k3"] };
+  function balancePart(x) {
+    const { v, list, rank } = x, { head, rows, notes } = Draw.balance(v, list, rank), mine = x === followed, left = list.findIndex((r) => r.state === "à lire");
+    const button = (text, go, look = "") => { const b = el("button", { type: "button", class: look }, text); b.addEventListener("click", () => go(b)); return b; };
+    const shut = (b) => {
+      const n = list.filter((r) => r.state === "à lire").length;
+      if (n && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = n > 1 ? "Clore : les " + n + " qui restent seront passées" : "Clore : celle qui reste sera passée"; return; }
+      looked = v.uid;
+      if (mine) timeTo(null);
+      actDraw(v.uid, "clore");
+      openDraws("Tirage clos.");
+    };
+    const time = (r) => button(Draw.spent(r.ms) + (r.said ? " (corrigé)" : ""), (b) => {
+      const field = el("input", { type: "number", min: "0", max: "6000", step: "1", "aria-label": "le temps passé, en minutes" });
+      field.value = String(Math.round(r.ms / 60000));
+      field.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); openDraws(); }
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (!field.checkValidity() || field.value === "") { nudge(); return; }
+        actDraw(v.uid, "compter", { fn: r.f.id, ms: Math.round(Number(field.value) * 60000) });
+        openDraws();
+      });
+      b.replaceWith(field, " min");
+      field.select();
+    }, "time");
+    // Those still to come are not named: they are read in their order.
+    const shown = v.closed || left < 0 ? list : list.slice(0, left + 1), after = list.length - shown.length;
+    const row = (r, i) => {
+      const u = x.here ? unitOfDrawn(r) : null, li = el("li", { class: u === null ? "gone" : "" }, el("span", { class: "rank" }, String(i + 1)), " ", el("span", { class: "name" }, u === null ? r.f.q : U(u).q),
+        el("span", { class: "why" }, many(r.f.lines, "ligne") + (r.f.times > 1 ? " · tirée " + r.f.times + " fois" : "") + " · " + (r.says || r.state) + (r.older && !r.says ? " (un verdict plus ancien ne compte pas)" : "")),
+        ...Object.entries(REMARKS).filter(([k]) => r.marks[k] === 1).map(([, [text, look]]) => el("b", { class: look }, text)), v.closed || r.state !== "à lire" || r.ms ? time(r) : null);
+      if (u !== null) {
+        li.go = () => { closePanel(); if (mine) visitDrawn(i); else if (top().fn !== u) openWay({ cards: wayTo({ u, key: null, l: U(u).l }).cards, read: null }); };
+        li.addEventListener("click", (e) => { if (!e.target.closest("button, input")) li.go(); });
+      }
+      return li;
+    };
+    return el("section", { class: "balance", "data-draw": v.uid }, ...head.map((t, i) => (i ? el("p", {}, t) : el("h3", {}, t))),
+      v.other ? el("p", { class: "again" }, "La population n'est pas celle du tirage d'origine.") : null,
+      el("table", {}, ...rows.map((r) => el("tr", {}, ...r.map((t) => el("td", {}, t))))),
+      ...notes.map((t) => el("p", { class: "note" }, t)),
+      el("p", { class: "buttons" }, mine && left >= 0 ? button("Lire la suivante (N)", () => { closePanel(); nextDrawn(1); }, "main") : null, mine ? button("Suspendre", () => { looked = v.uid; followDraw(null); openDraws("Tirage suspendu : N mène de nouveau d'une annotation à l'autre."); }) : null,
+        !mine && x.here && !v.closed ? button("Reprendre", () => { looked = null; followDraw(v.uid); openDraws(); }, "main") : null, !v.closed && x.here ? button("Clore", shut) : null,
+        !x.here && v.page ? el("a", { href: v.page }, "ouvrir cette version") : null,
+        button("Exporter le bilan", () => give("tirage-" + fileOf() + "-" + today() + ".md", Draw.balanceText(v, list, rank), "text/markdown")),
+        button("Copier la ligne qui le rejoue", (b) => navigator.clipboard.writeText(Draw.lineOf(v)).then(() => { b.textContent = "Copiée"; }, () => nudge()))),
+      el("ol", {}, ...shown.map(row)), after ? el("p", { class: "note" }, many(after, "autre") + " à venir, dans l'ordre du tirage.") : null);
+  }
+  // The balances, one a line, from the first draw; those of functions and those of lines are not compared.
+  function allBalances() {
+    return Draw.OF.map((of) => [of, draws.filter((x) => x.v.of === of)]).filter(([, l]) => l.length).map(([of, l]) => el("section", { class: "balances" }, el("h3", {}, of === "fonctions" ? "Tirages de fonctions" : "Tirages de lignes"),
+      el("table", {}, el("tr", {}, ...["", "version", "lues", ...Draw.CRITERIA.map(([, title]) => title)].map((t) => el("th", {}, t))), ...l.map((x) => {
+        const tr = el("tr", { "data-draw": x.v.uid }, el("td", {}, dayOf(x.v.at) + (x.v.replayed ? ", rejoué" : "") + (x.v.closed ? "" : ", en cours")), el("td", {}, x.v.commit), el("td", {}, x.list.filter((r) => r.state === "lue").length + " sur " + x.list.length),
+          ...Draw.tally(x.v, x.list).map((t) => el("td", {}, t.x + " sur " + t.n, el("div", { class: "why" }, Draw.percents(t.least, t.most)))));
+        tr.go = () => { looked = x.v.uid; openDraws(); };
+        tr.addEventListener("click", tr.go);
+        return tr;
+      }))));
+  }
+  function openDraws(message) {
+    const at = panel === "draws" ? $("panel").scrollTop : 0, all = whole() ? population() : null, x = draws.find((y) => y.v.uid === looked) || followed;
+    const n = el("input", { type: "number", min: "1", max: String(Draw.MOST), step: "1", value: "30", "aria-label": "combien" }), of = el("select", { "aria-label": "quoi" }, ...Draw.OF.map((t) => el("option", { value: t }, t)));
+    const form = el("form", {}, "Tirer ", n, " ", of, " ", el("button", { type: "submit" }, "Tirer"));
+    form.addEventListener("submit", (e) => { e.preventDefault(); drawNow({ of: of.value, n: Number(n.value) }); });
+    const line = el("input", { type: "text", placeholder: "ariane-tirage/1 …", "aria-label": "la ligne d'un tirage" }), again = el("form", {}, line, " ", el("button", { type: "submit" }, "Rejouer"));
+    again.addEventListener("submit", (e) => { e.preventDefault(); const r = Draw.readLine(line.value); if (r) replay(r); else openDraws("Ce n'est pas la ligne d'un tirage : elle commence par « ariane-tirage/1 », et se trouve à la fin d'un bilan exporté."); });
+    openPanel("draws", el("h2", {}, "Tirage au sort"),
+      message ? el("div", { class: "message", role: "status" }, ...[].concat(message).map((t) => el("p", {}, ...[].concat(t)))) : null,
+      x ? balancePart(x) : null,
+      el("section", { class: "new" }, el("h3", {}, x ? "Un autre tirage" : "Nouveau tirage"),
+        all ? form : null,
+        el("p", { class: "note" }, all ? "Parmi les " + many(all.length, "fonction atteinte", "fonctions atteintes") + " depuis " + entries.map((u) => F[u].q).join(", ") + ", " + many(all.reduce((s, f) => s + f.lines, 0), "ligne") + " de code. Tirer des lignes, c'est lire la fonction de chacune : les longues sortent plus souvent."
+          : "On ne peut tirer que quand tout le projet est lu."),
+        el("p", { class: "note" }, "Tous les tirages sont gardés, même abandonnés."),
+        el("details", {}, el("summary", {}, "Rejouer un tirage"), el("p", { class: "note" }, "La ligne qui est à la fin d'un bilan exporté fait lire les mêmes fonctions."), again)),
+      ...(draws.length > 1 || (draws.length && !x) ? allBalances() : []));
+    $("panel").scrollTop = message ? 0 : at;
+  }
+  // For tests: the draws, as they are computed, and what is drawn from.
+  const drawsNow = () => ({ list: draws.map((x) => ({ uid: x.v.uid, of: x.v.of, n: x.v.n, seed: x.v.seed, commit: x.v.commit, digest: x.v.digest, size: x.v.size, rank: x.rank, here: x.here, closed: !!x.v.closed, replayed: x.v.replayed, other: x.v.other, page: x.v.page,
+    drawn: x.list.map((r) => ({ id: r.f.id, q: r.f.q, lines: r.f.lines, times: r.f.times, state: r.state, says: r.says, older: r.older, ms: r.ms, said: r.said, marks: r.marks })) })), followed: followed && followed.v.uid, timed: timed && timed.id });
   survey();
 
   // For tests and for the console.
@@ -2898,7 +3122,7 @@
   window.table = {
     snapshot, stack, openStack, zoom: (z) => { if (z !== undefined) setZoom(z); return zoom; },
     // The annotations as they are here, once those written are kept; the bar, the lines chosen.
-    notes: notesNow, noted: () => writing, bar: () => bar && { mode: bar.mode, text: bar.text }, picked, print: (u) => printOf(u === undefined ? top().fn : u),
+    notes: notesNow, draws: drawsNow, population: () => population().map(({ id, lines }) => ({ id, lines })), draw: drawNow, noted: () => writing, bar: () => bar && { mode: bar.mode, text: bar.text }, picked, print: (u) => printOf(u === undefined ? top().fn : u),
     // Of every unit: its identifier, the name an address gives it, and the units that this name means.
     ids: () => ids.slice(), nameOf: nameOfUnit, named: unitsNamed,
     next, out, back, forward, enter, play, stop,
@@ -3119,6 +3343,7 @@
     // The table closed: nothing of it is left on the page.
     close() {
       stop();
+      pauseTime();
       over.abort();
       watching.forEach((o) => o.disconnect());
       if (searching) closeSearch();

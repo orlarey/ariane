@@ -120,6 +120,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .card .title .said-of:empty { display: none; }
 .card .title .chip { border: 1px solid currentColor; border-radius: 9px; padding: 0 calc(0.45rem * var(--z)); font-size: calc(0.72rem * var(--z)); background: #fff; }
 .k1 { color: var(--k1); } .k2 { color: var(--k2); } .k3 { color: var(--k3); } .k4 { color: var(--k4); } .k5 { color: var(--k5); }
+.card .title .chip.drawn { color: #7a4b00; background: #fff8e8; }
 .card .title .chip.again { color: var(--again); background: #fff3dc; }
 .again { color: var(--again); }
 .card .title .walked { flex: none; color: #2e7d32; font-size: calc(0.72rem * var(--z)); }
@@ -307,14 +308,34 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 .overlay td { padding: 0.1rem 0.9rem 0.1rem 0; vertical-align: top; }
 .overlay kbd { white-space: nowrap; font: 0.78rem ui-monospace, Menlo, Consolas, monospace; background: #f1f1f5; border: 1px solid #d4d4db; border-radius: 4px; padding: 0 0.3rem; }
 /* the list of the annotations */
-#panel[data-name="notes"] { width: 50rem; }
-#panel[data-name="notes"] ol { list-style: none; padding: 0; margin: 0.2rem 0 0.4rem; }
-#panel[data-name="notes"] li .name { font-weight: 600; overflow-wrap: anywhere; }
-#panel[data-name="notes"] li .why { font-family: inherit; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+#panel[data-name="notes"], #panel[data-name="draws"] { width: 50rem; }
+#panel:not([data-name="help"]) ol { list-style: none; padding: 0; margin: 0.2rem 0 0.4rem; }
+#panel:not([data-name="help"]) li .name { font-weight: 600; overflow-wrap: anywhere; }
+#panel:not([data-name="help"]) li .why { font-family: inherit; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 #panel[data-name="notes"] li code { display: block; white-space: pre-wrap; font: 0.76rem ui-monospace, Menlo, Consolas, monospace; color: #555; }
-#panel[data-name="notes"] li.gone { cursor: default; }
+#panel:not([data-name="help"]) li.gone { cursor: default; }
 #panel[data-name="notes"] li button { margin-top: 0.2rem; padding: 0.1rem 0.6rem; }
 #panel[data-name="notes"] summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; margin-top: 0.6rem; }
+/* the draws, and their balances */
+#panel[data-name="draws"] summary { cursor: pointer; font-size: 0.9rem; margin-top: 0.4rem; }
+#panel[data-name="draws"] h3 { font-size: 0.95rem; margin: 0.7rem 0 0.2rem; }
+#panel[data-name="draws"] p { margin: 0.2rem 0; }
+#panel[data-name="draws"] input[type="number"] { font: inherit; width: 5rem; padding: 0.15rem 0.3rem; }
+#panel[data-name="draws"] select, #panel[data-name="draws"] form button { font: inherit; }
+#panel[data-name="draws"] details form { display: flex; gap: 0.5rem; }
+#panel .balance table { margin: 0.4rem 0; }
+#panel .balance td { font-variant-numeric: tabular-nums; }
+#panel .balance td:last-child, #panel .balance .again { font-weight: 600; }
+#panel .balance .buttons { align-items: baseline; }
+#panel .balance li { display: flex; align-items: baseline; gap: 0.5rem; }
+#panel .balance li .rank { color: var(--muted); min-width: 1.6rem; text-align: right; font-variant-numeric: tabular-nums; }
+#panel .balance li .why { flex: 1; }
+#panel .balance li b { font-size: 0.8rem; white-space: nowrap; }
+#panel .balance li .time { font: inherit; font-size: 0.8rem; border: 0; margin: 0; padding: 0; background: none; color: var(--muted); text-decoration: underline dotted; cursor: pointer; white-space: nowrap; }
+#panel .balances tr[data-draw] { cursor: pointer; }
+#panel .balances tr[data-draw]:hover, #panel .balances tr.selected { background: var(--cursor); }
+#panel .balances .why { font-family: inherit; font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+#panel .balances td, #panel .balances th { padding: 0.15rem 0.7rem 0.15rem 0.2rem; }
 #panel .message { background: #eef6ee; border-radius: 6px; padding: 0.3rem 0.6rem; }
 #panel .message p { margin: 0.1rem 0; overflow-wrap: anywhere; }
 #panel .batches p { margin: 0.25rem 0; }

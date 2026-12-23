@@ -522,12 +522,12 @@ async function empty(message = "", text = "") {
 
   const list = recents(), ready = await known();
   const row = (r) => {
-    // The annotations cannot be made again: how many go with the project is said first, and they can be saved.
+    // The annotations and the draws cannot be made again: how many go with the project is said first, and they can be saved.
     const gone = el("button", { type: "button", class: "forget", title: "effacer ce projet de ce navigateur", "aria-label": "effacer " + r.name, onclick: async () => {
-      const n = gone.dataset.sure ? 0 : await notes.adopt(r.project).then(() => notes.count(r.project)).catch(() => null);      // null: not known, so asked
-      if (n === 0) { forget(r).then(() => empty()); return; }
+      const n = gone.dataset.sure ? [0, 0] : await notes.adopt(r.project).then(async () => [await notes.count(r.project), (await notes.load(r.project, "draws")).length]).catch(() => null);      // null: not known, so asked
+      if (n && !n[0] && !n[1]) { forget(r).then(() => empty()); return; }
       gone.dataset.sure = "1";
-      gone.textContent = "effacer aussi ses " + (n === null ? "annotations" : many(n, "annotation")) + " ?";
+      gone.textContent = "effacer aussi " + (n === null ? "ses annotations" : [n[0] && (n[0] > 1 ? "ses " + n[0] + " annotations" : "son annotation"), n[1] && (n[1] > 1 ? "ses " + n[1] + " tirages" : "son tirage")].filter(Boolean).join(" et ")) + " ?";
       gone.before(el("button", { type: "button", class: "forget", onclick: () => saveNotes(r) }, "les sauvegarder"));
     } }, "✕");
     const last = r.repo ? el("a", { href: address.write({ repo: r.repo, ref: r.ref || "", settings: r.settings, at: [] }) }, "dernière version") : null;
@@ -562,9 +562,9 @@ async function forget(r) {
   await notes.forget(r.project);
   await store.forget(r.project);
 }
-// Its annotations, in a file that the list of the annotations (L) reads again.
+// Its annotations and its draws, in a file that the list of the annotations (L) reads again.
 async function saveNotes(r) {
-  const all = await notes.load(r.project), a = el("a", { href: URL.createObjectURL(new Blob([ArianeNotes.backup(all)], { type: "application/json" })), download: "annotations-" + r.name.replace(/[^\p{L}\p{N}.-]+/gu, "-") + ".json" });
+  const [all, draws] = await Promise.all([notes.load(r.project), notes.load(r.project, "draws")]), a = el("a", { href: URL.createObjectURL(new Blob([ArianeNotes.backup(all, draws)], { type: "application/json" })), download: "annotations-" + r.name.replace(/[^\p{L}\p{N}.-]+/gu, "-") + ".json" });
   document.body.append(a);
   a.click();
   a.remove();

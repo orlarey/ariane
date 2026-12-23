@@ -46,7 +46,9 @@ ne fait relire que ce qui a changé. Le compilateur Faust entier : première car
 En lisant, on annote : C et un chiffre disent qu'un commentaire n'est pas clair, que le code ne l'est pas, que
 les deux se contredisent, qu'on a compris ou non. Dans une version suivante, chaque annotation dont le texte a
 changé est à revoir. Les demandes partent en quatre lots, chacun avec sa consigne, et reviennent avec les réponses
-d'une session, à relire. Voir la [spécification](specification/RELIRE-LE-CODE.md) ; le tirage au sort reste à faire.
+d'une session, à relire. T tire des fonctions au sort parmi toutes celles
+que le programme atteint, les fait lire l'une après l'autre, et dit ce que cette lecture permet d'affirmer des autres.
+Voir la [spécification](specification/RELIRE-LE-CODE.md).
 
 Il reste, pour l'étape 1 de la spécification de l'application : les modèles prêts et l'action qui les refait, et la mise
 en ligne. L'application n'a été essayée que dans Chromium.
@@ -169,14 +171,14 @@ extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
                  infrastructure.txt, faust-targets.cmake
 reader/          le lecteur C++ de la page : reader.cpp (les règles), build.sh, headers.py, read.mjs (dans Node)
 web/             l'application : index.html, ariane.css, table.js (la table à cartes), notes.js (les
-                 annotations), app.js et ses modules
+                 annotations), draw.js (le tirage au sort), app.js et ses modules
                  (address, github, store, project), projets.json ; README.md
 web/cxx/         le lecteur construit, les en-têtes de Linux, et ce qui les fait lire un projet :
                  commands.js, read.js, worker.js, unit.js, merge.js, model.js ; PROVENANCE.md
 maquettes/       deroule/ : l'ancienne page, le déroulé en rangs et les phases de -time
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
-                 liens.py (la systématicité des liens) ; notes.js et prints.py (les annotations) ; app.js (l'application), pile.js (la table),
+                 liens.py (la systématicité des liens) ; notes.js et prints.py (les annotations) ; draw.js et draw.py (le tirage au sort) ; app.js (l'application), pile.js (la table),
                  navigation.js (l'ancienne page) ; pour le lecteur de la page, test_reader.py et
                  commands.mjs (petits projets), reader.py (les mêmes faits que codeindex.py),
                  model.py (le même modèle que codemodel.py), guessed.py (les commandes devinées),
@@ -191,6 +193,14 @@ python3 -m unittest discover -s tests
 
 ```bash
 node tests/notes.js
+```
+
+```bash
+node tests/draw.js
+```
+
+```bash
+python3 tests/draw.py ariane-code.json
 ```
 
 ```bash

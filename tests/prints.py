@@ -21,8 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OPERATORS = {"<=>", "<<=", "<<", "...", "->*", "->", "::", "++", "--", "&&", "||", ".*", "##", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "!=", "<=", "=="}
 
 
-def scan(s):
-    """The lexemes of a text, and its comments: one character after the other."""
+def scan(s, spans=None):
+    """The lexemes of a text, and its comments: one character after the other. spans: a list that takes where each lexeme is."""
     code, comments, i, n = [], [], 0, len(s)
     fresh, directive = True, False
     while i < n:
@@ -88,6 +88,8 @@ def scan(s):
             directive = True
         fresh = False
         code.append(s[start:i])
+        if spans is not None:
+            spans.append((start, i))
     return code, comments
 
 
@@ -173,4 +175,5 @@ def main():
     sys.exit(1 if failures else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

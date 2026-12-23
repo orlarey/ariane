@@ -19,6 +19,7 @@
   <span id="tablebar" hidden><span id="tablecount"></span> <button id="tidy" type="button" class="switch" title="une seule pile de nouveau (R)">ranger</button></span>
   <span id="playstate" hidden></span>
   <span id="tools" hidden>
+    <button id="draw" type="button" title="les fonctions tirées au sort, et le bilan (T) ; N : la suivante" hidden></button>
     <button id="bubbles" type="button" class="switch" title="les commentaires dans le code, ou à part, dans des bulles (B)"></button>
     <button id="find" type="button" title="chercher un nom, et ouvrir le chemin qui y mène (/)">Chercher</button>
     <button id="share" type="button" title="copier l'adresse de cette page : elle montrera la même pile" hidden>Partager</button>
@@ -58,6 +59,7 @@
     <tr><td><kbd>C</kbd> puis <kbd>↑</kbd></td><td>choisir une annotation de la carte ; <kbd>Entrée</kbd> : la compléter, la fermer, la rouvrir, faire corriger</td></tr>
     <tr><td><kbd>N</kbd> <kbd>Maj N</kbd></td><td>l'annotation en attente suivante, précédente</td></tr>
     <tr><td><kbd>L</kbd></td><td>la liste des annotations, leur export pour une session, leur sauvegarde ; un fichier de réponses déposé sur la page y revient</td></tr>
+    <tr><td><kbd>T</kbd></td><td>tirer des fonctions au sort, et le bilan de leur lecture ; tant qu'un tirage est en cours, <kbd>N</kbd> mène à la fonction suivante, et <kbd>C</kbd> puis 6 la passe</td></tr>
     <tr><th colspan="2">La table</th></tr>
     <tr><td>clic sur une carte</td><td>la mettre au front</td></tr>
     <tr><td>glisser une bande</td><td>déplacer la carte ; avec Maj, toute sa pile ; la ramener sur sa pile l'y remet</td></tr>
@@ -69,6 +71,7 @@
 </template>
 <script type="application/json" id="embedded">null</script>
 <script src="notes.js"></script>
+<script src="draw.js"></script>
 <script src="table.js"></script>
 <script type="module" src="app.js"></script>
 </body>

@@ -159,6 +159,7 @@ un clic sur un numéro, ou glisser dans la marge des numéros	choisit des lignes
 C puis ↑ ou ↓	choisit une annotation déjà posée sur cette carte ; Entrée propose d'y ajouter une note, de la dire toujours vraie, de la fermer, de la rouvrir, de faire corriger le défaut conclu ou de la retirer
 N et Maj+N	l'annotation suivante ou précédente de la liste en cours : à relire, puis à revoir, puis ouvertes ; C puis ↑ choisit d'abord celle où N a mené
 L	la liste des annotations
+T	le tirage au sort
 ```
 
 C ouvre une barre posée sur le bas de la carte, sans rien déplacer : les cinq genres et leur chiffre. Un chiffre choisit et referme. Si l'on tape autre chose qu'un chiffre, c'est la note qui commence ; dans une note, les chiffres sont du texte. Un clic ailleurs referme la barre sans perdre la note commencée.
@@ -171,7 +172,7 @@ Ce que la carte montre :
 - dans la marge, un trait à côté des lignes annotées, de la couleur du genre ;
 - au survol de l'un ou de l'autre, ou quand N y a mené, la note, et la réponse s'il y en a une.
 
-La liste en cours, que N et Maj+N parcourent, est la dernière ouverte : les annotations, un tirage, ou les changements depuis la dernière visite.
+N et Maj+N parcourent les annotations en attente. Tant qu'un tirage est en cours, ils parcourent ce tirage, et l'en-tête le dit ; suspendre ou clore le tirage les rend aux annotations.
 
 La liste des annotations (L) range les demandes par état, dans l'ordre du déroulé : à relire, à revoir, ouvertes, sans objet ; puis, repliées, les fonctions comprises et les demandes fermées. ↑ ↓ et Entrée, ou un clic, mènent à la carte. Elle dit aussi combien de fonctions atteintes sont comprises, sur combien.
 
@@ -355,7 +356,7 @@ On ne choisit pas au hasard quand on choisit soi-même : on va vers ce qu'on con
 La **population** d'une page est l'ensemble des fonctions atteintes depuis ses points de départ, hors infrastructure, dans la version ouverte, avec ses réglages.
 :::
 
-Pour Faust depuis `main`, ce sont 4 494 fonctions et 77 405 lignes de code. En partant de `compileOCPP`, 3 100 fonctions. Un tirage n'est possible que quand tout le projet est lu : avant, la population n'est pas connue.
+Pour Faust depuis `main`, ce sont 4 494 fonctions et 77 506 lignes de code. En partant de `compileOCPP`, 3 100 fonctions et 46 729 lignes. Une ligne de code porte autre chose que des blancs et du commentaire. Un tirage n'est possible que quand tout le projet est lu : avant, la population n'est pas connue.
 
 On peut tirer dans une partie de la population :
 
@@ -366,13 +367,18 @@ Le bilan ne parle alors que de cette partie, et la nomme.
 
 ## Tirer
 
-Le lecteur choisit le nombre N de fonctions, puis tire. La page prend une **graine** s de 64 bits au générateur aléatoire du navigateur, et range la population :
+Le lecteur ouvre le tirage (T), choisit le nombre N de fonctions, puis tire. La page prend une **graine** s de 64 bits au générateur aléatoire du navigateur, et range la population :
 
 ```math
 \text{rang}_s(f) = \text{SHA-256}\,(s \mathbin{\Vert} \text{commit} \mathbin{\Vert} \text{identifiant}(f))
 ```
 
-Les N fonctions de plus petit rang sont tirées, dans cet ordre. Trois lignes suffisent pour refaire ce calcul dans n'importe quel langage.
+Les N fonctions de plus petit rang sont tirées, dans cet ordre. Pour que ce calcul se refasse ailleurs, ce qui est condensé est un texte en UTF-8 : la graine en 16 chiffres hexadécimaux minuscules, puis la version telle que la page la montre (pour un dépôt, les dix premiers chiffres du commit), puis l'identifiant de la fonction, celui de clang, sans rien entre eux. Deux lignes suffisent en Python :
+
+```text
+rang = lambda f: hashlib.sha256((graine + commit + f).encode()).hexdigest()
+tirage = sorted(population, key=rang)[:N]
+```
 
 ::: proposition
 Toutes les parties de N fonctions ont la même chance d'être tirées. Le même commit, la même population et la même graine donnent le même tirage, quel que soit l'ordre où les fonctions sont lues.
@@ -389,35 +395,71 @@ Tous les tirages sont gardés
 :   avec leur graine, leur date, leur population et leur bilan, même abandonnés. La page dit « troisième tirage sur ce commit ». Sans cela, on pourrait retirer jusqu'à obtenir une liste commode. Ce registre aide un lecteur de bonne foi ; il ne prouve rien à un tiers, puisqu'il est dans son navigateur.
 
 Rejouer
-:   Le bilan exporté donne le projet, le commit, les réglages, la graine, N et le condensé de la population. Un autre lecteur peut coller cette ligne et lire les mêmes fonctions. Le tirage est alors dit « rejoué », et la page signale une population différente.
+:   Le bilan exporté finit par une ligne, que la page sait aussi copier. Elle donne le projet, le commit, ce qu'on tire, N, la graine, la taille de la population, son condensat, et l'adresse de la version avec ses réglages. Un autre lecteur la colle et lit les mêmes fonctions. Le tirage est alors dit « rejoué ». Si la population est différente, la page le signale ; si le projet ou la version ne sont pas ceux qui sont ouverts, elle ne tire pas et mène à la bonne version.
+
+Voici celle d'un tirage dans Faust depuis `main` :
+
+```text
+ariane-tirage/1 projet=github%3Agrame-cncm%2Ffaust commit=06377aec30
+  de=fonctions n=30 graine=7c1e09a4d2b85f36 population=4494
+  condensat=782c8036ba449f6b
+  page=%3Frepo%3Dgrame-cncm%2Ffaust%26ref%3D06377aec30
+```
+
+La page l'écrit d'un seul tenant ; coupée comme ici, elle se lit aussi. Le condensat de la population est fait des 16 premiers chiffres du SHA-256 de ses identifiants, rangés, un par ligne ; quand on tire des lignes, chacun est suivi d'une tabulation et de son nombre de lignes de code.
 
 Un dossier du disque n'a pas de commit : l'empreinte de ses fichiers en tient lieu.
 
+Un tirage est gardé comme une annotation : une suite d'événements, dont on calcule l'état, et deux copies se réunissent sans rien perdre.
+
+```adt
+Tirage     ::= Tirage(cle, projet, Evenement*)
+Evenement  ::= Tirer(Quoi, n, graine, commit, departs, page, Population, Tiree*)
+             | Passer(fonction)
+             | Temps(fonction, duree)               (* mesuré : s'ajoute *)
+             | Compter(fonction, duree)             (* dit par le lecteur : remplace *)
+             | Clore
+Quoi       ::= Fonctions | Lignes
+Population ::= Population(fonctions, lignes, condensat)
+Tiree      ::= Tiree(Ancre, lignes, fois)
+```
+
+Ce qu'on a trouvé n'y est pas : cela se lit dans les annotations. Les fonctions tirées y sont, avec les empreintes de leur texte, pour qu'un bilan se relise sans rouvrir la version.
+
 ## Lire un tirage
 
-L'en-tête dit « Tirage : 7 sur 30 ». N ouvre la fonction suivante, par le plus court chemin depuis le départ, comme la recherche : on la voit avec ce qui l'appelle. On lit, on ouvre ce qu'on veut, on annote avec les mêmes touches.
+L'en-tête dit « Tirage : 7 sur 30 », et la bande de la carte « tirage 7 · à lire ». N ouvre la première fonction qui reste à lire, par le plus court chemin depuis le départ, comme la recherche : on la voit avec ce qui l'appelle. On lit, on ouvre ce qu'on veut, on annote avec les mêmes touches ; C puis 6 passe la fonction. Tant qu'elle n'a pas de verdict et n'est pas passée, N y ramène. Quand il n'en reste plus, N montre le bilan.
 
 - Une fonction est **lue** quand elle a reçu un verdict pendant ce tirage. Un verdict plus ancien est montré, mais ne compte pas.
 - Une fonction peut être **passée**. Elle n'est pas remplacée, et le bilan la compte.
-- On lit dans l'ordre du tirage. On peut revenir sur une fonction passée tant que le tirage n'est pas clos.
+- On lit dans l'ordre du tirage : le panneau ne nomme pas celles qui viennent. On peut revenir sur une fonction passée (Maj+N, ou le panneau) tant que le tirage n'est pas clos.
+- On suspend un tirage et on le reprend. Il n'est suivi que dans la version où il a été tiré.
 - On clôt un tirage quand on veut ; les fonctions qui restent sont comptées comme passées.
 - N ne change pas en cours de route. Continuer « jusqu'à trouver quelque chose » fausserait le bilan ; pour en lire plus, on fait un autre tirage.
 
-**Le temps passé** est mesuré, de l'ouverture de la fonction au verdict, y compris dans les cartes ouvertes depuis elle. Il s'arrête quand la page est cachée, et après deux minutes sans un geste. Le lecteur peut le corriger ; le bilan dit alors « corrigé ».
+**Le temps passé** est mesuré, de l'ouverture de la fonction au verdict, quelles que soient les cartes ouvertes entre-temps. Il s'arrête quand la page est cachée, et après deux minutes sans un geste. Le lecteur peut le corriger ; le bilan dit alors « corrigé ».
 
 ## Le bilan
 
-Pour chaque fonction tirée, le bilan se lit dans les annotations posées pendant le tirage :
+Pour chaque fonction tirée, le bilan se lit dans les annotations :
 
 ```tsv
 critère	en défaut	inconnu
 commentaire clair	une remarque commentaire	passée
 code clair	une remarque code	passée
 code conforme	une remarque désaccord	passée, ou pas compris sans désaccord
-défaut confirmé	un désaccord instruit, « le code » pour conclusion, accepté par le lecteur	passée, pas compris, ou désaccord pas encore instruit
+défaut confirmé	un désaccord ou un « pas compris » instruit, avec « le code » pour conclusion, que le lecteur a acceptée	passée, ou instruction pas encore finie
 ```
 
-Le dernier critère se remplit après coup, quand le lot « à instruire » revient. Un soupçon n'est pas un défaut : les deux nombres sont donnés.
+Toutes les annotations de la fonction ne comptent pas :
+
+- le verdict compte s'il a été donné pendant le tirage ;
+- une remarque compte si elle a été posée pendant le tirage, ou si elle était encore ouverte quand on a tiré ;
+- l'un et l'autre doivent porter sur le texte tiré, et non sur celui d'une autre version ;
+- une remarque retirée, ou fermée sans avoir eu de réponse, ne compte pas : le lecteur l'a reprise. Fermée après une réponse, elle compte : ce qu'elle disait était là ;
+- le lecteur accepte une conclusion en fermant l'annotation, ou en faisant corriger le défaut. Si la correction est refusée et qu'il ferme, ce n'est pas un défaut.
+
+Le dernier critère se remplit après coup, même après la clôture, quand le lot « à instruire » revient. Un soupçon n'est pas un défaut : les deux nombres sont donnés.
 
 Soient M la taille de la population, n le nombre de fonctions tirées, x le nombre de celles qui sont en défaut et u celui des inconnues. Le bilan donne x sur n, et un intervalle pour la part K / M des fonctions de la population qui seraient en défaut si on les lisait toutes. X suit la loi hypergéométrique, puisqu'on tire sans remise :
 
@@ -440,7 +482,7 @@ grame-cncm/faust 06377aec30, depuis main
 
 commentaire pas clair   9 sur 30, 3 inconnues   de 14 à 60 %
 code non conforme       2 sur 30, 5 inconnues   de 0,8 à 43 %
-défaut confirmé         1 sur 30, 5 inconnues   de 0,1 à 39 %
+défaut confirmé         1 sur 30, 5 inconnues   de 0,08 à 39 %
 ```
 
 Les bornes sont arrondies vers l'extérieur, et le nombre de lectures est toujours écrit avant elles. Sur Faust, quand on n'a trouvé **aucun** défaut et rien passé, voici ce qu'on peut affirmer :
@@ -465,7 +507,7 @@ Les bilans successifs s'affichent dans l'ordre, un par ligne. Deux tirages sur d
 
 À probabilité égale, on tire surtout de petites fonctions. Dans Faust, 40 % ont cinq lignes de code ou moins, et les 10 % les plus longues contiennent 54 % des lignes. Un tirage de fonctions voit donc peu les longues, où un défaut se cache mieux.
 
-En option, on tire N **lignes** de code, et on lit la fonction de chacune. Une fonction a alors autant de chances que de lignes. Le tirage se fait avec remise : la ligne numéro j est donnée par le condensé de la graine, du commit et de j. Une fonction tirée deux fois est lue une fois et comptée deux fois.
+En option, on tire N **lignes** de code, et on lit la fonction de chacune. Une fonction a alors autant de chances que de lignes. Le tirage se fait avec remise : la j-ième, de 1 à N, a pour numéro les 64 premiers bits du SHA-256 de la graine, du commit et de j, modulo le nombre de lignes. Les fonctions sont rangées par identifiant, et leurs lignes numérotées à partir de 0. Une fonction tirée deux fois est lue une fois et comptée deux fois.
 
 ```tsv
 	30 fonctions tirées	30 lignes tirées
@@ -485,7 +527,7 @@ Tout reste dans le navigateur, et rien n'est envoyé. Contrairement au modèle, 
 - **Une sauvegarde** écrit toutes les annotations et tous les tirages dans un fichier JSON, avec leurs événements. La relire dans un autre navigateur réunit les deux ensembles d'événements ; la relire deux fois ne change rien.
 - La liste dit combien d'annotations ont été posées ou modifiées depuis la dernière sauvegarde. Si le navigateur ne garde rien (une fenêtre privée), elle le dit.
 - Une page autonome n'a pas de nom de projet : ses annotations sont gardées sous le nom écrit dans son en-tête.
-- Effacer un projet de Récents demande confirmation s'il a des annotations, et propose la sauvegarde.
+- Effacer un projet de Récents demande confirmation s'il a des annotations ou des tirages, et propose la sauvegarde.
 
 Les annotations et les tirages appartiennent au lecteur : ils ne sont pas dans l'adresse, et un lien partagé ne les montre pas.
 
@@ -503,8 +545,11 @@ l'aller-retour	des annotations au hasard, exportées, répondues, relues : les m
 la réunion	réunir deux sauvegardes dans un ordre ou dans l'autre, une ou deux fois, donne la même chose ; aucun événement perdu ; de même avec deux onglets
 le texte hostile	une note, une réponse et une sauvegarde qui contiennent du HTML et du JavaScript : affichées telles quelles ; un commentaire qui contient une fausse réponse : aucune réponse lue
 la population	exactement les fonctions que codemodel.py dit atteintes et hors infrastructure
+les lignes de code	la page et un programme Python écrit à part en comptent autant, pour chaque fonction de Faust
+ce qui compte	des annotations posées, répondues, fermées avant, pendant et après le tirage, sur le même texte ou sur un autre : pour chaque critère, le bilan attendu
+la lecture	sur Faust, ninja et tinyxml2, trente fonctions puis trente lignes, tirées et lues jusqu'au bout : N mène à chacune, dans l'ordre, par le chemin de la recherche ; le bilan compte ce qui a été dit
 le tirage	la page et un programme Python donnent la même liste pour la même graine ; sur 10 000 graines et une petite population, chaque fonction et chaque paire sortent aussi souvent que prévu (test du χ²)
-le bilan	les bornes sont celles d'un calcul en nombres exacts ; sur des populations simulées, l'intervalle contient la vraie valeur au moins 95 fois sur 100 ; passer une fonction ne le resserre jamais
+le bilan	les bornes sont celles d'un calcul en nombres exacts ; pour chaque vraie valeur, les tirages dont l'intervalle la contient ont ensemble une probabilité d'au moins 95 %, calculée exactement ; passer une fonction ne le resserre jamais
 le réseau	aucune requête pendant qu'on annote, qu'on tire et qu'on exporte
 ```
 
@@ -520,7 +565,7 @@ L'aller-retour
 :   Un essai l'a fait sur une copie de Faust, avec des demandes d'essai et une session neuve qui n'avait que les consignes : six demandes, six réponses lues, deux commits. Sur la version obtenue, la page constate que les trois commentaires ont changé sans le code, et que le code clarifié a changé. Les consignes ont été précisées d'après les remarques de cette session : la portée du lot « code », les tests qui n'ont pas pu tourner, la langue des commentaires. Il reste à le refaire avec les demandes d'un vrai lecteur, et avec le lot « à corriger », ajouté après cet essai.
 
 Tirer au sort
-:   Le tirage de fonctions, la lecture suivie, le bilan ; puis le tirage de lignes. C'est fini quand un premier tirage de 30 fonctions de Faust a été lu jusqu'au bout. Les deux parties de population (code changé, code jamais exécuté) s'ajoutent quand ce dont elles dépendent existe.
+:   **Construit** (23 décembre 2026). Le tirage de fonctions, la lecture suivie, le bilan ; puis le tirage de lignes. C'est fini quand un premier tirage de 30 fonctions de Faust a été lu jusqu'au bout. Les juges l'ont fait, avec des verdicts pris au hasard : la mécanique va jusqu'au bout, mais ce n'est pas une lecture. Il reste à le faire avec un vrai lecteur. Les deux parties de population (code changé, code jamais exécuté) s'ajoutent quand ce dont elles dépendent existe.
 
 # Hors périmètre
 
