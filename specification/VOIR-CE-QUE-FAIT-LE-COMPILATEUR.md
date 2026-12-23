@@ -737,6 +737,9 @@ suivent le déplacement. Quand la recherche est ouverte, les flèches lui appart
 
 # Les commentaires à écrire
 
+*Cette boucle est étendue à toutes les annotations du lecteur par
+[RELIRE-LE-CODE](RELIRE-LE-CODE.md).*
+
 L'outil web n'utilise pas d'IA. Il montre ce qui manque, et les commentaires s'écrivent ailleurs :
 dans une session de Claude Code ou de VS Code, sur le dépôt du compilateur. Une liste fait le
 lien entre les deux. L'outil reste donc utilisable seul, sans session et sans IA.

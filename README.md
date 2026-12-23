@@ -16,6 +16,7 @@ Elles sont dans [`specification/`](specification/), au format markpage.
 | :--- | :--- |
 | [VOIR-CE-QUE-FAIT-LE-COMPILATEUR.md](specification/VOIR-CE-QUE-FAIT-LE-COMPILATEUR.md) | la spécification v0 : le déroulé, pourquoi et comment, les sources des faits, les vues, la navigation, les commentaires à écrire, les juges, le plan |
 | [L-APPLICATION-WEB.md](specification/L-APPLICATION-WEB.md) | la spécification v0 de l'application : Ariane à une adresse, pour explorer un projet C++, TypeScript ou JavaScript pris sur GitHub ou sur le disque ; les liens, la comparaison de deux versions, la sûreté, le plan |
+| [RELIRE-LE-CODE.md](specification/RELIRE-LE-CODE.md) | la spécification v0, pour discussion : annoter le code en le lisant, faire l'aller-retour avec une session, tirer au sort des points de contrôle et en faire le bilan |
 
 ## État
 

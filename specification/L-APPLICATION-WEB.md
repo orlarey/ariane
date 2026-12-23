@@ -449,8 +449,8 @@ langage	c++ ou typescript
 projet et version	le dépôt, la branche, le commit et sa date, ou le nom du dossier
 departs	la liste des points de départ, au lieu d'un seul
 modules	les fichiers et les scripts de page, avec leur texte replié
-empreinte du corps, pour chaque fonction	le condensé de son texte, sans commentaires ni espaces
-empreinte du commentaire, pour chaque fonction	le condensé de son commentaire
+empreinte du corps, pour chaque fonction	le condensé de ses lexèmes, sans les commentaires ni le nom de la fonction
+empreinte des commentaires, pour chaque fonction	le condensé de son commentaire et de ceux de son texte
 ecartes	les fichiers non lus, et pourquoi
 ```
 
@@ -470,7 +470,7 @@ Le plein écran
 :   un bouton, ou la touche F. Le navigateur se réserve Échap pour en sortir ; Retour arrière ferme donc aussi la carte au front, en plein écran comme ailleurs.
 
 Marquer
-:   C marque la carte au front : « il manque un commentaire », avec une note. L ouvre la liste, qu'on exporte en Markdown. Ces deux fonctions existent dans l'ancienne page ; elles passent sur la table, telles que la spécification de référence les décrit.
+:   C marque la carte au front : « il manque un commentaire », avec une note. L ouvre la liste, qu'on exporte en Markdown. Ces deux fonctions existent dans l'ancienne page ; elles passent sur la table, telles que la spécification de référence les décrit. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) les étend en annotations.
 
 La carte d'un module
 :   a le même aspect qu'une carte de fonction. Une ligne repliée porte le nom de ce qu'elle déclare, qui est un lien.
@@ -535,7 +535,7 @@ end
 
 Le code change plus vite qu'on ne le lit. L'application retient la version qu'on a marquée comme vue, et montre ce qui a changé depuis.
 
-Soient $V_1$ la version vue et $V_2$ la version ouverte. Pour une fonction f, h(f) est l'empreinte de son corps et c(f) celle de son commentaire. Une fonction est comparée à celle qui a le même identifiant.
+Soient $V_1$ la version vue et $V_2$ la version ouverte. Pour une fonction f, h(f) est l'empreinte de son corps et c(f) celle de ses commentaires, définies dans [RELIRE-LE-CODE](RELIRE-LE-CODE.md). Une fonction est comparée à celle qui a le même identifiant.
 
 ```math
 \text{état}(f) =
@@ -682,7 +682,7 @@ Les juges actuels restent, dont celui des liens en C++.
 
 # Le plan
 
-Chaque étape est mise en ligne et sert sans les suivantes.
+Chaque étape est mise en ligne et sert sans les suivantes. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) propose de placer les annotations et le tirage au sort entre l'étape 1 et l'étape 2 ; les empreintes de l'étape 3 y seraient faites.
 
 ## Étape 1 — L'application et le C++
 
