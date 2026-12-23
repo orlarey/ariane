@@ -30,6 +30,9 @@ language: fr
 - **Les liens** — une adresse pour chaque entité de chaque version.
 - **Depuis ma dernière visite** — comparer deux versions.
 - **Ce qui est gardé** — dans le navigateur, et nulle part ailleurs.
+  - **Le même commit** — le modèle est repris tel quel.
+  - **Un autre commit** — on ne relit que les unités touchées.
+  - **La réserve** — des morceaux retrouvés par leur contenu.
 - **La sûreté** — le texte d'un inconnu, les jetons des voisins.
 - **La mise en ligne** — l'adresse, le dépôt, la publication.
 - **Les juges** — chaque règle a le sien.
@@ -238,7 +241,7 @@ Le chargement est mesuré sur un serveur local ; il faut y ajouter la réception
 
 - **On montre d'abord ce qu'on lit.** Le fichier du point de départ est analysé le premier, et sa carte s'ouvre après quelques secondes. Les autres suivent, en commençant par ceux que la carte au front appelle. L'en-tête dit combien de fichiers restent à lire.
 - **On ne lit les en-têtes du C++ qu'une fois.** Le premier worker précompile ceux que le projet demande, pendant que les autres lisent déjà ; tous s'en servent ensuite. Faust passe ainsi de 3 min 33 s à 2 min 37 s au plus, et l'index est le même. Une unité qui a des erreurs avec eux est relue sans eux : c'est le texte du projet qui compte.
-- **On ne relit que ce qui a changé.** Le résultat est gardé par unité ; une unité est relue si son texte ou celui d'un de ses en-têtes a changé.
+- **On ne relit que ce qui a changé** depuis la dernière lecture, même quand c'est un autre commit. La règle est dans « Ce qui est gardé ».
 
 Le lecteur n'utilise pas la mémoire partagée entre workers : elle demande des en-têtes HTTP que GitHub Pages ne permet pas de choisir.
 
@@ -492,11 +495,64 @@ les projets récents, leurs réglages, leur dernière table	localStorage	jusqu'�
 les marques et leurs notes	localStorage	jusqu'à effacement, et dans la liste exportée
 les empreintes de la version vue	IndexedDB	jusqu'à la suivante
 les dossiers du disque retenus (Chrome, Edge)	IndexedDB	jusqu'à effacement ; le navigateur redemande l'accès
-les fichiers et les modèles reçus, par commit	Cache	les cinq derniers projets
+les modèles déjà calculés, par version	IndexedDB	les cinq dernières versions de chaque projet
+les réponses du lecteur C++, par morceaux	IndexedDB	tant qu'une unité gardée s'en sert
 un jeton de lecture pour un dépôt privé	localStorage	jusqu'à effacement
 ```
 
-Un commit ne change jamais. Un projet déjà ouvert se rouvre donc sans le réseau.
+La place ne manque pas : Chrome et Safari accordent à un site jusqu'à 60 % du disque, Firefox 10 % ou 10 Go. Mais ces données peuvent disparaître. Safari les efface après sept jours d'utilisation du navigateur sans visite du site. La page demande donc qu'elles soient conservées (`navigator.storage.persist()`), sans que ce soit garanti. Rien de ce qui est ici n'est nécessaire : ce qui manque est recalculé, sauf les marques, qu'on peut exporter.
+
+## Le même commit
+
+Un commit ne change jamais. Le modèle d'une version est gardé sous une clé qui dit tout ce dont il dépend : le projet, le commit, les réglages et la version du lecteur. Le même projet au même commit se rouvre donc sans rien relire, et sans le réseau.
+
+Un dossier du disque n'a pas de commit. Sa version est l'empreinte de l'ensemble de ses fichiers.
+
+## Un autre commit
+
+Le plan d'un commit antérieur sert au suivant, mais on ne lui applique pas de différences de texte. Un changement d'une ligne dans un en-tête peut modifier ce que désigne un nom ailleurs, et seul clang peut le dire. On relit donc les unités touchées, en entier, et on garde la réponse des autres.
+
+Reste à dire quand une unité est touchée. Une unité est lue par clang fichier après fichier, et ce qu'il y trouve ne dépend que de quatre choses : le texte de chaque fichier, l'endroit où mène chacun de ses `#include`, les options que ce texte nomme, et le lecteur lui-même.
+
+::: definition [Empreinte d'un fichier dans une version]
+L'**empreinte** $\varphi_V(f)$ d'un fichier f dans une version V est le condensé de trois choses : le condensé de son contenu, celui que git lui donne ; la liste de ses `#include`, chacun avec le fichier du projet auquel il mène dans V, ou aucun ; les options choisies que son texte nomme, avec leur valeur.
+:::
+
+::: definition [Unité intacte]
+Soit L(u) la liste des fichiers du projet que clang a lus pour l'unité u dans la version V, u comprise. L'unité u est **intacte** dans une version W si $\varphi_W(f) = \varphi_V(f)$ pour tout f de L(u), si sa langue et sa norme sont les mêmes, et si le lecteur est le même.
+:::
+
+::: proposition
+Le lecteur donne la même réponse pour une unité intacte.
+:::
+
+::: proof
+clang est déterministe : à textes et options égaux, il fait la même chose. Il commence par le fichier de u, qui est dans L(u). Tant qu'il n'a lu que des fichiers de L(u), dont l'empreinte n'a pas changé, il est dans le même état dans V et dans W, et le prochain `#include` mène au même fichier, qui est encore dans L(u), ou à un en-tête du système, fourni par le lecteur. Il lit donc les mêmes textes jusqu'au bout.
+:::
+
+La définition couvre les cas qu'une simple liste de fichiers modifiés oublierait : un en-tête ajouté qui en cache un autre du même nom, un dossier d'en-têtes devenu nécessaire, une option cochée. Cocher `OCPP_BUILD` ne fait relire que les unités dont un fichier le nomme.
+
+Les 195 derniers commits de Faust qui touchent `compiler/`, du 30 novembre au 16 décembre 2026, disent ce que cela économise :
+
+```tsv
+écart entre les deux versions	unités à relire sur 261, en médiane
+un commit	3 (22 en moyenne)
+5 commits	112
+20 commits, soit quatre jours	123
+150 commits	218
+```
+
+Ces nombres sont estimés avec les dépendances du dernier commit. Une règle plus fine ne vaut pas sa complication : ignorer les commentaires et les corps de fonctions modifiés dans les en-têtes ferait passer la moyenne de 22 à 19.
+
+## La réserve
+
+La réponse du lecteur pour une unité parle de tous les fichiers du projet qu'il a traversés. Celles de deux unités qui lisent le même en-tête disent de lui, le plus souvent, exactement la même chose. La réponse est donc découpée en **morceaux** : ce qu'une unité dit d'un fichier. Chaque morceau est rangé sous le condensé de son contenu, une seule fois. Pour chaque unité, on garde la liste des fichiers lus avec leur empreinte, et celle de ses morceaux.
+
+Pour Faust, les réponses entières pèsent 38 Mo compressés, les morceaux 4,5 Mo. Une nouvelle version n'ajoute que ses morceaux nouveaux.
+
+Il n'y a pas de commit de départ à choisir. Une unité est cherchée par ses empreintes, et non par sa parenté : revenir à une version ancienne, changer de branche, ou lire sur le disque ce qu'on a déjà lu sur GitHub réutilise tout ce qui est commun. Comme GitHub donne le condensé de chaque fichier avec la liste des fichiers, la page sait ce qui a changé avant de rien télécharger.
+
+TypeScript n'a pas besoin de tout cela : les projets mesurés se relisent en trois secondes.
 
 # La sûreté
 
@@ -524,6 +580,7 @@ Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23
 ```tsv
 règle	juge
 le lecteur C++	tests/reader.py : sur Faust, ninja et tinyxml2, il donne exactement les faits de l'extraction en Python, avec les mêmes commandes
+la relecture partielle	entre deux commits de Faust, l'index fait des réponses gardées et des unités relues est égal, fait pour fait, à celui d'une lecture complète ; de même après une option cochée, un en-tête ajouté qui en cache un autre, un fichier retiré
 les commandes devinées	tests/guessed.py : comparées à celles de CMake sur les mêmes projets, aucune unité oubliée, et moins de 1 % des noms perdus sans aucun réglage
 la lecture dans la page	tests/reader.js : dans Chromium, sous la politique de contenu de l'application, aucune unité perdue et aucune requête ailleurs
 les liens de TypeScript	pour chaque identificateur de chaque fichier, le service de langage de TypeScript (celui des éditeurs, « aller à la définition ») donne la même définition que le modèle ; l'écart est nul
@@ -548,7 +605,7 @@ Chaque étape est mise en ligne et sert sans les suivantes.
 
 - **D'abord le lecteur C++ en WebAssembly**, seul point incertain. C'est fait (23 décembre 2026) : il lit Faust, ninja et tinyxml2 dans la page, et ses juges passent.
 - La table à cartes devient la page de l'application : Ouvrir (récents, GitHub, dossier du disque, fichier de modèle), en-tête, aide, marques et liste, liens.
-- Les commandes devinées, la liste des options à cocher, la lecture à mesure.
+- Les commandes devinées, la liste des options à cocher, la lecture à mesure, la réserve et la relecture partielle.
 - Un modèle prêt pour Faust, et l'action qui le refait.
 - Les défauts trouvés par l'essai du 22 décembre : trois liens manquants dans ninja, un nom mal placé dans tinyxml2 (`XMLNode`), les scénarios de `tests/pile.js` qui cherchent des noms de Faust, `tests/navigation.js` et `tests/pile.js` trop lents sur ces modèles.
 - La politique de contenu, les juges du réseau et du texte hostile.
