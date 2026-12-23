@@ -11,8 +11,12 @@ du haut de ses phases jusqu'aux lignes de ses fonctions. La spécification de r�
 - **Ce qui est affiché est mesuré ou écrit dans le code.** Rien n'est inventé ni complété à la
   main : un fait sans source n'apparaît pas, et un manque est montré comme un manque.
 - **Une page statique** : pas de serveur, pas d'étape de construction, pas de bibliothèque
-  chargée d'ailleurs (pas de CDN). `extract/timetree.py --html` et `extract/codemodel.py --html`
-  en font une page autonome.
+  chargée d'ailleurs (pas de CDN). `web/` est l'application, servie telle quelle ;
+  `extract/codemodel.py --html` en fait une page autonome, et `extract/timetree.py --html` fait de
+  même de l'ancienne page (`maquettes/deroule/`).
+- **Le texte d'un projet n'entre dans la page que par `textContent`**, jamais par `innerHTML`, et la page
+  ne demande rien qu'à elle-même, `api.github.com` et `raw.githubusercontent.com` (la politique de contenu
+  de `web/index.html`).
 - **L'extraction** est en Python 3 : la bibliothèque standard pour lire `-time`, et libclang
   (llvm 18, `pip install clang==18.1.8`) pour lire le code. Rien n'est inféré au-delà de ce que
   clang résout ; ce qui compte comme infrastructure est une liste versionnée,
@@ -20,7 +24,10 @@ du haut de ses phases jusqu'aux lignes de ses fonctions. La spécification de r�
 - **Le lecteur C++ de la page** (`reader/`, `web/cxx/`) applique les mêmes règles que
   `extract/codeindex.py`. Une règle se change dans les deux à la fois, puis `reader/build.sh DOSSIER link`,
   et `tests/reader.py` ne doit trouver aucune différence. Le `.wasm` pèse 7,5 Mo dans l'historique à
-  chaque version : ne le committer qu'une fois les juges passés.
+  chaque version : ne le committer qu'une fois les juges passés. De même le modèle : `web/cxx/model.js`
+  et `extract/codemodel.py` changent ensemble, et `tests/model.py` ne doit trouver aucune différence.
+- **Ce qui change le résultat est dans l'adresse** (projet, commit, réglages, pile) ; ce qui appartient au
+  lecteur (zoom, plein écran, marques, autres piles) n'y est pas.
 - Les identifiants de pas sont des chemins de clés, jamais des numéros de ligne.
 
 ## Le code
@@ -39,11 +46,17 @@ Avant chaque commit qui touche le code :
 python3 -m unittest discover -s tests
 python3 extract/timetree.py --raw <campagne> --tag ocpp --out /tmp/model.json --html /tmp/ariane.html
 node tests/navigation.js /tmp/ariane.html
-python3 extract/codemodel.py --index <index.json> --root <faust> --out /tmp/code.json --html /tmp/ariane-code.html
+python3 extract/codemodel.py --index <index.json> --root <faust> --page maquettes/deroule/index.html --out /tmp/code.json --html /tmp/ariane-code.html
 node tests/navigation.js /tmp/ariane-code.html
-python3 extract/codemodel.py --index <index.json> --root <faust> --entry compileOCPP --page maquettes/pile/index.html --out /tmp/ocpp.json --html /tmp/pile.html
+node tests/app.js
+python3 extract/codemodel.py --index <index.json> --root <faust> --entry compileOCPP --out /tmp/ocpp.json --html /tmp/pile.html
 node tests/pile.js /tmp/pile.html
 ```
+
+`tests/navigation.js` ne sert que si l'ancienne page ou `extract/timetree.py` a changé ; `tests/app.js` et
+`tests/pile.js`, que si `web/` ou le modèle a changé. `tests/pile.js` passe aussi sur ninja et tinyxml2, qui
+ont montré des défauts que Faust cachait. Ses parties (`SCENES=search`, `beside`, `notes`, `others`, `0`) et
+celles de `tests/app.js` se lancent en même temps, trois ou quatre à la fois.
 
 Quand `reader/`, `web/cxx/` ou `extract/codeindex.py` a changé, les juges du lecteur en plus
 (`tests/reader.py`, `tests/reader.js`, `tests/guessed.py`, voir le README), sur ninja et tinyxml2 en

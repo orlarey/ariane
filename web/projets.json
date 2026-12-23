@@ -1,0 +1,3 @@
+[
+  {"repo": "grame-cncm/faust", "ref": "master-dev-efficiency", "name": "Le compilateur Faust", "settings": {"sources": ["compiler/"], "definitions": ["ASSEMBLYSCRIPT_BUILD", "CMAJOR_BUILD", "CODEBOX_BUILD", "CPP_BUILD", "CSHARP_BUILD", "C_BUILD", "DLANG_BUILD", "JAVA_BUILD", "JSFX_BUILD", "JULIA_BUILD", "LINEN_BUILD", "NNX_BUILD", "OCPP_BUILD", "RUST_BUILD", "SDF3_BUILD", "VHDL_BUILD", "WASM_BUILD"], "infrastructure": ["compiler/tlib/", "compiler/interval/", "compiler/DirectedGraph/", "compiler/errors/", "compiler/utils/", "compiler/signals/signals.", "compiler/boxes/boxes.", "compiler/generator/Text."]}}
+]

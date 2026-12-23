@@ -1,4 +1,4 @@
-// Ariane, maquette: the pile of cards.
+// Ariane: the table of cards.
 //
 // A simulated walk through the text of the compiler, as in a debugger that keeps
 // the whole picture. The program is a graph; the page is a table of cards, as
@@ -76,45 +76,29 @@
 // field to field; Enter opens the class of the type of the field. The automatic
 // walk never enters a declaration card, and stops on one.
 //
-// The model is inlined by extract/codemodel.py --page, or read from model.json
-// beside the page.
+// C marks the card at the front: a comment is missing here, with a note; L opens the
+// list of the marks, to export. F shows the page in full screen, where the browser
+// keeps Escape for itself: Backspace closes a card too. Ctrl (or Cmd) and + - 0, or a
+// pinch, make the table larger or smaller, not the header. The question mark opens
+// the help.
+//
+// ArianeTable.open(model, saved, hooks) shows a model and returns what drives it: its
+// state written out by the identifiers of what the cards show (so it can be read back
+// in another reading of the same project, as when more of it has been read), the pile
+// of the front as a list of names (what the address of the page says), and close,
+// which leaves the page empty. hooks: changed(), called when the table was drawn, and
+// key, under which the marks are kept. A standalone page has its model in the page
+// (#embedded, filled by extract/page.py).
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
 
-  // Read model.json beside the page, saying how much has come.
-  async function load(url) {
-    const r = await fetch(url);
-    if (!r.ok || !r.body) throw new Error(url + " : " + r.status);
-    const reader = r.body.getReader();
-    const chunks = [];
-    let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      got += value.length;
-      $("pile").textContent = "Chargement du modèle du code : " + (got / 1e6).toFixed(1) + " Mo";
-    }
-    return JSON.parse(await new Blob(chunks).text());
-  }
-
-  /* global ARIANE_EMBEDDED_MODEL */
-  const embedded = typeof ARIANE_EMBEDDED_MODEL !== "undefined" ? ARIANE_EMBEDDED_MODEL : null;
-  const boot = (saved) => {
-    if (embedded) start(embedded, saved);
-    else load("model.json").then((m) => start(m, saved))
-      .catch((e) => { $("pile").textContent = "Le modèle n'a pas pu être lu (" + e.message + ")."; });
-  };
-  const hot = window.claude && window.claude.hot;
-  if (hot && hot.ready) hot.ready(boot);
-  else boot((hot && hot.data) || {});
-
-  function start(M, saved) {
-  if (!M || !/^ariane-model\/[123]$/.test(M.format)) {
-    $("pile").textContent = "Cette maquette lit un modèle du code (ariane-model/1, /2 ou /3), inclus par extract/codemodel.py --page ou posé à côté d'elle (model.json).";
-    return;
-  }
+  function open(M, saved, hooks = {}) {
+  if (!M || !/^ariane-model\/[1234]$/.test(M.format) || !Array.isArray(M.functions) || !M.functions.length) throw new Error("ce n'est pas un modèle de code d'Ariane");
+  document.querySelector("main").hidden = $("tools").hidden = false;
+  // All that listens to the page or watches it stops when the table is closed.
+  const over = new AbortController(), listening = { signal: over.signal }, watching = [];
+  const watch = (f) => { const o = new ResizeObserver(f); watching.push(o); return o; };
   const F = M.functions;
   const C = M.classes || [];
   const FD = M.fields || [], V = M.variables || [];     // ariane-model/2 and /3: the data
@@ -156,6 +140,11 @@
   const isClass = (u) => u >= NF && D[u - NF].sort === "classe";
   const U = (u) => (u >= NF ? D[u - NF].rec : F[u]);
   const sortOf = (u) => (u >= NF ? D[u - NF].sort : "fonction");
+  // The identifier of a unit, the same in every reading of the same code (the one of clang, with ariane-model/4).
+  const ids = F.map((rec) => rec.u || rec.q).concat(D.map(({ sort, rec }) => rec.u || sort + " " + rec.q));
+  const unitById = new Map(ids.map((id, u) => [id, u]));
+  // Where the walk starts: one function, or several.
+  const entries = (M.source.entries || [M.source.entry]).filter((u) => F[u]);
   const shortName = (u) => (isData(u) ? U(u).q.split("::").pop() : F[u].n);
 
   // ---- the facts --------------------------------------------------------------------
@@ -266,7 +255,7 @@
       case 0: return "champ de " + C[FD[t].k].q + " : " + FD[t].t;
       case 1: return "variable globale : " + V[t].t;
       case 2: return "classe " + C[t].q;
-      case 3: return (F[t].o === 2 ? "fonction de l'infrastructure " : F[t].o === 1 ? "fonction hors de la tranche " : "fonction ") + F[t].q;
+      case 3: return (F[t].o === 2 ? "fonction de l'infrastructure " : F[t].o === 1 ? "fonction que le déroulé n'atteint pas " : "fonction ") + F[t].q;
       case 4: return "méthode de " + C[G[t].k].q + ", déclarée sans corps dans le projet";
       case 5: return "typedef " + T[t].q;
       case 6: return "énumération " + E[t].q;
@@ -333,7 +322,7 @@
   const lastStep = (fn) => Math.max(0, steps(fn).length - 1);
   const state = (frames, front) => Object.freeze({ frames: Object.freeze(frames), front });
 
-  let times = (() => { const entry = frame(M.source.entry, {}); return [state([entry], entry.id)]; })();
+  let times = (() => { const entry = frame(entries[0], {}); return [state([entry], entry.id)]; })();
   let now = 0;
   const cur = () => times[now];
   const byId = new WeakMap(), paths = new WeakMap();
@@ -367,50 +356,62 @@
   };
   const change = (S, f, front = S.front) => state(S.frames.map((g) => (g.id === f.id ? f : g)), front);
 
-  // The comments: in the code as written, or apart, in bubbles (the default).
-  let bubbles = saved && saved.bubbles !== undefined ? !!saved.bubbles : true;
-  // The cards kept across a reload of the page: for each, its function (or class),
-  // cursor, class, how it was reached, the rank of its parent, what opened it, the
-  // line read and the name marked on it.
-  function restore(rows, frontAt) {
-    const fs = [];
-    for (const [fn, savedCursor, dyn, sure, how, done, parentAt, viaK, savedLine, savedRef] of rows) {
-      const parent = parentAt === null || parentAt === undefined ? null : fs[parentAt];
-      if (!U(fn) || !U(fn).x || (parentAt !== null && parentAt !== undefined && !parent)) throw new Error("absent");
-      const cursor = Math.min(savedCursor, lastStep(fn));
-      const line = typeof savedLine === "number" && savedLine >= 0 && savedLine < U(fn).x.length ? savedLine : null;
-      const r = line !== null && typeof savedRef === "number" ? namesOf(fn)[savedRef] : null;
-      fs.push(frame(fn, { cursor, done: !!done && cursor === savedCursor, dyn, sure, how,
-                          parent: parent ? parent.id : null, via: parent ? viaAt(parent.fn, viaK) : null,
-                          line, ref: r && r.off === line ? savedRef : null }));
+  // The table written out, to be read back in another reading of the same code: what a card shows by its
+  // identifier, a call by its place in the text (stepKey), a name by its line and column. `whole`: with the
+  // time line; else the state of now, alone. The frames are written once: the states share them.
+  const stepKey = (fn, k) => {
+    const ss = steps(fn), key = (s) => s.l + ":" + (s.a ? s.a[1] : "") + ":" + s.n, mine = ss[k] && key(ss[k]);
+    return mine === undefined ? null : mine + ":" + ss.slice(0, k).filter((s) => key(s) === mine).length;
+  };
+  const stepOf = (fn, key) => steps(fn).findIndex((_, k) => stepKey(fn, k) === key);
+  const nameKey = (r) => r.off + ":" + r.col;
+  const nameAt = (fn, key) => namesOf(fn).find((r) => nameKey(r) === key) || null;
+  function snapshot(whole) {
+    const states = whole ? times : [cur()], rank = new Map(), rows = [];
+    const viaKey = (f, p) => (!f.via || !p ? null : isRef(f.via) ? "n" + nameKey(f.via) : "s" + stepKey(p.fn, steps(p.fn).indexOf(f.via)));
+    for (const S of states) for (const f of S.frames) {
+      if (rank.has(f)) continue;
+      rank.set(f, rows.length);
+      rows.push([f.id, ids[f.fn], f.cursor || f.done ? stepKey(f.fn, f.cursor) : null, f.done, f.dyn === null ? null : ids[classUnit(f.dyn)], f.sure, f.how, f.parent,
+        viaKey(f, f.parent === null ? null : get(f.parent, S)), f.line, f.ref === null ? null : nameKey(namesOf(f.fn)[f.ref]), f.instead]);
     }
-    if (!fs[frontAt]) throw new Error("absent");
-    return state(fs, fs[frontAt].id);
+    const there = reading && reading.p === cur() ? { i: reading.i, r: reading.r ? nameKey(reading.r) : null } : null;
+    return { version: 2, bubbles, depth: depthLimit, frames: rows, states: states.map((S) => [S.frames.map((f) => rank.get(f)), S.front]), now: whole ? now : 0, nextId,
+      reading: there, unfolded: [...unfolded], scrolls: [...cards.values()].map((c) => { const pre = c.el.querySelector("pre"); return [c.id, pre ? pre.scrollTop : 0, pre ? pre.scrollLeft : 0]; }),
+      table: { zoom, nextHeap, heaps: [...heaps].map(([id, h]) => [id, h]), of: [...heapOf], trail: trailBox } };
   }
-  let restored = false;
-  try {
-    if (saved && saved.tree && Array.isArray(saved.tree.frames) && saved.tree.frames.length) {
-      times = [restore(saved.tree.frames, saved.tree.front)];
-      restored = true;
-    } else if (saved && Array.isArray(saved.pile) && saved.pile.length) {     // a pile of calls, as kept before: one path
-      times = [restore(saved.pile.map((r, i) => r.slice(0, 6).concat(i ? [i - 1, saved.pile[i - 1][1]] : [null, null])),
-                       saved.pile.length - 1)];
-    }
-  } catch (e) { /* cards of another model: start afresh */ }
-  if (hot && hot.snapshot) {
-    hot.snapshot(() => {
-      const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
-      return {
-        tree: { front: rank.get(S.front), frames: S.frames.map((f) => [f.fn, f.cursor, f.dyn, f.sure, f.how, f.done,
-          f.parent === null ? null : rank.get(f.parent), f.parent === null ? null : viaRank(get(f.parent).fn, f.via), f.line, f.ref]) },
-        bubbles,
-        // The piles of the table: where each lies, its cards by their rank, from the bottom (-1 - rank
-        // for the place of a card out of it), and the pile it came out of.
-        table: { heaps: [...heaps].map(([id, h]) => [id, h.left, h.top, h.w, h.h, h.z,
-          h.order.filter((x) => rank.has(x)).map((x) => (heapOf.get(x) === id ? rank.get(x) : -1 - rank.get(x))), h.from]).filter((h) => h[6].length),
-                 trail: [trailBox.left, trailBox.top, trailBox.w, trailBox.z] },
-      };
+  // The states back, from what was written; an error when a card is of something the model does not have.
+  function readBack(kept) {
+    const frames = kept.frames.map(([id, unit, step, done, dyn, sure, how, parent, , line, ref, instead]) => {
+      const fn = unitById.get(unit);
+      if (fn === undefined || !U(fn).x) throw new Error("absent : " + unit);
+      const k = step === null ? 0 : stepOf(fn, step), d = dyn === null ? undefined : unitById.get(dyn), r = ref === null ? null : nameAt(fn, ref);
+      const inText = Number.isInteger(line) && line >= 0 && line < U(fn).x.length;
+      return { id, fn, cursor: Math.max(0, k), done: !!done && k >= 0, dyn: d === undefined ? null : d - classUnit(0), sure: !!sure, how: String(how), parent,
+        line: inText ? line : null, ref: inText && r && r.off === line ? r.i : null, instead, via: null };
     });
+    kept.states.forEach(([ranks]) => {
+      const byId = new Map(ranks.map((i) => [frames[i].id, frames[i]]));
+      for (const i of ranks) {
+        const f = frames[i], via = kept.frames[i][8], p = f.parent === null ? null : byId.get(f.parent);
+        if (f.parent !== null && !p) throw new Error("absent");
+        if (p && via) f.via = via[0] === "n" ? nameAt(p.fn, via.slice(1)) : steps(p.fn)[stepOf(p.fn, via.slice(1))] || null;
+      }
+    });
+    frames.forEach(Object.freeze);
+    const states = kept.states.map(([ranks, front]) => state(ranks.map((i) => frames[i]), front));
+    if (!states.length || states.some((S) => !S.frames.some((f) => f.id === S.front))) throw new Error("absent");
+    return states;
+  }
+  let bubbles = saved && saved.bubbles !== undefined ? !!saved.bubbles : true;       // the comments apart, in bubbles (the default), or in the code
+  let restored = false;
+  if (saved && saved.version === 2) {
+    try {
+      times = readBack(saved);
+      now = Math.min(Math.max(0, saved.now | 0), times.length - 1);
+      nextId = Math.max(saved.nextId | 0, ...times.flatMap((S) => S.frames.map((f) => f.id + 1)));
+      restored = true;
+    } catch (e) { /* cards of another code: start afresh */ }
   }
   // The line the reader is on in the card at the front, and the name marked there:
   // a view, kept apart from the walk; it starts on the line of the cursor and is
@@ -439,10 +440,10 @@
   // class of a method, opened by the search.
   function close(id) {
     const S = cur(), f = get(id);
-    if (!f || f.parent === null) { nudge(); return false; }
-    const gone = subtree(S, id);
-    const frames = S.frames.filter((g) => !gone.has(g.id));
+    const gone = f && subtree(S, id), frames = f && S.frames.filter((g) => !gone.has(g.id));
+    if (!f || !frames.length) { nudge(); return false; }
     if (!gone.has(S.front)) return commit(state(frames, S.front));
+    if (f.parent === null) return commit(state(frames, frames[frames.length - 1].id));     // opened from none: to the last card opened
     const p = get(f.parent), k = steps(p.fn).indexOf(f.via);
     const back = f.via === null ? p : isRef(f.via) ? with_(p, { line: f.via.off, ref: f.via.i })
       : with_(p, { cursor: k < 0 ? p.cursor : k, done: !isData(p.fn), line: null, ref: null });
@@ -514,7 +515,7 @@
       const out = [], first = U(u).l, stepAt = new Set();
       steps(u).forEach((s, k) => {
         const off = s.a ? s.a[0] : s.l - first, last = out[k - 1];
-        if (s.a) stepAt.add(s.a[0] + ":" + s.a[1]);
+        if (s.a) for (let c = 0; c < s.a[2]; c++) stepAt.add(s.a[0] + ":" + (s.a[1] + c));      // ~Node: the call, and not the class
         out.push({ off, col: s.a ? s.a[1] : last && last.off === off ? last.col : -1, k, r: null });
       });
       for (const r of namesOf(u)) {
@@ -855,7 +856,7 @@
         }
       }
     };
-    spread([[{ fn: M.source.entry, dyn: null, sure: false, far: 0, from: null, s: null }]]);
+    spread([entries.map((fn) => ({ fn, dyn: null, sure: false, far: 0, from: null, s: null }))]);
     spread(others);
     for (let far = 0; far < levels.length; far++) {
       for (const u of levels[far] || []) {
@@ -882,7 +883,7 @@
   // [{ u: the card, by: the step or the name that opens it; null for the entry, and
   // for the class of the method before it; other: a method that the class known does
   // not run }]; and where the last one is read (read), if it is not a card that
-  // Enter opens.
+  // Enter opens. What no way reaches opens alone.
   function wayTo(x) {
     const { called, named, at } = waysFromEntry();
     const toCard = (u) => {
@@ -898,24 +899,23 @@
     };
     // Written in the card of another: by its name, from the nearest text that names it.
     const n = x.key && at.get(x.key), other = n && n.u !== x.u;
-    const near = toCard(other ? n.u : x.u), cards = near && other ? near.concat([{ u: x.u, by: n.r }]) : near;
-    if (!cards) return { cards, read: null };
+    const near = toCard(other ? n.u : x.u), cards = !near ? [{ u: x.u, by: null }] : other ? near.concat([{ u: x.u, by: n.r }]) : near;
     const last = cards[cards.length - 1].by;
     if (!x.key) return { cards, read: cards.length === 1 || (last && !isRef(last)) ? null : readAt({ u: x.u, line: x.l }) };
     const [kind, target] = x.key.split(":").map(Number);
     return { cards, read: readAt(defOf({ kind, target }, x.u)) };
   }
-  // The cards of a way opened from the entry, in one move: each as Enter opens it,
+  // The cards of a way opened from its first one, in one move: each as Enter opens it,
   // or brought back if it is open from there already; the other cards stay open.
   // The last one at the front, read at the definition asked.
   function openWay({ cards: way, read }) {
     const S = cur();
-    if (!way) { nudge(); return false; }
-    let frames = S.frames.slice(), f = frames.find((g) => g.parent === null);
+    let frames = S.frames.slice(), f = frames.find((g) => g.parent === null && g.fn === way[0].u);
+    if (!f) { f = frame(way[0].u, {}); frames.push(f); }
     const put = (g) => { frames = frames.map((h) => (h.id === g.id ? g : h)); return g; };
     way.slice(1).forEach(({ u, by }) => {
       let extra;
-      if (by === null) extra = { line: 0, how: "la classe de " + F[f.fn].q };
+      if (by === null) extra = { line: isData(u) ? 0 : null, how: !isData(f.fn) && F[f.fn].k !== undefined && classUnit(F[f.fn].k) === u ? "la classe de " + F[f.fn].q : "ouverte par un lien" };
       else if (isRef(by)) {
         if (f.line !== by.off || f.ref !== by.i) f = put(with_(f, { line: by.off, ref: by.i }));
         extra = openedBy(by, defOf(by, f.fn), f.fn);
@@ -957,14 +957,15 @@
   // The panel: what is typed, the names found (SHOWN at most), the way to the one selected.
   const SHOWN = 60;
   let searching = null;            // { found, at: the one selected } while the panel is open
-  function openSearch() {
+  function openSearch(text = "") {
     stop();
     const input = el("input", { type: "text", spellcheck: "false", autocomplete: "off", "aria-label": "une partie du nom", placeholder: "une partie du nom, ou plusieurs" });
     $("search").replaceChildren(el("h2", {}, "Chercher un nom"), input, el("p", { class: "note" }), el("ol", {}), el("p", { class: "path" }));
     $("search").hidden = false;
     searching = { found: [], at: 0 };
     input.addEventListener("input", () => showFound(input.value));
-    showFound("");
+    input.value = text;
+    showFound(text);
     input.focus();
   }
   function closeSearch() { searching = null; $("search").hidden = true; $("search").replaceChildren(); }
@@ -972,14 +973,14 @@
     const found = find(text), box = $("search"), n = found.length;
     searching = { found: found.slice(0, SHOWN), at: 0 };
     box.querySelector(".note").textContent = !text.trim()
-      ? "Fonctions, classes, champs, types, constantes, macros, variables globales. Entrée ouvre les cartes du plus court chemin depuis " + F[M.source.entry].q + " ; Échap ferme."
+      ? "Fonctions, classes, champs, types, constantes, macros, variables globales. Entrée ouvre les cartes du plus court chemin depuis " + entries.map((u) => F[u].q).join(", ") + " ; Échap ferme."
       : n === 0 ? "Aucun nom du modèle ne contient « " + text.trim() + " »."
         : n + (n > 1 ? " noms" : " nom") + (n > SHOWN ? ", les " + SHOWN + " premiers" : "") + " : ↑ ↓ et Entrée, ou un clic.";
     box.querySelector("ol").replaceChildren(...searching.found.map((x, i) => {
       const way = wayTo(x).cards;
       return el("li", { onclick: () => takeFound(i) }, el("b", {}, x.name),
         el("span", { class: "sort" }, x.sort + (M.files && U(x.u).f !== undefined ? " · " + M.files[U(x.u).f] + ", l. " + x.l : "")),
-        el("span", { class: "cards" }, way ? way.length + (way.length > 1 ? " cartes" : " carte") : "aucun chemin"));
+        el("span", { class: "cards" }, way.length > 1 ? way.length + " cartes" : entries.includes(way[0].u) ? "1 carte" : "seule"));
     }));
     selectFound(0);
   }
@@ -996,6 +997,59 @@
     if (!x) { nudge(); return false; }
     closeSearch();
     return openWay(wayTo(x));
+  }
+
+  // ---- the pile of the front, as names: what the address of the page says ---------------------
+  // A unit is named by its qualified name when it has it alone, else with its file, else by its identifier.
+  let named = null;
+  function namesOfUnits() {
+    if (named) return named;
+    const all = new Map(), put = (name, u) => { const l = all.get(name); if (!l) all.set(name, [u]); else if (!l.includes(u)) l.push(u); };
+    for (let u = 0; u < NF + D.length; u++) { put(U(u).q, u); if (M.files) put(M.files[U(u).f] + "#" + U(u).q, u); }
+    return (named = all);
+  }
+  const alone = (name) => { const l = namesOfUnits().get(name); return !!l && l.length === 1; };
+  const nameOfUnit = (u) => { const q = U(u).q, there = M.files && M.files[U(u).f] + "#" + q; return alone(q) ? q : there && alone(there) ? there : ids[u]; };
+  // The units that a name of an address may mean: an identifier, a qualified name, or the end of one.
+  function unitsNamed(name) {
+    if (unitById.has(name)) return [unitById.get(name)];
+    const l = namesOfUnits().get(name);
+    if (l) return l;
+    const out = [];
+    for (let u = 0; u < NF + D.length; u++) if (U(u).q.endsWith("::" + name)) out.push(u);
+    return out;
+  }
+  const stack = () => pile().map((f) => nameOfUnit(f.fn));
+  // The pile of an address opened, on a table with nothing else: each card from the one before, by the first
+  // call that runs it, else by the first name that leads to it, else laid on it all the same. One name alone:
+  // by its shortest way from the entry. Returns what stopped it: { absent: name }, { several: name }, or null.
+  function openStack(list) {
+    const way = [];
+    let stopped = null;
+    for (const name of list) {
+      const us = unitsNamed(name), p = way.length ? way[way.length - 1].u : null;
+      const by = (u) => (p === null ? null : (!isData(p) && steps(p).find((s) => [].concat(s.t).includes(u))) || namesOf(p).find((r) => { const d = defOf(r, p); return d && d.u === u; }) || null);
+      const u = us.length === 1 ? us[0] : us.find((x) => by(x) !== null);
+      if (u === undefined) { stopped = us.length ? { several: name } : { absent: name }; break; }
+      way.push({ u, by: by(u) });
+    }
+    if (way.length) {
+      const to = list.length === 1 ? wayTo({ u: way[0].u, key: null, l: U(way[0].u).l }) : { cards: way, read: null };
+      const there = pile();
+      if (times.length === 1 && cur().frames.length === there.length && there.length === to.cards.length
+        && there.every((f, i) => f.fn === to.cards[i].u && (i === 0 || (f.via || null) === (to.cards[i].by || null)))) return stopped;      // it is the one shown
+      const f = frame(to.cards[0].u, {});
+      times = [state([f], f.id)];
+      now = 0;
+      heaps.clear();
+      heapOf.clear();
+      heaps.set(0, firstHeap());
+      if (to.cards.length > 1 || to.read) openWay(to); else render();
+      times = [cur()];
+      now = 0;
+      render();
+    }
+    return stopped;
   }
 
   // ---- playing the walk by itself ----------------------------------------------------------
@@ -1039,7 +1093,8 @@
   // The comment that goes with a card, as a post-it stuck at its top, always in
   // sight; nothing when it has none. Below it, the one of another declaration (c2), under
   // the name of its file, when each says something of its own.
-  const unfolded = new Set();      // the cards whose comment is unfolded
+  const unfolded = new Set((restored && saved.unfolded) || []);      // the cards whose comment is unfolded
+  const scrolls = new Map(restored && saved.scrolls ? saved.scrolls.map(([id, y, x]) => [id, [y, x]]) : []);       // where the lines of a card were, on the table read back
   function whyNote(f) {
     if (!U(f.fn).c) return null;
     const more = el("button", { class: "more", type: "button", onclick: (e) => {
@@ -1125,16 +1180,21 @@
   };
 
   function render() {
-    $("source").textContent = [M.source.describe, "entrée : " + F[M.source.entry].q,
-      M.source.functions + " fonctions dans la tranche, " + M.source.with_pourquoi + " avec un pourquoi"
-      + (M.src ? " ; modèle fermé par les noms : " + F.length + " fonctions, " + C.length + " classes, " + T.length + " typedefs, "
-          + E.length + " énumérations, " + V.length + " variables globales, " + X.length + " macros"
-        : M.fields ? ", " + C.length + " classes, " + FD.length + " champs" : "")].join(" · ");
-    $("bubbles").textContent = bubbles ? "Commentaires : en bulles" : "Commentaires : dans le code";
+    drawHeader();
+    $("bubbles").textContent = bubbles ? "commentaires en bulles" : "commentaires dans le code";
     $("bubbles").setAttribute("aria-pressed", bubbles ? "true" : "false");
     renderPile();
     renderState();
     renderTrail();
+    if (hooks.changed) hooks.changed();
+  }
+  // The name of the project and its version, and what the model holds.
+  function drawHeader() {
+    const s = M.source, name = s.project || s.describe || "", title = [name, s.version].filter(Boolean).join(" · ");
+    if ($("project").textContent !== title) $("project").textContent = title;
+    $("project").title = ["départ : " + entries.map((u) => F[u].q).join(", "), s.date || "",
+      s.functions + " fonctions atteintes, dont " + s.with_pourquoi + " avec un commentaire qui dise à quoi elles servent",
+      F.length + " fonctions, " + C.length + " classes, " + T.length + " typedefs, " + E.length + " énumérations, " + V.length + " variables globales, " + X.length + " macros"].filter(Boolean).join("\n");
   }
 
   // ---- the table: the cards, in piles -------------------------------------------------------
@@ -1162,10 +1222,18 @@
   // The thread of Ariane: the card at the front has a green edge, the card it was
   // opened from a lighter one, and so on to the entry, each lighter; the cards of
   // the other paths have none.
-  const DX = 16, DY = 34;          // the shift of a card on the one below
+  // The table is drawn at a scale (zoom, --z in the styles); what is measured here follows it.
+  let zoom = savedZoom();
+  let DX, DY;                      // the shift of a card on the one below
   const VISIBLE = 5;               // the cards of a pile shown, the top one included
-  const EDGE = 4, EDGES = 3;       // the paper edges of the hidden cards: step and most drawn
-  const MARGIN = EDGE * EDGES;     // room kept up and left for those edges
+  const EDGES = 3;                 // the paper edges of the hidden cards: the most drawn, and their step
+  let EDGE, MARGIN;                // room kept up and left for those edges
+  function scale() {
+    DX = Math.round(16 * zoom); DY = Math.round(34 * zoom); EDGE = Math.max(2, Math.round(4 * zoom)); MARGIN = EDGE * EDGES;
+    document.querySelector("main").style.setProperty("--z", String(zoom));
+    $("zoom").textContent = Math.round(100 * zoom) + " %";
+  }
+  scale();
   const BRING = 650, TAKE = 380, TURN = 300;   // ms to bring a card in from the right, to take one away, to slide one off its neighbour
   const cards = new Map();         // frame id -> { id, frame, el }: one card for each card open
   // The piles: id -> { left, top, w, h (null: the width of the table), z, order:
@@ -1193,6 +1261,23 @@
     }
     return null;
   }
+  // The table larger or smaller: what lies on it keeps its place, from its top left corner.
+  function setZoom(z) {
+    z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], Math.round(100 * z) / 100));
+    if (z === zoom) return;
+    rescale(z / zoom);
+    zoom = z;
+    try { localStorage.setItem("ariane.zoom", String(z)); } catch (e) { /* private mode */ }
+    scale();
+    for (const h of heaps.values()) if (h.first) { h.left = MARGIN; h.top = MARGIN; }
+    measureColumns();
+    render();
+  }
+  const zoomStep = (d) => setZoom(d > 0 ? ZOOMS.find((z) => z > zoom + 0.001) || zoom : [...ZOOMS].reverse().find((z) => z < zoom - 0.001) || zoom);
+  function rescale(k, margin = MARGIN) {
+    const by = (x) => (x === null ? null : Math.round(x * k));
+    for (const h of [...heaps.values(), trailBox]) { h.first = h.left === margin && h.top === margin; for (const p of ["left", "top", "w", "h"]) if (h[p] !== undefined) h[p] = by(h[p]); }
+  }
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The edge of a card at distance d from the front on its path: green, lighter
   // and thinner as d grows, never quite gone.
@@ -1205,14 +1290,14 @@
   const COLUMNS = 120;
   function measureColumns() {
     const probe = el("pre", { class: "measure" }, "0".repeat(COLUMNS));
-    document.body.append(probe);
+    document.querySelector("main").append(probe);
     const w = probe.getBoundingClientRect().width;
     probe.remove();
-    const v = Math.ceil(w + 110) + "px";
+    const v = Math.ceil(w + 110 * zoom) + "px";
     if (w > 0 && $("pile").style.getPropertyValue("--card-w") !== v) $("pile").style.setProperty("--card-w", v);
   }
   measureColumns();
-  new ResizeObserver(measureColumns).observe($("pile"));
+  watch(measureColumns).observe($("pile"));
 
   // The piles kept up to date with the cards open: a card new on the table goes
   // on the pile of the card it was opened from, or takes the place of the card it
@@ -1344,7 +1429,7 @@
         cls.toggle("under", id !== S.front);
         cls.toggle("covered", !last);
         cls.toggle("top", id === S.front);
-        cls.toggle("root", f.parent === null);
+        cls.toggle("root", f.parent === null && subtree(S, id).size === S.frames.length);      // the only one opened from none: not closed
         cls.toggle("data", isData(f.fn));
         if (last) cls.remove("peek");
         const d = thread.get(id);
@@ -1363,8 +1448,8 @@
         const close = c.el.querySelector(".close"), opened = subtree(S, id).size - 1;
         const backTo = f.parent === null || f.via === null ? "" : isRef(f.via) ? ", sur la ligne qui la nomme"
           : isData(get(f.parent).fn) ? ", sur le champ" : ", sur la ligne de l'appel";
-        close.title = f.parent === null ? "" : "Fermer cette carte" + (opened ? " et les " + opened + " cartes ouvertes depuis elle" : "")
-          + (thread.has(id) ? " : revenir à " + U(get(f.parent).fn).q + backTo + (id === S.front ? " (Échap)" : "") : "");
+        close.title = "Fermer cette carte" + (opened ? " et les " + opened + " cartes ouvertes depuis elle" : "")
+          + (thread.has(id) && f.parent !== null ? " : revenir à " + U(get(f.parent).fn).q + backTo + (id === S.front ? " (Échap)" : "") : "");
         if (isNew && id === S.front && f.parent !== null) arrived = c.el;
       });
     });
@@ -1372,14 +1457,17 @@
     if (arrived && !turned) arrive(arrived);
   }
 
-  // Where every card lies: its pile's place, shifted by its rank among those shown.
+  // Where every card lies: its pile's place, shifted by its rank among those shown. A card moves there, but a
+  // new one, which is there at once: what is under the pointer is what a second click finds.
   function placeCards() {
+    const fresh = [];
     for (const q of drawn) {
       const h = heaps.get(q.id);
       q.ids.forEach((id, j) => {
         const c = cards.get(id);
         if (!c) return;
         const r = Math.max(0, j - q.first);
+        if (!c.placed) { c.placed = true; c.el.style.transition = "none"; fresh.push(c.el); }
         c.el.style.left = h.left + r * DX + "px";
         c.el.style.top = h.top + r * DY + "px";
         c.el.style.zIndex = String(10 + 1000 * h.z + j);
@@ -1387,6 +1475,7 @@
         c.el.style.height = h.h !== null ? h.h + "px" : "";
       });
     }
+    if (fresh.length) { void $("pile").offsetWidth; for (const x of fresh) x.style.transition = ""; }
     placeTrail();
   }
   function placeTrail() {
@@ -1399,7 +1488,7 @@
   }
 
   // The top card of a pile apart resized by its corner: the whole pile takes that size.
-  const sized = new ResizeObserver((entries) => {
+  const sized = watch((entries) => {
     let changed = false;
     for (const { target } of entries) {
       if (!target.classList.contains("side") || target.classList.contains("covered") || !target.isConnected) continue;
@@ -1486,27 +1575,33 @@
     const fn = f.fn, rec = U(fn), ss = steps(fn), data = isData(fn);
     const s = ss[f.cursor];
     const pre = card.querySelector("pre");
-    const scroll = pre ? pre.scrollTop : null;
+    const before_ = scrolls.get(f.id), scroll = pre ? pre.scrollTop : before_ ? before_[0] : null;
+    scrolls.delete(f.id);
     if (pre) resized.unobserve(pre);
-    card.replaceChildren();
+    // The lines of a card moved along are those there were, but for the calls walked, and stay in place: a
+    // body may have thousands.
+    const drawnFor = fn + (bubbles ? " bubbles" : ""), kept = pre && pre.dataset.for === drawnFor;
+    for (const x of [...card.childNodes]) if (!kept || x !== pre) x.remove();
+    const add = (x) => { if (kept) pre.before(x); else card.append(x); };
     const where = s ? "l. " + s.l + " · " + s.n : isClass(fn) ? "aucun champ" : data ? "" : "aucun appel";
     const path = M.files && M.files[rec.f], last = rec.l + rec.x.length - 1;
-    const out = !data && rec.o ? (rec.o === 2 ? "infrastructure" : "hors tranche") : null;
-    card.append(el("div", { class: "title" },
+    const out = !data && rec.o ? (rec.o === 2 ? "infrastructure" : "hors déroulé") : null;
+    add(el("div", { class: "title" },
       data ? el("span", { class: "kind", title: "une carte de déclaration : " + sortOf(fn) }, sortOf(fn)) : null,
       out ? el("span", { class: "kind out", title: rec.o === 2 ? "une fonction de l'infrastructure : ses appels ne sont pas des pas"
         : "une fonction que le déroulé depuis l'entrée n'atteint pas" }, out) : null,
       el("span", { class: "name" }, rec.q),
       path ? el("span", { class: "file", title: path + ", lignes " + rec.l + " à " + last }, path) : null,
       where ? el("span", { class: "where" }, where) : null,
+      marks()[ids[fn]] ? el("span", { class: "asked", title: "marquée : il manque un commentaire (C)" + (marks()[ids[fn]].note ? " — " + marks()[ids[fn]].note : "") }, "✎ à commenter") : null,
       f.done && !data ? el("span", { class: "walked", title: "appel déjà parcouru : Entrée y entre de nouveau" }, "✓ parcouru") : null,
       el("span", { class: "hidden-below" }),
       el("span", { class: "progress" }, progressText(f)),
       el("button", { class: "close", type: "button", "aria-label": "fermer la carte",
                      onclick: (e) => { e.stopPropagation(); stop(); close(f.id); } }, "×")));
-    if (!data) card.append(el("div", { class: "bar" }, barFill(progress(f))));
+    if (!data) add(el("div", { class: "bar" }, barFill(progress(f))));
     const before = besideArrow(f, -1), after = besideArrow(f, 1);
-    if (before) card.append(before);
+    if (before) add(before);
     const badges = el("div", { class: "badges" });
     if (f.how) badges.append(el("span", { class: "badge" + (f.how.startsWith("méthode choisie") ? " guess" : "") }, f.how));
     if (f.dyn !== null && !f.how.includes(C[f.dyn].q)) {
@@ -1517,18 +1612,21 @@
       const g = M.guards[f.via.g[f.via.g.length - 1]];
       badges.append(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, g));
     }
-    if (badges.childNodes.length) card.append(badges);
+    if (badges.childNodes.length) add(badges);
     const note = whyNote(f);
-    if (note) card.append(note);
-    const lines = linesOf(f);
-    card.append(lines);
+    if (note) add(note);
+    const lines = kept ? pre : linesOf(f);
+    if (!kept) card.append(lines);
+    else if (!data) for (const a of pre.querySelectorAll("a.call")) a.classList.toggle("done", walked(f, Number(a.dataset.k)));
     if (after) card.append(after);
     lines.dataset.fn = fn;
+    lines.dataset.for = drawnFor;
     resized.observe(lines);
     requestAnimationFrame(() => {        // marked by then (markLines)
       foldNote(card);
       const cur = lines.querySelector(".ln.cur");
-      if (scroll !== null) lines.scrollTop = scroll;
+      if (scroll !== null && !kept) lines.scrollTop = scroll;
+      if (before_) { lines.scrollLeft = before_[1]; showNote(lines, f.fn, cur); return; }      // the table drawn again: as it was
       if (cur) {                           // the pre holds its lines (position: relative)
         const target = Math.max(0, cur.offsetTop + cur.offsetHeight / 2 - lines.clientHeight / 2);
         lines.scrollTo({ top: target, behavior: scroll === null ? "auto" : "smooth" });
@@ -1749,7 +1847,7 @@
   // a line with neither.
   // A card narrowed (laid out of the pile) or resized by its corner: its post-it
   // placed again, beside or under its line.
-  const resized = new ResizeObserver((entries) => {
+  const resized = watch((entries) => {
     for (const { target: pre } of entries) {
       const line = pre.querySelector(".ln.shown") || pre.querySelector(".ln.cur");
       const card = pre.closest(".card");
@@ -1781,7 +1879,7 @@
     bubble.hidden = false;
     if (line !== at) line.classList.add("shown");
     const W = pre.clientWidth;
-    const width = Math.round(Math.min(460, Math.max(240, W * 0.42)));
+    const width = Math.round(Math.min(460 * zoom, Math.max(240 * zoom, W * 0.42)));
     bubble.style.width = width + "px";
     const left = pre.scrollLeft + W - width - 14;
     const tx = line.querySelector(".tx");
@@ -1820,7 +1918,7 @@
     if (!entry) return;
     e.preventDefault();                              // no text selected on the way
     drag = { id: entry.id, el: card, x: e.clientX, y: e.clientY, whole: e.shiftKey, started: false };
-  });
+  }, listening);
   document.addEventListener("pointermove", (e) => {
     if (!drag) return;
     if (e.buttons === 0) { endDrag(); return; }      // let go where the page did not see it
@@ -1878,7 +1976,7 @@
     }
     for (const q of drawn) cards.get(q.ids[q.ids.length - 1]).el.classList.toggle("target", q.id === drag.home);
     putBackHint(drag.home === null ? null : e);
-  });
+  }, listening);
   // The words by the pointer, while letting go puts the card back in its pile.
   const hint = el("div", { id: "putback", hidden: "" }, "remettre ici");
   document.body.append(hint);
@@ -1915,8 +2013,8 @@
     for (const x of heaps.values()) if (x.from === id) x.from = home;
     raise(t);
   }
-  document.addEventListener("pointerup", endDrag);
-  document.addEventListener("pointercancel", endDrag);
+  document.addEventListener("pointerup", endDrag, listening);
+  document.addEventListener("pointercancel", endDrag, listening);
 
   // A press on a card brings its pile over the others, and over the trail; a
   // press on the trail brings it over the piles. Nothing else changes.
@@ -1926,14 +2024,14 @@
     const entry = card && [...cards.values()].find((c) => c.el === card);
     const h = entry ? heaps.get(heapOf.get(entry.id)) : e.target.closest("#trail") ? trailBox : null;
     if (h && !onTop(h)) { raise(h); placeCards(); }
-  }, true);
+  }, { capture: true, signal: over.signal });
   // The trail dragged by its band: out of its place, where it is let go.
   let trailDrag = null;
   $("trail").addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || !e.target.closest("#trail > .title")) return;
     e.preventDefault();
     trailDrag = { x: e.clientX, y: e.clientY, started: false };
-  });
+  }, listening);
   document.addEventListener("pointermove", (e) => {
     if (!trailDrag) return;
     if (e.buttons === 0) { endTrailDrag(); return; }
@@ -1949,15 +2047,15 @@
     trailBox.left = Math.round(Math.min(Math.max(0, e.clientX - trailDrag.grab.x - m.left), Math.max(0, m.width - t.offsetWidth)));
     trailBox.top = Math.round(Math.max(0, e.clientY - trailDrag.grab.y - m.top));
     placeTrail();
-  });
+  }, listening);
   function endTrailDrag() {
     if (trailDrag && trailDrag.started) $("trail").classList.remove("moving");
     trailDrag = null;
   }
-  document.addEventListener("pointerup", endTrailDrag);
-  document.addEventListener("pointercancel", endTrailDrag);
+  document.addEventListener("pointerup", endTrailDrag, listening);
+  document.addEventListener("pointercancel", endTrailDrag, listening);
   // Widened or narrowed by its right edge, once moved: the width kept.
-  new ResizeObserver(() => {
+  watch(() => {
     const t = $("trail");
     if (trailBox.left !== null && t.style.width) trailBox.w = Math.round(parseFloat(t.style.width));
   }).observe($("trail"));
@@ -1968,6 +2066,7 @@
     render();
   }
 
+  const walked = (f, k) => k < f.cursor || (k === f.cursor && f.done);      // the call k of a card, gone through
   // One line: comments greyed; the calls of the walk as links.
   function code(line, text, kind, links, f) {
     const plain = (a, b) => {
@@ -1992,8 +2091,7 @@
         line.append(el("a", { class: "call field", href: "#", "data-k": String(k), title: "ce champ",
           onclick: (e) => { e.preventDefault(); stop(); goToStep(k); } }, t));
       } else {
-        const cls = "call" + (k < f.cursor || (k === f.cursor && f.done) ? " done" : "");
-        line.append(el("a", { class: cls, href: "#", "data-k": String(k), title: "entrer dans cet appel",
+        line.append(el("a", { class: "call" + (walked(f, k) ? " done" : ""), href: "#", "data-k": String(k), title: "entrer dans cet appel",
           onclick: (e) => { e.preventDefault(); goToStep(k); } }, t));
       }
       pos = col + len;
@@ -2035,7 +2133,8 @@
     $("tablebar").hidden = !arranged;
     $("tablecount").textContent = k + (k > 1 ? " piles" : " pile") + ", " + open + (open > 1 ? " cartes" : " carte")
       + (others ? ", dont " + others + " sur d'autres chemins" : "");
-    $("playstate").textContent = (playing ? "en cours" : "arrêtée") + ", profondeur " + depthLimit;
+    $("playstate").textContent = "lecture automatique, profondeur " + depthLimit + " (Espace l'arrête)";
+    $("playstate").hidden = !playing;
     $("playstate").classList.toggle("play", !!playing);
   }
 
@@ -2118,10 +2217,10 @@
   function closeChooser() { choosing = null; pick = null; $("chooser").hidden = true; }
 
   // ---- keys and gamepad ---------------------------------------------------------------------------
-  $("bubbles").addEventListener("click", (e) => { e.currentTarget.blur(); toggleBubbles(); });
-  $("find").addEventListener("click", (e) => { e.currentTarget.blur(); if (!choosing) command("find"); });
-  document.addEventListener("pointerdown", (e) => { if (searching && !e.target.closest("#search")) closeSearch(); }, true);
-  $("tidy").addEventListener("click", (e) => { e.currentTarget.blur(); tidy(); });
+  $("bubbles").addEventListener("click", (e) => { e.currentTarget.blur(); toggleBubbles(); }, listening);
+  $("find").addEventListener("click", (e) => { e.currentTarget.blur(); if (!choosing) command("find"); }, listening);
+  document.addEventListener("pointerdown", (e) => { if (searching && !e.target.closest("#search")) closeSearch(); }, { capture: true, signal: over.signal });
+  $("tidy").addEventListener("click", (e) => { e.currentTarget.blur(); tidy(); }, listening);
   // One command, from the keyboard or the gamepad. While a virtual call waits for
   // its method, up and down go through the methods, open takes one, close gives
   // up, back and forward in time give up too; the rest waits.
@@ -2150,11 +2249,33 @@
       "step left": () => step(-1), "step right": () => step(1), "beside up": () => turn(-1), "beside down": () => turn(1),
       open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
-      bubbles: toggleBubbles, tidy, find: openSearch,
+      full: fullScreen, help: openHelp, mark: openMark, marks: openMarks, bubbles: toggleBubbles, tidy, find: () => openSearch(),
     };
     moves[name]();
   }
-  const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
+  $("smaller").addEventListener("click", (e) => { e.currentTarget.blur(); zoomStep(-1); }, listening);
+  $("larger").addEventListener("click", (e) => { e.currentTarget.blur(); zoomStep(1); }, listening);
+  $("zoom").addEventListener("click", (e) => { e.currentTarget.blur(); setZoom(1); }, listening);
+  $("full").addEventListener("click", (e) => { e.currentTarget.blur(); fullScreen(); }, listening);
+  $("help").addEventListener("click", (e) => { e.currentTarget.blur(); openHelp(); }, listening);
+  document.addEventListener("fullscreenchange", () => $("full").setAttribute("aria-pressed", String(!!document.fullscreenElement)), listening);
+  // A pinch: a wheel with Ctrl, for the browsers; a gesture, for Safari.
+  document.querySelector("main").addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    pinched *= Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.01);
+    if (Math.abs(pinched - 1) > 0.04) { setZoom(zoom * pinched); pinched = 1; }
+  }, { passive: false, signal: over.signal });
+  let pinched = 1, gesture = 1;
+  document.addEventListener("gesturestart", (e) => { e.preventDefault(); gesture = zoom; }, listening);
+  document.addEventListener("gesturechange", (e) => { e.preventDefault(); if (e.scale) setZoom(gesture * e.scale); }, listening);
+  function fullScreen() {
+    const root = document.documentElement;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (root.requestFullscreen) root.requestFullscreen().catch(() => nudge());
+    else nudge();
+  }
+  const KEYS = { Backspace: "close", f: "full", F: "full", "?": "help", c: "mark", C: "mark", l: "marks", L: "marks", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
                  " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy", "/": "find" };
   // Shift, or the left trigger held: from call to call, to the card beside, all the links of the line.
   const withShift = (name) => ({ open: "data", left: "step left", right: "step right", up: "beside up", down: "beside down" }[name] || name);
@@ -2163,6 +2284,17 @@
     if (searching) {
       const name = { ArrowUp: "up", ArrowDown: "down", Enter: "open", Escape: "close" }[e.key];
       if (name && !e.isComposing) { e.preventDefault(); command(name); }
+      return;
+    }
+    if (panel) {
+      if (e.key === "Escape" || (e.key === "?" && panel === "help")) { e.preventDefault(); closePanel(); }
+      return;
+    }
+    if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    // Ctrl or Cmd and + - 0: the scale of the table.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (/^[-+=_]$/.test(e.key) || e.key === "0" || e.code === "Digit0")) {
+      e.preventDefault();
+      if (/^[-_]$/.test(e.key)) zoomStep(-1); else if (/^[+=]$/.test(e.key)) zoomStep(1); else setZoom(1);
       return;
     }
     // Cmd+Z, Ctrl+Z: back in time; with Shift, forward. By the letter, whatever the keyboard.
@@ -2181,7 +2313,7 @@
     const name = e.shiftKey ? withShift(plain) : plain;
     if (name) { e.preventDefault(); command(name); }
     else if (choosing) e.preventDefault();
-  });
+  }, listening);
 
   // The gamepad (standard mapping): the cross as the arrows, A opens, B closes,
   // X and Y back and forward in time, Start plays, the bumpers set the depth, the
@@ -2191,6 +2323,7 @@
                 9: "play", 4: "shallower", 5: "deeper", 7: "data" };
   const pad = { running: false, prev: {} };
   function poll() {
+    if (over.signal.aborted) return;
     const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
     if (gp) {
       for (const [i, name] of Object.entries(PAD)) {
@@ -2202,7 +2335,76 @@
     }
     requestAnimationFrame(poll);
   }
-  window.addEventListener("gamepadconnected", () => { if (!pad.running) { pad.running = true; requestAnimationFrame(poll); } });
+  const usePad = () => { if (!pad.running) { pad.running = true; requestAnimationFrame(poll); } };
+  window.addEventListener("gamepadconnected", usePad, listening);
+  if (navigator.getGamepads && [...navigator.getGamepads()].some(Boolean)) usePad();
+
+  // ---- a panel over the table: the marks, the help --------------------------------------------------
+  let panel = null;                // its name, while one is open
+  function openPanel(name, ...content) {
+    stop();
+    panel = name;
+    $("panel").replaceChildren(...content);
+    $("panel").dataset.name = name;
+    $("panel").hidden = false;
+  }
+  function closePanel() { panel = null; $("panel").hidden = true; $("panel").replaceChildren(); }
+  document.addEventListener("pointerdown", (e) => { if (panel && !e.target.closest("#panel")) closePanel(); }, { capture: true, signal: over.signal });
+  const openHelp = () => (panel === "help" ? closePanel() : openPanel("help", $("helptext").content.cloneNode(true)));
+
+  // ---- the comments to write -------------------------------------------------------------------------
+  // C marks the card at the front: a comment is missing here, or is not enough, with a note if one wants.
+  // The marks are kept by the browser, for the project, attached to the identifiers; L opens the list, and
+  // exports it as Markdown.
+  const marksKey = "ariane.marks:" + (hooks.key || M.source.project || M.source.describe || "");
+  const marks = () => { try { return JSON.parse(localStorage.getItem(marksKey)) || {}; } catch (e) { return {}; } };
+  const saveMarks = (m) => { try { localStorage.setItem(marksKey, JSON.stringify(m)); } catch (e) { nudge(); } };
+  function mark(u, note) {
+    const m = marks(), rec = U(u);
+    m[ids[u]] = { q: rec.q, file: M.files ? M.files[rec.f] : "", line: rec.l, note: note.trim(), present: !!rec.p, comment: rec.c || "",
+      path: pile().map((f) => U(f.fn).q), version: M.source.version || M.source.describe || "", at: new Date().toISOString().slice(0, 10) };
+    saveMarks(m);
+  }
+  const redraw = () => { for (const c of cards.values()) fill(c.el, c.frame); render(); };      // the bands say which cards are marked
+  function openMark() {
+    const u = top().fn, was = marks()[ids[u]], note = el("textarea", { rows: "3", "aria-label": "une note" });
+    note.value = was ? was.note : "";
+    const done = () => { mark(u, note.value); closePanel(); redraw(); };
+    note.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); done(); } });
+    openPanel("mark", el("h2", {}, "Il manque un commentaire à " + U(u).q),
+      el("p", { class: "note" }, "Une note, si l'on veut : ce qui n'est pas compris, la question à laquelle il doit répondre. Entrée marque, Échap annule."), note,
+      el("p", { class: "buttons" }, el("button", { type: "button", onclick: done }, "Marquer"),
+        was ? el("button", { type: "button", onclick: () => { const m = marks(); delete m[ids[u]]; saveMarks(m); closePanel(); redraw(); } }, "Retirer la marque") : null));
+    note.focus();
+  }
+  function marksText() {
+    const all = Object.entries(marks()), day = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    const lines = ["# À commenter — " + [M.source.project || M.source.describe, M.source.version].filter(Boolean).join(", ") + ", liste du " + day, ""];
+    all.forEach(([id, x], i) => {
+      lines.push("## " + (i + 1) + ". " + x.q + " — " + (x.present ? "demandé" : "manquant"), "- emplacement : " + x.file + ":" + x.line + (x.version ? ", à " + x.version : ""),
+        "- identifiant : " + id, "- chemin : " + x.path.join(" › "));
+      if (x.comment) lines.push("- commentaire actuel :", ...x.comment.split("\n").map((c) => "  > " + c)); else lines.push("- commentaire actuel : aucun");
+      if (x.note) lines.push("- note : " + x.note.replace(/\s*\n\s*/g, " "));
+      lines.push("");
+    });
+    return lines.join("\n");
+  }
+  function openMarks() {
+    const all = Object.entries(marks());
+    const go = (id) => { closePanel(); const u = unitById.get(id); if (u === undefined) nudge(); else openWay(wayTo({ u, key: null, l: U(u).l })); };
+    const download = () => {
+      const a = el("a", { href: URL.createObjectURL(new Blob([marksText()], { type: "text/markdown" })), download: "a-commenter.md" });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    openPanel("marks", el("h2", {}, "À commenter : " + all.length + (all.length > 1 ? " marques" : " marque")),
+      all.length ? el("ol", {}, ...all.map(([id, x]) => el("li", { onclick: () => go(id) }, el("b", {}, x.q), " — " + (x.present ? "demandé" : "manquant"),
+        el("span", { class: "why" }, x.file + ", l. " + x.line + (x.note ? " · « " + x.note + " »" : "")))))
+        : el("p", { class: "note" }, "Aucune marque. C marque la carte au front."),
+      all.length ? el("p", { class: "buttons" }, el("button", { type: "button", onclick: download }, "Exporter (Markdown)"),
+        el("button", { type: "button", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(marksText()).then(() => { b.textContent = "Copié"; }, () => nudge()); } }, "Copier"),
+        el("button", { type: "button", onclick: (e) => { const b = e.currentTarget; if (b.dataset.sure) { saveMarks({}); closePanel(); redraw(); } else { b.dataset.sure = "1"; b.textContent = "Tout effacer, vraiment ?"; } } }, "Tout effacer")) : null);
+  }
 
   // For tests and for the console.
   const edgeOf = (e) => {
@@ -2211,7 +2413,10 @@
     const m = /rgba?\(([^)]+)\)/.exec(cs.outlineColor), c = m ? m[1].split(",").map(Number) : [];
     return c[0] === 30 && c[1] === 150 && c[2] === 80 ? [parseFloat(cs.outlineWidth), c.length > 3 ? c[3] : 1] : null;
   };
-  window.maquette = {
+  window.table = {
+    snapshot, stack, openStack, zoom: (z) => { if (z !== undefined) setZoom(z); return zoom; }, marks: () => marks(),
+    // Of every unit: its identifier, the name an address gives it, and the units that this name means.
+    ids: () => ids.slice(), nameOf: nameOfUnit, named: unitsNamed,
     next, out, back, forward, enter, play, stop,
     tick,
     line: moveLine, item, step, open: openSelected, turn,
@@ -2401,20 +2606,70 @@
     },
   };
 
-  // The piles kept across a reload of the page, with the cards they were saved with.
+  // The piles back, with the cards they were saved with.
   if (restored && saved.table && Array.isArray(saved.table.heaps)) {
-    const S = cur();
+    const t = saved.table;
     heaps.clear();
-    for (const [id, left, topAt, w, h, z, ranks, from] of saved.table.heaps) {
-      const idAt = (i) => S.frames[i] && S.frames[i].id;
-      heaps.set(id, { left, top: topAt, w, h, z, from: typeof from === "number" ? from : null,
-                      order: ranks.map((i) => idAt(i < 0 ? -1 - i : i)).filter((x) => x !== undefined) });
-      for (const i of ranks) if (i >= 0 && idAt(i) !== undefined) heapOf.set(idAt(i), id);
-      nextHeap = Math.max(nextHeap, id + 1);
+    for (const [id, h] of t.heaps) heaps.set(id, Object.assign({}, h, { order: h.order.slice() }));
+    for (const [id, h] of t.of) if (heaps.has(h)) heapOf.set(id, h);
+    nextHeap = Math.max(1, t.nextHeap | 0, ...heaps.keys()) + 1;
+    Object.assign(trailBox, t.trail);
+    if (typeof t.zoom === "number" && t.zoom > 0 && t.zoom !== zoom) {
+      rescale(zoom / t.zoom, EDGES * Math.max(2, Math.round(4 * t.zoom)));
+      for (const h of heaps.values()) if (h.first) { h.left = MARGIN; h.top = MARGIN; }
     }
-    if (Array.isArray(saved.table.trail)) [trailBox.left, trailBox.top, trailBox.w, trailBox.z] = saved.table.trail;
-    raisedFor = S.front;
+    raisedFor = cur().front;
+    if (saved.reading) reading = { p: cur(), i: saved.reading.i, r: saved.reading.r === null ? undefined : nameAt(top().fn, saved.reading.r) || undefined };
   }
+  if (restored && saved.depth > 0) depthLimit = saved.depth | 0;
+  $("pile").replaceChildren();
   render();
+
+  return {
+    snapshot, stack, openStack,
+    // What the reader is in the middle of: the table should not be drawn again now.
+    busy: () => !!(drag || trailDrag || searching || choosing || playing || panel),
+    find: (text) => openSearch(text),
+    // Where the text of the card at the front is.
+    front: () => { const rec = U(top().fn); return M.files ? { file: M.files[rec.f], line: rec.l, end: rec.l + rec.x.length } : null; },
+    // The table closed: nothing of it is left on the page.
+    close() {
+      stop();
+      over.abort();
+      watching.forEach((o) => o.disconnect());
+      if (searching) closeSearch();
+      closeChooser();
+      closePanel();
+      hint.remove();
+      for (const c of cards.values()) c.el.remove();
+      $("pile").replaceChildren();
+      $("trail").replaceChildren();
+      document.querySelector("main").hidden = $("tools").hidden = true;
+      window.table = null;
+    },
+  };
+  }
+
+  // The scales of the table, and the one kept by the browser.
+  const ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  function savedZoom() {
+    let z = 1;
+    try { z = Number(localStorage.getItem("ariane.zoom")) || 1; } catch (e) { /* private mode */ }
+    return Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], z));
+  }
+
+  window.ArianeTable = { open, format: "ariane-model/4" };
+  // A standalone page: its model is in it. Inside a page that is itself reloaded (an artifact), the table is kept across.
+  const embedded = JSON.parse(($("embedded") || { textContent: "null" }).textContent);
+  if (embedded) {
+    const hot = window.claude && window.claude.hot;
+    const boot = (kept) => {
+      const t = open(embedded, kept && kept.table2, { key: (embedded.source && embedded.source.describe) || "page" });
+      if (hot && hot.snapshot) hot.snapshot(() => ({ table2: t.snapshot(false) }));
+    };
+    if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+  } else if (location.protocol === "file:") {
+    $("waiting").textContent = "Cette page doit venir d'un serveur : un navigateur ne lance pas ses programmes depuis un fichier.";
+    $("waiting").hidden = false;
   }
 })();

@@ -3,35 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Ariane</title>
 <link rel="stylesheet" href="ariane.css">
 </head>
 <body>
 <header>
   <h1>Ariane</h1>
-  <p id="source"></p>
-  <p class="keys" id="keys"></p>
+  <a id="open" class="button" href="./" target="_blank" title="ouvrir un autre projet, dans un nouvel onglet" hidden>Ouvrir</a>
+  <span id="project"></span>
+  <button id="settings" type="button" title="ce qui est lu, les options du projet, ce qui a été écarté" hidden>Réglages</button>
+  <span id="reading" role="status"></span>
+  <span class="space"></span>
+  <span id="tablebar" hidden><span id="tablecount"></span> <button id="tidy" type="button" class="switch" title="une seule pile de nouveau (R)">ranger</button></span>
+  <span id="playstate" hidden></span>
+  <span id="tools" hidden>
+    <button id="bubbles" type="button" class="switch" title="les commentaires dans le code, ou à part, dans des bulles (B)"></button>
+    <button id="find" type="button" title="chercher un nom, et ouvrir le chemin qui y mène (/)">Chercher</button>
+    <button id="share" type="button" title="copier l'adresse de cette page : elle montrera la même pile" hidden>Partager</button>
+    <span class="group"><button id="smaller" type="button" title="réduire la table (Ctrl −)" aria-label="réduire">−</button><button id="zoom" type="button" title="taille normale (Ctrl 0)"></button><button id="larger" type="button" title="agrandir la table (Ctrl +)" aria-label="agrandir">+</button></span>
+    <button id="full" type="button" title="plein écran (F)" aria-pressed="false">Plein écran</button>
+    <button id="help" type="button" title="les touches (?)">Aide</button>
+  </span>
 </header>
-<main>
-  <section id="landscape" aria-label="le déroulé">
-    <div id="ancestors"></div>
-    <div id="rank-row" class="row"></div>
-    <div id="children-row" class="row"></div>
-  </section>
-  <aside id="sheet" aria-label="la fiche"></aside>
-  <section id="lines" aria-label="les lignes" hidden></section>
-  <section id="map" aria-label="la carte"></section>
+<div id="empty" hidden></div>
+<div id="waiting" hidden></div>
+<main hidden>
+  <section id="stage" aria-label="la pile des appels"><div id="pile"></div></section>
+  <section id="trail" aria-label="le parcours"></section>
 </main>
-<div id="search" class="overlay" hidden>
-  <input id="search-input" type="text" placeholder="un nom, ou un mot d'un pourquoi" autocomplete="off">
-  <ol id="search-results"></ol>
-</div>
-<div id="list" class="overlay" hidden></div>
-<div id="loader" hidden>
-  <p>Déposer ici un modèle Ariane (fichier JSON), ou le choisir :</p>
-  <input id="loader-file" type="file" accept=".json,application/json">
-</div>
-<script>const ARIANE_EMBEDDED_MODEL = /*__ARIANE_MODEL__*/null;</script>
-<script src="ariane.js"></script>
+<div id="chooser" class="overlay" hidden></div>
+<div id="search" class="overlay" role="dialog" aria-label="chercher un nom" hidden></div>
+<div id="panel" class="overlay" role="dialog" hidden></div>
+<div id="dialog" class="overlay" role="dialog" hidden></div>
+<template id="helptext">
+  <h2>Aide</h2>
+  <p>Une carte est une fonction, ou la déclaration d'une classe, d'un type, d'une variable. Tout nom est un lien vers sa définition, qui s'ouvre sur une carte posée sur celle d'où l'on vient.</p>
+  <table>
+    <tr><th colspan="2">Lire</th></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>la ligne précédente, suivante</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>le lien précédent, suivant ; avec Maj, d'appel en appel</td></tr>
+    <tr><td><kbd>Entrée</kbd></td><td>suivre le lien marqué ; avec Maj, choisir parmi les liens de la ligne</td></tr>
+    <tr><td><kbd>Échap</kbd> <kbd>Retour arrière</kbd></td><td>fermer la carte</td></tr>
+    <tr><td><kbd>Maj ↑</kbd> <kbd>Maj ↓</kbd></td><td>la carte voisine : ce que la carte appelante ouvre avant, après</td></tr>
+    <tr><td><kbd>/</kbd></td><td>chercher un nom</td></tr>
+    <tr><td><kbd>Ctrl Z</kbd> <kbd>Maj Ctrl Z</kbd></td><td>revenir en arrière, refaire (⌘ sur un Mac)</td></tr>
+    <tr><td><kbd>Espace</kbd></td><td>lecture automatique ; <kbd>+</kbd> <kbd>−</kbd> sa profondeur</td></tr>
+    <tr><td><kbd>B</kbd></td><td>les commentaires en bulles, ou dans le code</td></tr>
+    <tr><th colspan="2">Noter</th></tr>
+    <tr><td><kbd>C</kbd></td><td>marquer la carte : il manque un commentaire</td></tr>
+    <tr><td><kbd>L</kbd></td><td>la liste des marques, et son export</td></tr>
+    <tr><th colspan="2">La table</th></tr>
+    <tr><td>clic sur une carte</td><td>la mettre au front</td></tr>
+    <tr><td>glisser une bande</td><td>déplacer la carte ; avec Maj, toute sa pile ; la ramener sur sa pile l'y remet</td></tr>
+    <tr><td><kbd>R</kbd></td><td>une seule pile de nouveau</td></tr>
+    <tr><td><kbd>Ctrl +</kbd> <kbd>Ctrl −</kbd> <kbd>Ctrl 0</kbd></td><td>agrandir, réduire, taille normale ; ou le pincement</td></tr>
+    <tr><td><kbd>F</kbd></td><td>plein écran ; Échap en sort</td></tr>
+  </table>
+  <p class="note">Ariane lit le texte, sans l'exécuter : les conditions sont montrées, pas évaluées. Un appel virtuel n'est résolu que si la classe de l'objet est connue ; sinon, c'est au lecteur de choisir. Un champ est dit écrit là où le texte l'affecte, lu là où il le nomme sans l'affecter. Il n'y a pas d'IA dans l'outil, et rien ne quitte ce navigateur.</p>
+</template>
+<script type="application/json" id="embedded">null</script>
+<script src="table.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

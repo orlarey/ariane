@@ -122,8 +122,8 @@ La page vide est le seul endroit d'où l'on ouvre un projet. Elle a quatre volet
 Récents
 :   les projets déjà ouverts, avec la version vue. Un clic rouvre la table où on l'avait laissée ; un autre lien mène à la dernière version de la branche.
 
-Modèles prêts
-:   les projets déjà lus et publiés avec l'application, d'abord le compilateur Faust. Ce sont des liens comme les autres, vers un dépôt et un commit.
+Exemples
+:   quelques projets dont Ariane connaît les réglages, d'abord le compilateur Faust. Ce sont des liens comme les autres, vers un dépôt et une branche. Quand un modèle prêt existe, ils s'ouvrent sans attendre.
 
 GitHub
 :   un champ reçoit `propriétaire/dépôt`, ou l'adresse d'une page du dépôt, avec ou sans branche, commit ou dossier. La lecture demande à `api.github.com` le commit de la branche et la liste des fichiers, soit deux requêtes, puis les fichiers un à un à `raw.githubusercontent.com`, comme le fait `StoreReader` de faustmodular. Un dépôt privé demande un jeton limité à la lecture de ce dépôt.
@@ -231,11 +231,11 @@ Le juge compare l'index que fait la page à celui de l'extraction en Python, qui
 
 ```tsv
 mesure	Faust 06377ae	ninja 1.12.1	tinyxml2 10.0.0
-unités devinées, pour les unités réelles	272 pour 261	43 pour 29	3 pour 3
+unités devinées, pour les unités réelles	272 pour 261	38 pour 29	3 pour 3
 unités réelles oubliées	0	0	0
 fonctions perdues	3 sur 9 221	0 sur 472	0 sur 417
 noms perdus, ou menant ailleurs	0,72 % de 139 043	0,47 % de 5 929	0 sur 5 014
-appels perdus, vers une fonction du projet	0,66 % de 43 506	0,66 % de 1 215	0 sur 2 071
+appels perdus, vers une fonction du projet	0,66 % de 43 506	0,58 % de 1 215	0 sur 2 071
 ```
 
 Les noms comptés ici sont ceux qui mènent hors de leur fonction ; les variables locales n'y sont pas. Les unités en plus sont celles que CMake écarte sur cette machine : le code pour Windows de ninja, les dorsaux LLVM de Faust.
@@ -248,7 +248,7 @@ La page dresse donc la liste des macros que le projet teste sans jamais les déf
 
 Avec les 17 options `*_BUILD` de la configuration `regular`, la page retrouve toutes les fonctions de Faust, tous leurs appels et tous les noms. Vingt noms sur 139 043 mènent à une autre déclaration du même type : `tvec`, par exemple, est écrit à la fois dans `tree.hh` et dans `dsp_factory.hh`, et la première lue l'emporte.
 
-Une branche écartée reste visible, en gris, avec sa condition. On voit ainsi qu'il y a là quelque chose à cocher.
+Une branche écartée reste visible, puisque la carte montre le texte entier ; ses noms n'ont pas de lien. Il reste à la griser et à dire sa condition : on verra ainsi qu'il y a là quelque chose à cocher.
 
 Une bibliothèque absente (LLVM, Qt) laisse des noms sans définition. Ils sont montrés comme les noms non résolus.
 
@@ -258,7 +258,7 @@ Mesuré le 23 décembre 2026 dans Chromium, sur les quatre cœurs d'une machine 
 
 ```tsv
 mesure	Faust, 17 options	ninja	tinyxml2
-unités lues	272	43	3
+unités lues	272	43 (38 depuis)	3
 lecteur chargé et prêt	0,3 s	0,3 s	0,3 s
 première unité lue	7 s	2,5 s	1,9 s
 dernière unité lue	2 min 37 s	13 s	3 s
@@ -272,15 +272,26 @@ Le chargement est mesuré sur un serveur local ; il faut y ajouter la réception
 - **On ne lit les en-têtes du C++ qu'une fois.** Le premier worker précompile ceux que le projet demande, pendant que les autres lisent déjà ; tous s'en servent ensuite. Faust passe ainsi de 3 min 33 s à 2 min 37 s au plus, et l'index est le même. Une unité qui a des erreurs avec eux est relue sans eux : c'est le texte du projet qui compte.
 - **On ne relit que ce qui a changé** depuis la dernière lecture, même quand c'est un autre commit. La règle est dans « Ce qui est gardé ».
 
+Dans l'application entière, sur la même machine, avec un GitHub joué par le juge (la réception n'est donc pas comptée) :
+
+```tsv
+mesure	Faust, 17 options	ninja
+première carte	8 s	5 s
+tout est lu	2 min 32 s	15 s
+la page rouverte, sans réseau	0,3 s	moins de 0,3 s
+```
+
+Tout ce que le navigateur garde de Faust pèse 14 Mo. Pendant la lecture, la page n'est jamais restée plus d'un quart de seconde sans répondre.
+
 Le lecteur n'utilise pas la mémoire partagée entre workers : elle demande des en-têtes HTTP que GitHub Pages ne permet pas de choisir.
 
 **Un arrêt de clang ne perd qu'une unité.** Le worker est remplacé, et l'unité est montrée comme non lue, avec la raison. Un test le provoque ; ce n'est arrivé sur aucun des trois projets.
 
 # Les modèles prêts
 
-Un modèle prêt est un projet déjà lu, publié avec l'application. Il évite l'attente : le modèle entier de Faust s'affiche en une seconde. Il n'est jamais nécessaire.
+Un modèle prêt est un projet déjà lu, publié avec l'application. Il évite l'attente : le modèle entier de Faust s'affiche en une seconde. Il n'est jamais nécessaire. La page sait les ouvrir ; l'action qui les produit reste à écrire.
 
-Le dépôt d'Ariane liste ces projets dans `projets/`, avec leur branche et leurs réglages. Une action GitHub les parcourt chaque nuit. Pour chaque projet dont la branche a bougé, elle lance dans Node le même lecteur que la page, passe le juge des liens, puis publie le modèle. Un modèle qui échoue au juge n'est pas publié, et la version précédente reste.
+Le dépôt d'Ariane liste ces projets dans `web/projets.json`, avec leur branche et leurs réglages. Une action GitHub les parcourt chaque nuit. Pour chaque projet dont la branche a bougé, elle lance dans Node le même lecteur que la page, passe le juge des liens, puis publie le modèle. Un modèle qui échoue au juge n'est pas publié, et la version précédente reste.
 
 Les modèles sont dans le même site : `modeles/index.json` en donne la liste, et `modeles/faust/<commit>.json.gz` le contenu. Celui du compilateur Faust pèse 2,4 Mo. On garde les dix dernières versions de chaque projet, soit 24 Mo pour Faust ; un site GitHub Pages peut en contenir 1 000. Ils sont conservés entre deux nuits dans une *release* du dépôt, et non dans son historique, qui ne grossit donc pas.
 
@@ -481,9 +492,12 @@ entite = nom | identifiant;
 Par exemple :
 
 ```text
-?repo=grame-cncm/faust&ref=06377aec30&at=main&at=compileFaust&at=compileOCPP
+?repo=grame-cncm/faust&ref=06377aec30&at=compileOCPP
+?repo=grame-cncm/faust&ref=06377aec30&at=generateCode&at=compileOCPP
 ?repo=ninja-build/ninja&ref=v1.12.1&def=USE_PPOLL
 ```
+
+Le premier ouvre le plus court chemin de `main` à `compileOCPP` ; le deuxième, deux cartes seulement.
 
 La version
 :   Un lien écrit à la main peut l'omettre (la branche par défaut), ou nommer une branche ou une étiquette. À l'ouverture, la page la remplace dans l'adresse par le commit, réduit à ses dix premiers caractères ; GitHub accepte cette forme. Un lien copié montre donc la même chose dans un an.
@@ -492,7 +506,7 @@ Les réglages
 :   Ils changent le résultat de l'analyse, et sont dans l'adresse quand ils ne sont pas ceux du projet : son `ariane.json` à ce commit, ou ceux qu'Ariane fournit pour lui. `src`, `not`, `from` et `def` sont les champs `sources`, `ecarter`, `departs` et `definitions`. Chacun, s'il est présent, remplace le champ entier ; vide, il l'annule. Le champ `infrastructure` ne change que la présentation, et n'y est pas.
 
 La pile
-:   Les `at` successifs sont les cartes de la pile de devant, de la première à la dernière. Une entité y est écrite par son nom qualifié s'il n'en désigne qu'une, sinon par son identifiant.
+:   Les `at` successifs sont les cartes de la pile de devant, de la première à la dernière. Une entité y est écrite par son nom qualifié s'il n'en désigne qu'une ; sinon par son fichier et son nom, `src/a.cpp#main` ; sinon par son identifiant. Dans une adresse, `#` s'écrit `%23`. `from` nomme de même les points de départ.
 
 Ouvrir un lien refait la pile :
 
@@ -648,14 +662,19 @@ la lecture dans la page	tests/reader.js : dans Chromium, sous la politique de co
 les liens de TypeScript	pour chaque identificateur de chaque fichier, le service de langage de TypeScript (celui des éditeurs, « aller à la définition ») donne la même définition que le modèle ; l'écart est nul
 les entités et les pas	un petit projet dont tous les faits sont connus : chaque règle y a un cas, et chaque cas ambigu ses candidats
 la fermeture	faustcode est exécuté dans Chromium avec la mesure de couverture ; toute fonction exécutée du projet est dans la tranche, et chaque exception est comptée et expliquée
-une seule lecture	le même commit, lu depuis GitHub et depuis le disque, donne le même modèle
-le scénario	l'adresse nue montre la page vide ; une branche devient un commit dans l'adresse ; Ouvrir laisse la table en place ; la page rechargée est la même, le stockage gardé ou effacé
-les liens partagés	pour chaque entité, et pour des piles tirées au hasard, le lien fabriqué puis ouvert dans un navigateur neuf donne la même pile
-le zoom	à 50, 100 et 200 %, une carte se déplace sous la souris et une ligne se choisit là où l'on clique
+une seule lecture	tests/app.js disk : les mêmes fichiers, lus depuis GitHub et depuis le disque, donnent le même modèle
+le scénario	tests/app.js scenario : l'adresse nue montre la page vide ; une branche devient un commit dans l'adresse ; Ouvrir laisse la table en place ; la page rechargée est la même, le stockage gardé ou effacé
+les liens partagés	tests/app.js links : pour chaque entité, et pour des piles tirées au hasard, le lien fabriqué puis ouvert dans un navigateur neuf donne la même pile
+le zoom	tests/app.js zoom : à 50, 100 et 200 %, une carte se déplace sous la souris et un lien s'ouvre là où l'on clique
 la comparaison	on plante des changements connus entre deux versions (ajout, retrait, renommage, corps, commentaire, espaces) ; la page montre exactement ceux-là
-le réseau	toutes les requêtes d'une session sont relevées ; aucune ne va ailleurs qu'au site et au projet demandé
-le texte hostile	un projet dont les noms, les commentaires et les fichiers contiennent du HTML et du JavaScript ; rien ne s'exécute, et aucun élément n'est créé
-la table	tests/pile.js, sans aucun nom de Faust, sur quatre modèles : Faust, ninja, tinyxml2, markpage
+le réseau	tests/app.js, toutes les parties : les requêtes sont relevées ; aucune ne va ailleurs qu'au site et au projet demandé
+le texte hostile	tests/app.js hostile : un projet dont les noms, les commentaires et les fichiers contiennent du HTML et du JavaScript ; rien ne s'exécute, et aucun élément n'est créé
+le modèle calculé dans la page	tests/model.py : pour chaque fonction de Faust, ninja et tinyxml2, le même texte, les mêmes pas et les mêmes noms que codemodel.py
+la lecture à mesure	tests/app.js progress : qui se promène pendant la lecture garde sa table ; la première carte vient tôt
+les réglages	tests/app.js settings : ceux d'ariane.json, ceux de la page, une option qui ne fait relire que ce qu'elle touche
+les marques	tests/app.js marks : une carte marquée, la liste, son export
+le dépôt privé et les refus	tests/app.js private : un jeton demandé, la limite de GitHub, un fichier coupé
+la table	tests/pile.js, sans aucun nom de Faust, sur quatre modèles : Faust, ninja, tinyxml2, markpage (à l'étape 2)
 la rapidité	le modèle prêt de Faust s'affiche en moins de 3 s ; en lisant Faust dans la page, la première carte s'ouvre en moins de 15 s ; markpage est lu en moins de 10 s, réception comprise
 ```
 
@@ -668,11 +687,12 @@ Chaque étape est mise en ligne et sert sans les suivantes.
 ## Étape 1 — L'application et le C++
 
 - **D'abord le lecteur C++ en WebAssembly**, seul point incertain. C'est fait (23 décembre 2026) : il lit Faust, ninja et tinyxml2 dans la page, et ses juges passent.
-- La table à cartes devient la page de l'application : la page vide (GitHub, récents, dossier du disque, fichier de modèle), en-tête, aide, zoom et plein écran, marques et liste, liens.
-- Les commandes devinées, la liste des options à cocher, la lecture à mesure, la réserve et la relecture partielle.
-- Un modèle prêt pour Faust, et l'action qui le refait.
-- Les défauts trouvés par l'essai du 22 décembre : trois liens manquants dans ninja, un nom mal placé dans tinyxml2 (`XMLNode`), les scénarios de `tests/pile.js` qui cherchent des noms de Faust, `tests/navigation.js` et `tests/pile.js` trop lents sur ces modèles.
-- La politique de contenu, les juges du réseau et du texte hostile.
+- La page de l'application : la page vide (GitHub, récents, dossier du disque, fichier de modèle), en-tête, aide, zoom et plein écran, marques et liste, liens. **Construite** (23 décembre 2026).
+- Les commandes devinées, la liste des options à cocher, la lecture à mesure, la réserve et la relecture partielle. **Construites.** Reste à griser les branches écartées.
+- Les défauts trouvés par l'essai du 22 décembre. **Corrigés** : trois liens manquants dans ninja ; dans tinyxml2, l'arrêt invisible sur la classe d'un destructeur appelé (`node->~XMLNode()`) ; `tests/pile.js` ne nomme plus rien de Faust et passe sur Faust, ninja et tinyxml2. Chacune de ses parties demande de quelques secondes à deux minutes, avec des parcours au hasard de 250 pas.
+- La politique de contenu, les juges du réseau et du texte hostile. **Faits.**
+- Un modèle prêt pour Faust, et l'action qui le refait : **à faire**.
+- L'essai dans Firefox et Safari : **à faire**. Tout ce qui précède n'a été jugé que dans Chromium.
 - À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne.
 
 C'est fini quand, sur un ordinateur qui n'a rien d'installé, on ouvre l'adresse, on choisit un dossier C++ du disque ou un dépôt de GitHub, on l'explore, et le lien envoyé à quelqu'un lui montre la même pile.

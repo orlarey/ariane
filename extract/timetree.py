@@ -209,9 +209,9 @@ def main():
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(model, fh, ensure_ascii=False, indent=1)
     if args.html:
-        web = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
+        page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "maquettes", "deroule", "index.html")
         with open(args.html, "w", encoding="utf-8") as fh:
-            fh.write(standalone_page(model, os.path.join(web, "index.html")))
+            fh.write(standalone_page(model, page))
     print(f"{args.out}: {count} compilation(s), {root['time']:.3f} s in marked phases", file=sys.stderr)
 
 
