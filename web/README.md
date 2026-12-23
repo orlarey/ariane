@@ -9,6 +9,7 @@ gardé, les erreurs) est dans la [spécification](../specification/L-APPLICATION
 | :--- | :--- |
 | `index.html`, `ariane.css` | la page : l'en-tête, la page vide, la table, les boîtes de dialogue, l'aide |
 | `table.js` | la table à cartes ; elle ne connaît que le modèle qu'on lui donne |
+| `notes.js` | les annotations : leurs empreintes, leurs états, ce qui est à revoir, la réunion de deux copies, où elles sont gardées |
 | `app.js` | l'application : ouvrir, lire à mesure, les réglages, l'adresse, ce qui est gardé |
 | `address.js` | la forme des liens, dans les deux sens |
 | `github.js` | un dépôt public de GitHub : ses versions, son arbre, ses fichiers |
@@ -290,7 +291,10 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | choisir la méthode d'un appel virtuel, ou un lien de la ligne | 1 à 9, ou ↑ ↓ et Entrée ; Échap y renonce | croix en haut, en bas, et A ; B y renonce |
 | chercher un nom, et ouvrir le chemin qui y mène | / ; ↑ ↓ et Entrée ; Échap y renonce | — |
 | commentaires en bulles ou dans le code | B | — |
-| marquer la carte au front : « il manque un commentaire », avec une note ; la liste des marques et son export | C ; L | — |
+| annoter la carte au front ; avec une note | C puis 1 à 5 ; C, le texte, Entrée, puis 1 à 5 | — |
+| choisir des lignes, et les annoter | V, ↑ ↓, puis C ; ou un clic sur un numéro, ou glisser sur les numéros ; Échap y renonce | — |
+| reprendre une annotation de la carte : la compléter, la fermer, la rouvrir | C puis ↑, Entrée | — |
+| l'annotation en attente suivante, précédente ; la liste, l'export et la sauvegarde | N, Maj+N ; L | — |
 | agrandir, réduire, taille normale | Ctrl (⌘) avec + − 0, ou le pincement | — |
 | plein écran | F ; Échap en sort | — |
 | l'aide | ? | — |
@@ -303,11 +307,40 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 Un clic sur un appel y entre ; sur un autre nom, il mène à sa définition ; dans une autre carte que
 le front, celle-ci passe d'abord au front.
 
+## Annoter
+
+C et un chiffre : 1 le commentaire manque ou n'est pas clair, 2 le code n'est pas clair, 3 les deux ne disent
+pas la même chose ou un défaut est soupçonné, 4 compris, 5 pas compris. Les trois premiers sont des remarques,
+autant qu'on veut par carte ; les deux derniers un verdict, un seul par carte, le dernier donné. Rien ne bouge :
+ni la carte, ni la ligne lue, ni le défilement, ni le parcours. Les chiffres sont reconnus à la place de la touche,
+avec ou sans Maj. Tout autre texte commence une note ; si elle commence par un chiffre, ou par le « é » d'un clavier
+français, appuyer d'abord sur Entrée.
+
+La bande de la carte dit le verdict et les remarques ; un trait dans la marge, les lignes annotées. Le pointeur
+posé dessus montre la note.
+
+**D'une version à l'autre.** Une annotation retient deux condensés de ce qui a été lu, celui du code et celui des
+commentaires, qui ne dépendent pas de la mise en page. Dans une autre version, elle est « à revoir » si l'un a
+changé ; « code » et « compris » ne regardent que le code. Une fonction renommée ou déplacée garde les siennes ;
+celles d'une fonction qui n'est plus là restent dans la liste, « sans objet ». Les lignes citées sont cherchées par
+leur texte.
+
+**La liste** (L) les range par état, et dit combien de fonctions sont comprises. « Exporter les commentaires
+demandés » en fait un fichier Markdown, à donner à qui les écrira. « Sauvegarder » écrit toutes les annotations du
+projet dans un fichier JSON, que « Relire une sauvegarde » réunit à celles d'un autre navigateur ; le relire deux
+fois ne change rien. Les annotations restent dans ce navigateur, qui peut les perdre : la liste dit combien n'ont pas
+été sauvegardées.
+
 ## Les juges de la page
+
+Le juge des annotations, `tests/notes.js`, passe sans navigateur : les empreintes sur des changements plantés, ce qui
+est à revoir, les lignes citées, toutes les suites d'événements jusqu'à cinq, la réunion de deux copies dans tous les
+ordres, une sauvegarde abîmée au hasard. `tests/prints.py` compare les empreintes de la page à celles d'un programme
+écrit à part, sur tous les textes d'un modèle.
 
 Le juge de l'application, `tests/app.js`, joue GitHub et ferme le réseau : toute requête qui irait ailleurs
 qu'au site et au projet demandé est un échec. Il vérifie la page vide, l'adresse et le partage, la lecture à
-mesure, les réglages, le zoom, le disque, les marques, un dépôt privé, et un projet hostile dont les noms et
+mesure, les réglages, le zoom, le disque, les annotations, un dépôt privé, et un projet hostile dont les noms et
 les fichiers contiennent des scripts. Sa tête dit ses parties, une par une.
 
 Le juge de la table, `tests/pile.js`, fait un parcours au hasard (entrer, avancer, fermer le front par Échap,

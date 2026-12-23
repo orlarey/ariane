@@ -2,7 +2,7 @@
 // shown as it goes; the address, which says at any time what the page shows; the settings.
 //
 // One tab shows one project at one commit. Everything that decides what is shown is in the address (see
-// address.js); what the browser keeps only saves time, or belongs to the reader (marks, zoom).
+// address.js); what the browser keeps only saves time, or belongs to the reader (annotations, zoom).
 import * as address from "./address.js";
 import * as github from "./github.js";
 import * as store from "./store.js";
@@ -21,6 +21,7 @@ const short = (sha) => sha.slice(0, 10);
 // ---- what the browser keeps in localStorage -------------------------------------------------------
 const local = (key, otherwise) => { try { return JSON.parse(localStorage.getItem("ariane." + key)) ?? otherwise; } catch (e) { return otherwise; } };
 const setLocal = (key, value) => { try { if (value === null) localStorage.removeItem("ariane." + key); else localStorage.setItem("ariane." + key, JSON.stringify(value)); return true; } catch (e) { return false; } };
+const notes = ArianeNotes.store;      // the annotations of the reader (notes.js)
 const recents = () => local("recents", []).filter((r) => r && typeof r.project === "string");
 // A table is kept for each project and version; the oldest go when there is no room.
 const TABLES = 12;
@@ -96,6 +97,7 @@ function failed(message) {
 }
 
 // ---- the model on the table --------------------------------------------------------------------------------
+const hooks = () => ({ key: source.project, changed, whole: () => finished, say });
 const tableName = () => source.project + "@" + source.version;
 
 // A model to show, now or as soon as the reader is not in the middle of something.
@@ -114,9 +116,10 @@ function put(m) {
   let saved = kept ? null : local("table:" + tableName(), null);      // the table kept for this version, if it is the one asked for
   if (saved && (!saved.table || !Array.isArray(saved.stack) || (asking && JSON.stringify(asking.at) !== JSON.stringify(saved.stack)))) saved = null;
   if (table) table.close();
+  if (!table && !finished) say($("waiting").textContent);      // how far the reading is goes on in the header
   show("waiting", false);
   model = m;
-  table = ArianeTable.open(m, kept || (saved && saved.table), { key: source.project, changed });
+  table = ArianeTable.open(m, kept || (saved && saved.table), hooks());
   window.scrollTo(...scroll);
   if (saved && (asking || JSON.stringify(table.stack()) !== JSON.stringify(saved.stack))) asking = { at: saved.stack, table: saved.table };
   if (asking) pursue(kept);
@@ -130,7 +133,7 @@ function pursue(again) {
   if (again && asking.stack !== undefined && JSON.stringify(table.stack()) !== asking.stack) { asking = null; return; }
   if (again && asking.table) {     // the table kept: whole, or not at all
     table.close();
-    table = ArianeTable.open(model, asking.table, { key: source.project, changed });
+    table = ArianeTable.open(model, asking.table, hooks());
   }
   if (same()) { asking = null; return; }
   const stopped = asking.table && !finished ? null : table.openStack(at);
@@ -518,10 +521,13 @@ async function empty(message = "", text = "") {
 
   const list = recents(), ready = await known();
   const row = (r) => {
-    const gone = el("button", { type: "button", class: "forget", title: "effacer ce projet de ce navigateur", "aria-label": "effacer " + r.name, onclick: () => {
-      const marks = Object.keys(local("marks:" + r.project, {})).length;
-      if (marks && !gone.dataset.sure) { gone.dataset.sure = "1"; gone.textContent = "effacer aussi ses " + marks + " marques ?"; return; }
-      forget(r).then(() => empty());
+    // The annotations cannot be made again: how many go with the project is said first, and they can be saved.
+    const gone = el("button", { type: "button", class: "forget", title: "effacer ce projet de ce navigateur", "aria-label": "effacer " + r.name, onclick: async () => {
+      const n = gone.dataset.sure ? 0 : await notes.adopt(r.project).then(() => notes.count(r.project)).catch(() => null);      // null: not known, so asked
+      if (n === 0) { forget(r).then(() => empty()); return; }
+      gone.dataset.sure = "1";
+      gone.textContent = "effacer aussi ses " + (n === null ? "annotations" : many(n, "annotation")) + " ?";
+      gone.before(el("button", { type: "button", class: "forget", onclick: () => saveNotes(r) }, "les sauvegarder"));
     } }, "✕");
     const last = r.repo ? el("a", { href: address.write({ repo: r.repo, ref: r.ref || "", settings: r.settings, at: [] }) }, "dernière version") : null;
     const open = r.repo ? el("a", { href: r.at }, r.name) : el("a", { href: "./", onclick: (e) => { e.preventDefault(); reopen(r); } }, r.name);
@@ -551,9 +557,18 @@ async function forget(r) {
   const mine = local("tables", []).filter((n) => n.startsWith(r.project + "@"));
   for (const n of mine) setLocal("table:" + n, null);
   setLocal("tables", local("tables", []).filter((n) => !mine.includes(n)));
-  setLocal("marks:" + r.project, null);
   if (r.repo) { const t = tokens(); delete t[r.repo]; setLocal("tokens", t); }
+  await notes.forget(r.project);
   await store.forget(r.project);
+}
+// Its annotations, in a file that the list of the annotations (L) reads again.
+async function saveNotes(r) {
+  const all = await notes.load(r.project), a = el("a", { href: URL.createObjectURL(new Blob([ArianeNotes.backup(all)], { type: "application/json" })), download: "annotations-" + r.name.replace(/[^\p{L}\p{N}.-]+/gu, "-") + ".json" });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  await notes.saveNow(r.project, new Date().toISOString());
 }
 
 // ---- the page --------------------------------------------------------------------------------------------------------------

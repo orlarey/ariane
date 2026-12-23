@@ -36,7 +36,7 @@ language: fr
 
 # Le but
 
-On lit le compilateur sur la table à cartes. Aujourd'hui, une seule chose peut être notée en passant : « il manque un commentaire » (C), dans une liste qu'on exporte (L). Cette note étend les marques à tout ce qu'un lecteur peut avoir à dire d'une fonction, y compris qu'il l'a comprise.
+On lit le compilateur sur la table à cartes. Dans la première page, une seule chose pouvait être notée en passant : « il manque un commentaire » (C), dans une liste qu'on exporte (L). Cette note étend les marques à tout ce qu'un lecteur peut avoir à dire d'une fonction, y compris qu'il l'a comprise.
 
 Elle répond aussi à une autre question. Une session écrit plus de code qu'on ne peut en lire. Que valent les fonctions qu'on n'a pas lues ? On en **tire quelques-unes au sort**, on les lit vraiment, et on en déduit ce qu'on peut dire des autres.
 
@@ -82,7 +82,7 @@ Avis       ::= Compris                         (* 4 *)
              | PasCompris                      (* 5 *)
 ```
 
-La note est libre et facultative. La clé est courte et tirée au hasard (`A-7f3c`) : elle sert à parler de l'annotation dans un fichier.
+La note est libre et facultative. La clé est tirée au hasard, sur 64 bits. On n'en montre que le début, `A-7f3c`, autant de chiffres qu'il en faut pour la distinguer des autres : elle sert à parler de l'annotation dans un fichier.
 
 Une annotation porte sur une fonction ou sur une déclaration : tout ce qui a une carte. Celles qui attendent quelque chose (les trois remarques, et « pas compris ») sont des **demandes**. « Compris » n'attend rien.
 
@@ -98,6 +98,9 @@ L'**empreinte du corps** h(f) est le condensé des lexèmes du texte de f, comme
 - Les branches écartées par un `#if` sont comprises : la carte les montre, donc on les a lues.
 - Le nom de f est ôté pour qu'un simple renommage laisse h inchangé.
 - Un commentaire réécrit au milieu du corps change c. C'est nécessaire : une remarque peut porter sur lui.
+- La fin d'une directive (`#if`, `#define`) est un lexème : la déplacer change le sens du texte.
+
+Les deux empreintes se calculent dans la page, depuis les textes du modèle : un modèle déjà gardé, ou préparé d'avance, n'a pas à les contenir. Chacune a 53 bits. Sur les 8 002 corps différents de Faust, la probabilité que deux aient la même par accident est de l'ordre de 4·10⁻⁹. Les calculer pour toutes les entités de Faust (9 336 textes) prend 0,4 s ; la page ne le fait que pour les cartes annotées, sauf quand une entité a disparu.
 
 La spécification de l'application prévoyait ces empreintes pour « Depuis ma dernière visite », avec des définitions moins précises ; elle prend celles-ci.
 
@@ -115,6 +118,8 @@ Soit a une annotation posée sur f, avec les empreintes $h_a$ et $c_a$, et V la 
 
 Un nouveau commentaire n'enlève rien à ce qu'on a compris du code. Mais il est la réponse attendue à « le commentaire n'est pas clair », et peut suffire à celui qui n'avait pas compris. L'empreinte du corps seule laisserait ces annotations muettes au moment où il faut les relire.
 
+Une remarque à revoir peut être **toujours vraie** : le lecteur le dit (Maintenir), et elle prend les empreintes de la version ouverte. Pour « compris », il suffit de le redire.
+
 « Compris » perd ainsi sa valeur dès que le corps change, et la carte le dit : « compris le 23 décembre, le code a changé depuis ». Combien de fois cela arrive-t-il ? Mesuré sur les 4 494 fonctions de Faust, entre le commit du 16 décembre 2026 et des commits antérieurs de `compiler/` :
 
 ```tsv
@@ -128,7 +133,7 @@ Un nouveau commentaire n'enlève rien à ce qu'on a compris du code. Mais il est
 Après seize jours de travail, neuf lectures sur dix valent donc encore.
 
 Une entité disparue
-:   Si une seule entité de la version ouverte a l'empreinte $h_a$, c'est la même, renommée ou déplacée : l'annotation la suit, et le dit. Sinon l'annotation est **sans objet**. Elle reste dans la liste, avec les lignes qu'elle citait, jusqu'à ce que le lecteur la ferme.
+:   Si une seule entité de la version ouverte a l'empreinte $h_a$, c'est la même, renommée ou déplacée : l'annotation la suit, et le dit. Sinon l'annotation est **sans objet**. Elle reste dans la liste, avec les lignes qu'elle citait, jusqu'à ce que le lecteur la ferme. La page n'a que le code atteint avec les réglages : elle dit « retiré, ou hors de ce que les réglages atteignent ». Tant que le projet n'est pas entièrement lu, elle dit « pas encore lue ».
 
 Une limite
 :   L'empreinte ne parle que du texte de f. Si une fonction que f appelle change de comportement, « compris » reste affiché sur f, et n'est signalé que sur l'appelée. La page ne prétend pas le contraire : elle dit « compris », et non « correct ».
@@ -141,7 +146,7 @@ Une annotation sur des lignes garde leur texte et leur place dans le corps. Dans
 - trouvée plusieurs fois, à la place la plus proche de l'ancienne ;
 - pas trouvée, elle remonte en tête de la carte, avec le texte qu'elle citait.
 
-Aucun numéro de ligne n'est utilisé pour la retrouver.
+Aucun numéro de ligne n'est utilisé pour la retrouver. « Compris » porte toujours sur toute la carte, même si des lignes étaient choisies.
 
 # Poser sans s'interrompre
 
@@ -150,24 +155,25 @@ geste	effet
 C puis un chiffre	pose l'annotation sur la carte au front ; c'est fini
 C, du texte, Entrée, puis un chiffre	la même, avec une note
 V	commence à choisir des lignes à la ligne lue ; ↑ et ↓ étendent, C annote, Échap renonce
-glisser dans la marge des numéros	choisit des lignes à la souris
-C puis ↑ ou ↓	choisit une annotation déjà posée sur cette carte ; Entrée propose d'y ajouter une note, de la fermer ou de la rouvrir
-N et Maj+N	l'annotation suivante ou précédente de la liste en cours
+un clic sur un numéro, ou glisser dans la marge des numéros	choisit des lignes à la souris
+C puis ↑ ou ↓	choisit une annotation déjà posée sur cette carte ; Entrée propose d'y ajouter une note, de la dire toujours vraie, de la fermer, de la rouvrir ou de la retirer
+N et Maj+N	l'annotation suivante ou précédente de la liste en cours : à relire, puis à revoir, puis ouvertes
 L	la liste des annotations
 ```
 
-C ouvre une barre posée sur le bas de la carte, sans rien déplacer : les cinq genres et leur chiffre. Un chiffre choisit et referme. Si l'on tape autre chose qu'un chiffre, c'est la note qui commence ; dans une note, les chiffres sont du texte.
+C ouvre une barre posée sur le bas de la carte, sans rien déplacer : les cinq genres et leur chiffre. Un chiffre choisit et referme. Si l'on tape autre chose qu'un chiffre, c'est la note qui commence ; dans une note, les chiffres sont du texte. Un clic ailleurs referme la barre sans perdre la note commencée.
 
-Les chiffres sont reconnus à la place de la touche, avec ou sans Maj. Sur un clavier français, ils demandent Maj, et la table ne reconnaît aujourd'hui que le caractère : le choix d'une méthode, de 1 à 9, a le même défaut et sera corrigé de même.
+Les chiffres sont reconnus à la place de la touche, avec ou sans Maj : sur un clavier français, ils demandent Maj. Il en est de même pour le choix d'une méthode, de 1 à 9. La contrepartie : une note qui commence par un chiffre, ou par le « é » d'un clavier français, qui est sur la touche 2, demande Entrée d'abord.
 
 Ce que la carte montre :
 
 - dans sa bande, le verdict et le nombre de remarques, par genre ; « à revoir » en ambre ;
-- dans la marge, un trait à côté des lignes annotées, de la couleur du genre ; au survol, la note et la réponse s'il y en a une.
+- dans la marge, un trait à côté des lignes annotées, de la couleur du genre ;
+- au survol de l'un ou de l'autre, ou quand N y a mené, la note, et la réponse s'il y en a une.
 
 La liste en cours, que N et Maj+N parcourent, est la dernière ouverte : les annotations, un tirage, ou les changements depuis la dernière visite.
 
-La liste des annotations (L) range les demandes par état, dans l'ordre du déroulé : à relire, à revoir, ouvertes, sans objet, fermées. Un clic mène à la carte. Elle dit aussi combien de fonctions atteintes sont comprises, sur combien.
+La liste des annotations (L) range les demandes par état, dans l'ordre du déroulé : à relire, à revoir, ouvertes, sans objet ; puis, repliées, les fonctions comprises et les demandes fermées. ↑ ↓ et Entrée, ou un clic, mènent à la carte. Elle dit aussi combien de fonctions atteintes sont comprises, sur combien.
 
 # La vie d'une annotation
 
@@ -176,14 +182,16 @@ Une annotation n'est jamais réécrite. Elle est la suite de ses **événements*
 ```adt
 Evenement ::= Poser | Noter(texte)
             | Repondre(Reponse)                (* le seul que la session puisse écrire *)
-            | Fermer | Rouvrir(texte) | Retirer
+            | Fermer | Rouvrir(texte, Ancre) | Retirer
+            | Maintenir(Ancre)                 (* toujours vrai dans la version ouverte *)
+            | Exporter(lot)                    (* écrit par la page, quand le fichier part *)
 Reponse   ::= Fait(commit) | Conclu(Faute, texte) | Refuse(raison) | Question(texte)
 Faute     ::= LeCommentaire | LeCode
             | Aucune                           (* les deux disent vrai *)
 Etat      ::= Ouverte | Repondue(Reponse) | Fermee | Retiree
 ```
 
-On écrit $a : s \to s'$ quand un événement fait passer la demande a de l'état s à l'état s'. Le lecteur a quatre règles, la session une seule.
+On écrit $a : s \to s'$ quand un événement fait passer la demande a de l'état s à l'état s'. Le lecteur a cinq règles, la session une seule.
 
 ```inference (Poser)
 nouvelle(a)
@@ -215,9 +223,17 @@ a : Ouverte; \neg \mathsf{exportée}(a)
 a : Ouverte \to Retiree
 ```
 
+```inference (Maintenir, par le lecteur)
+a : Ouverte; auFront(carte(a))
+---
+a : Ouverte \to Ouverte; ancre(a) := ancre_V(f)
+```
+
+Rouvrir remplace l'ancre de même. Noter et Exporter ne changent pas l'état : une annotation est exportée si elle a un événement Exporter. Un événement que l'état ne permet pas est gardé, et sans effet ; c'est ce qui permet de réunir deux copies sans choisir entre elles. L'ordre est celui des dates.
+
 - **Fermer demande la carte.** On ferme depuis la carte de la fonction, ouverte au front, jamais depuis la liste. C'est ce qui donne un sens à « après relecture ». La seule exception est une annotation sans objet, qui n'a plus de carte.
 - **Rouvrir** sert à dire « ce n'est pas ça » : la note ajoutée part avec le prochain export.
-- « Pas compris » se ferme en donnant l'autre verdict : 4.
+- « Pas compris » se ferme en donnant l'autre verdict : 4. De même dans l'autre sens : donner un verdict ferme le précédent.
 - **Retirer** ôte de la liste une annotation posée par erreur. Après un export, on ne retire plus, on ferme.
 - Une réponse à une demande qui n'est plus ouverte n'est pas appliquée ; la page le signale.
 
@@ -442,10 +458,11 @@ L'intervalle est celui de la loi binomiale, avec la même règle pour les inconn
 
 Tout reste dans le navigateur, et rien n'est envoyé. Contrairement au modèle, les annotations ne se recalculent pas : les perdre serait perdre des heures de lecture.
 
-- Elles sont dans IndexedDB, par projet, et non par version. Les marques actuelles deviennent des remarques de genre commentaire, sans empreinte, donc à revoir.
+- Elles sont dans IndexedDB, dans une base à part, par projet, et non par version. Les marques actuelles deviennent des remarques de genre commentaire, sans empreinte, donc à revoir.
 - Deux onglets du même projet peuvent annoter en même temps : chaque annotation est rangée à part, et les onglets se préviennent.
 - **Une sauvegarde** écrit toutes les annotations et tous les tirages dans un fichier JSON, avec leurs événements. La relire dans un autre navigateur réunit les deux ensembles d'événements ; la relire deux fois ne change rien.
-- La liste dit combien d'annotations ont été posées depuis la dernière sauvegarde.
+- La liste dit combien d'annotations ont été posées ou modifiées depuis la dernière sauvegarde. Si le navigateur ne garde rien (une fenêtre privée), elle le dit.
+- Une page autonome n'a pas de nom de projet : ses annotations sont gardées sous le nom écrit dans son en-tête.
 - Effacer un projet de Récents demande confirmation s'il a des annotations, et propose la sauvegarde.
 
 Les annotations et les tirages appartiennent au lecteur : ils ne sont pas dans l'adresse, et un lien partagé ne les montre pas.
@@ -454,8 +471,8 @@ Les annotations et les tirages appartiennent au lecteur : ils ne sont pas dans l
 
 ```tsv
 règle	juge
-les empreintes	sur des changements plantés (espaces, retour à la ligne, commentaire de tête, commentaire du corps, chaîne, lexème, nom de la fonction), h et c changent quand ils le doivent, et seulement alors ; la page et codemodel.py donnent les mêmes sur Faust, ninja et tinyxml2
-les lexèmes	pour chaque fonction de Faust, ôter ses commentaires ne change pas h
+les empreintes	sur des changements plantés (espaces, retour à la ligne, commentaire de tête, commentaire du corps, chaîne, lexème, nom de la fonction), h et c changent quand ils le doivent, et seulement alors ; la page et un programme Python écrit à part donnent les mêmes sur Faust, ninja et tinyxml2
+les lexèmes	pour chaque texte de Faust, ses commentaires ôtés par gcc, h ne change pas
 à revoir	pour chaque genre et chaque changement planté, l'état attendu ; une fonction renommée, déplacée, retirée
 les lignes citées	des lignes déplacées, répétées, modifiées : la place attendue, ou la tête de la carte
 le geste	C et un chiffre, en deux frappes : la carte, la ligne lue, le défilement et le temps sont les mêmes avant et après ; de même avec les touches d'un clavier français
@@ -474,7 +491,7 @@ le réseau	aucune requête pendant qu'on annote, qu'on tire et qu'on exporte
 Trois livraisons, chacune utile seule. Elles prennent place après l'étape 1 de l'application.
 
 Annoter
-:   Les empreintes dans le modèle, les cinq genres, les lignes, l'état « à revoir », la liste, la sauvegarde. C'est fini quand on lit un quart d'heure en annotant sans quitter le clavier, et qu'on retrouve tout sur la version du lendemain, avec ce qui est à revoir.
+:   **Construit** (23 décembre 2026). Les empreintes, les cinq genres, les lignes, l'état « à revoir », la liste, la sauvegarde ; et l'export du seul lot « commentaires », que les marques avaient déjà. C'est fini quand on lit un quart d'heure en annotant sans quitter le clavier, et qu'on retrouve tout sur la version du lendemain, avec ce qui est à revoir.
 
 L'aller-retour
 :   Les trois lots et leurs consignes, le retour du fichier, la relecture. C'est fini quand un lot de chaque sorte a fait l'aller-retour avec une vraie session sur Faust.

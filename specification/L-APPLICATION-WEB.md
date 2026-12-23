@@ -109,7 +109,7 @@ Le retour
 Une **page** est déterminée par quatre choses : un projet p, un commit c de ce projet, les réglages r de l'analyse, et une pile $\pi$, c'est-à-dire un chemin dans le programme. L'adresse de la page les dit toutes les quatre.
 :::
 
-Tout le reste se range en deux espèces, et n'est pas dans l'adresse. Ce qui ne fait que gagner du temps : l'analyse gardée, le modèle prêt. Ce qui appartient au lecteur : le zoom, le plein écran, ses marques, ses autres piles.
+Tout le reste se range en deux espèces, et n'est pas dans l'adresse. Ce qui ne fait que gagner du temps : l'analyse gardée, le modèle prêt. Ce qui appartient au lecteur : le zoom, le plein écran, ses annotations, ses autres piles.
 
 # Ouvrir un projet
 
@@ -449,10 +449,10 @@ langage	c++ ou typescript
 projet et version	le dépôt, la branche, le commit et sa date, ou le nom du dossier
 departs	la liste des points de départ, au lieu d'un seul
 modules	les fichiers et les scripts de page, avec leur texte replié
-empreinte du corps, pour chaque fonction	le condensé de ses lexèmes, sans les commentaires ni le nom de la fonction
-empreinte des commentaires, pour chaque fonction	le condensé de son commentaire et de ceux de son texte
 ecartes	les fichiers non lus, et pourquoi
 ```
+
+Les empreintes d'une fonction, celle de son corps et celle de ses commentaires, n'y sont pas : la page les calcule depuis les textes du modèle ([RELIRE-LE-CODE](RELIRE-LE-CODE.md)).
 
 L'**identifiant** d'une entité ne contient jamais de numéro de ligne. En C++, c'est l'USR de clang, comme aujourd'hui. En TypeScript, c'est le chemin du fichier et le nom qualifié : `src/main.ts#ouvrir.fermer` pour la fonction `fermer` écrite dans `ouvrir`. Deux entités de même nom dans le même texte sont distinguées par leur rang.
 
@@ -470,7 +470,7 @@ Le plein écran
 :   un bouton, ou la touche F. Le navigateur se réserve Échap pour en sortir ; Retour arrière ferme donc aussi la carte au front, en plein écran comme ailleurs.
 
 Marquer
-:   C marque la carte au front : « il manque un commentaire », avec une note. L ouvre la liste, qu'on exporte en Markdown. Ces deux fonctions existent dans l'ancienne page ; elles passent sur la table, telles que la spécification de référence les décrit. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) les étend en annotations.
+:   C et un chiffre annotent la carte au front, avec une note si l'on veut ; L ouvre la liste, N mène à la suivante. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) décrit ces annotations. Elles étendent les marques « il manque un commentaire » de l'ancienne page.
 
 La carte d'un module
 :   a le même aspect qu'une carte de fonction. Une ligne repliée porte le nom de ce qu'elle déclare, qui est un lien.
@@ -566,7 +566,7 @@ Tout est dans le navigateur, sous le nom `ariane`. Effacer un projet de Récents
 quoi	où	combien de temps
 les projets récents, leurs réglages, leur dernière table	localStorage	jusqu'à effacement
 le zoom	localStorage	le même pour tous les projets
-les marques et leurs notes	localStorage	jusqu'à effacement, et dans la liste exportée
+les annotations	IndexedDB, dans une base à part	jusqu'à effacement du projet, et dans la sauvegarde que le lecteur fait
 les empreintes de la version vue	IndexedDB	jusqu'à la suivante
 les dossiers du disque retenus (Chrome, Edge)	IndexedDB	jusqu'à effacement ; le navigateur redemande l'accès
 les modèles déjà calculés, par version	IndexedDB	les cinq dernières versions de chaque projet
@@ -574,7 +574,7 @@ les réponses du lecteur C++, par morceaux	IndexedDB	tant qu'une unité gardée 
 un jeton de lecture pour un dépôt privé	localStorage	jusqu'à effacement
 ```
 
-La place ne manque pas : Chrome et Safari accordent à un site jusqu'à 60 % du disque, Firefox 10 % ou 10 Go. Mais ces données peuvent disparaître. Safari les efface après sept jours d'utilisation du navigateur sans visite du site. La page demande donc qu'elles soient conservées (`navigator.storage.persist()`), sans que ce soit garanti. Rien de ce qui est ici n'est nécessaire : ce qui manque est recalculé, sauf les marques, qu'on peut exporter.
+La place ne manque pas : Chrome et Safari accordent à un site jusqu'à 60 % du disque, Firefox 10 % ou 10 Go. Mais ces données peuvent disparaître. Safari les efface après sept jours d'utilisation du navigateur sans visite du site. La page demande donc qu'elles soient conservées (`navigator.storage.persist()`), sans que ce soit garanti. Rien de ce qui est ici n'est nécessaire : ce qui manque est recalculé, sauf les annotations, qu'on peut sauvegarder.
 
 ## Le même commit
 
@@ -672,7 +672,7 @@ le texte hostile	tests/app.js hostile : un projet dont les noms, les commentaire
 le modèle calculé dans la page	tests/model.py : pour chaque fonction de Faust, ninja et tinyxml2, le même texte, les mêmes pas et les mêmes noms que codemodel.py
 la lecture à mesure	tests/app.js progress : qui se promène pendant la lecture garde sa table ; la première carte vient tôt
 les réglages	tests/app.js settings : ceux d'ariane.json, ceux de la page, une option qui ne fait relire que ce qu'elle touche
-les marques	tests/app.js marks : une carte marquée, la liste, son export
+les annotations	tests/notes.js, tests/prints.py, tests/app.js annotate, review et before : voir RELIRE-LE-CODE
 le dépôt privé et les refus	tests/app.js private : un jeton demandé, la limite de GitHub, un fichier coupé
 la table	tests/pile.js, sans aucun nom de Faust, sur quatre modèles : Faust, ninja, tinyxml2, markpage (à l'étape 2)
 la rapidité	le modèle prêt de Faust s'affiche en moins de 3 s ; en lisant Faust dans la page, la première carte s'ouvre en moins de 15 s ; markpage est lu en moins de 10 s, réception comprise
@@ -682,7 +682,7 @@ Les juges actuels restent, dont celui des liens en C++.
 
 # Le plan
 
-Chaque étape est mise en ligne et sert sans les suivantes. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) propose de placer les annotations et le tirage au sort entre l'étape 1 et l'étape 2 ; les empreintes de l'étape 3 y seraient faites.
+Chaque étape est mise en ligne et sert sans les suivantes. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) place les annotations et le tirage au sort entre l'étape 1 et l'étape 2 ; les empreintes de l'étape 3 y sont faites, avec les annotations.
 
 ## Étape 1 — L'application et le C++
 
@@ -706,7 +706,7 @@ C'est fini quand markpage, faustcode, faustmodular et Ariane elle-même s'ouvren
 
 ## Étape 3 — Depuis ma dernière visite
 
-- Les empreintes, la version vue, les états, N et Maj+N.
+- La version vue, les états, N et Maj+N ; les empreintes existent déjà.
 - Le juge de la comparaison.
 
 C'est fini quand, après une nuit de travail sur Faust, on ouvre Ariane et on ne lit que ce qui a changé.
@@ -718,7 +718,7 @@ L'exécution et les options, étapes 3 et 6 du plan de la spécification de réf
 - **Modifier le code.** Ariane lit ; un éditeur écrit.
 - **Les autres langages** (Rust, Python, Faust). Le modèle n'en exclut aucun, mais chacun demande un analyseur qui résout les noms et tient dans la page. Un analyseur de syntaxe seul ne suffit pas : il faudrait deviner.
 - **Les fichiers `.vue` et `.svelte`**, le CSS, et le HTML hors de ses scripts.
-- **Le travail à plusieurs** : partager ses marques passe par la liste exportée.
+- **Le travail à plusieurs** : partager ses annotations passe par une sauvegarde.
 - **Le téléphone** : la page s'y ouvre, mais la table demande un clavier et de la place.
 - **Les très gros projets.** Rien n'a été mesuré au-delà de Faust (272 unités C++) et de markpage (124 fichiers TypeScript).
 

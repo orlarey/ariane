@@ -737,7 +737,7 @@ suivent le déplacement. Quand la recherche est ouverte, les flèches lui appart
 
 # Les commentaires à écrire
 
-*Cette boucle est étendue à toutes les annotations du lecteur par
+*Cette boucle est remplacée, sur la table à cartes, par les annotations du lecteur :
 [RELIRE-LE-CODE](RELIRE-LE-CODE.md).*
 
 L'outil web n'utilise pas d'IA. Il montre ce qui manque, et les commentaires s'écrivent ailleurs :

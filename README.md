@@ -16,7 +16,7 @@ Elles sont dans [`specification/`](specification/), au format markpage.
 | :--- | :--- |
 | [VOIR-CE-QUE-FAIT-LE-COMPILATEUR.md](specification/VOIR-CE-QUE-FAIT-LE-COMPILATEUR.md) | la spécification v0 : le déroulé, pourquoi et comment, les sources des faits, les vues, la navigation, les commentaires à écrire, les juges, le plan |
 | [L-APPLICATION-WEB.md](specification/L-APPLICATION-WEB.md) | la spécification v0 de l'application : Ariane à une adresse, pour explorer un projet C++, TypeScript ou JavaScript pris sur GitHub ou sur le disque ; les liens, la comparaison de deux versions, la sûreté, le plan |
-| [RELIRE-LE-CODE.md](specification/RELIRE-LE-CODE.md) | la spécification v0, pour discussion : annoter le code en le lisant, faire l'aller-retour avec une session, tirer au sort des points de contrôle et en faire le bilan |
+| [RELIRE-LE-CODE.md](specification/RELIRE-LE-CODE.md) | la spécification v0 : annoter le code en le lisant (construit), faire l'aller-retour avec une session, tirer au sort des points de contrôle et en faire le bilan |
 
 ## État
 
@@ -43,7 +43,12 @@ ne fait relire que ce qui a changé. Le compilateur Faust entier : première car
 2 min 32 s sur quatre cœurs, rouvert en 0,3 s. Voir [`web/`](web/) pour s'en servir, et la
 [spécification](specification/L-APPLICATION-WEB.md).
 
-Il reste, pour l'étape 1 de cette spécification : les modèles prêts et l'action qui les refait, et la mise
+En lisant, on annote : C et un chiffre disent qu'un commentaire n'est pas clair, que le code ne l'est pas, que
+les deux se contredisent, qu'on a compris ou non. Dans une version suivante, chaque annotation dont le texte a
+changé est à revoir. Voir la [spécification](specification/RELIRE-LE-CODE.md) ; l'aller-retour avec une session
+et le tirage au sort restent à faire.
+
+Il reste, pour l'étape 1 de la spécification de l'application : les modèles prêts et l'action qui les refait, et la mise
 en ligne. L'application n'a été essayée que dans Chromium.
 
 **Les phases, tirées de la sortie de `faust -time`** (`maquettes/deroule/`, l'ancienne page). Elle montre l'arbre des
@@ -163,14 +168,15 @@ extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
                  codeindex.py indexe le code avec libclang, codemodel.py en tire le modèle (étape 2) ;
                  infrastructure.txt, faust-targets.cmake
 reader/          le lecteur C++ de la page : reader.cpp (les règles), build.sh, headers.py, read.mjs (dans Node)
-web/             l'application : index.html, ariane.css, table.js (la table à cartes), app.js et ses modules
+web/             l'application : index.html, ariane.css, table.js (la table à cartes), notes.js (les
+                 annotations), app.js et ses modules
                  (address, github, store, project), projets.json ; README.md
 web/cxx/         le lecteur construit, les en-têtes de Linux, et ce qui les fait lire un projet :
                  commands.js, read.js, worker.js, unit.js, merge.js, model.js ; PROVENANCE.md
 maquettes/       deroule/ : l'ancienne page, le déroulé en rangs et les phases de -time
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
-                 liens.py (la systématicité des liens) ; app.js (l'application), pile.js (la table),
+                 liens.py (la systématicité des liens) ; notes.js et prints.py (les annotations) ; app.js (l'application), pile.js (la table),
                  navigation.js (l'ancienne page) ; pour le lecteur de la page, test_reader.py et
                  commands.mjs (petits projets), reader.py (les mêmes faits que codeindex.py),
                  model.py (le même modèle que codemodel.py), guessed.py (les commandes devinées),
@@ -181,6 +187,10 @@ tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex
 
 ```bash
 python3 -m unittest discover -s tests
+```
+
+```bash
+node tests/notes.js
 ```
 
 ```bash
@@ -200,6 +210,13 @@ node tests/app.js reading FAUST grame-cncm/faust master-dev-efficiency
 
 `tests/pile.js` a de même des parties (`SCENES=search`, `beside`, `notes`, `others` ; `SCENES=0` pour les seuls
 parcours au hasard). À la fin, il dit ce que le projet n'avait pas de quoi juger ; `ALL=1` en fait un échec.
+
+Les empreintes des annotations sont comparées à celles d'un programme écrit à part, sur tous les textes d'un
+modèle, et à ce qu'il en reste quand gcc en a ôté les commentaires :
+
+```bash
+python3 tests/prints.py code.json
+```
 
 Le lecteur de la page a quatre juges de plus, sur un vrai projet. Le premier compare ses faits à ceux de
 `codeindex.py`, unité par unité ; le deuxième lit le projet dans Chromium, sous la politique de
