@@ -12,6 +12,7 @@ language: fr
 - **Le but** — ouvrir une adresse, choisir un projet, l'explorer.
 - **Ce qu'on reprend, ce qui manque** — les applications existantes, et Ariane aujourd'hui.
 - **Les principes** — six règles que l'application ne transgresse pas.
+- **Le scénario** — de la page vide au lien qu'on envoie.
 - **Ouvrir un projet** — un projet, ses versions, les quatre endroits d'où il vient.
   - **Les réglages d'un projet** — points de départ, dossiers écartés, infrastructure.
 - **Lire le C++** — clang en WebAssembly, dans la page.
@@ -27,7 +28,7 @@ language: fr
   - **Ce que cela donne** — mesuré sur trois applications.
 - **Le modèle** — ce qui change dans le format.
 - **L'interface** — la table à cartes, et ce qui l'entoure.
-- **Les liens** — une adresse pour chaque entité de chaque version.
+- **Les liens** — l'adresse suffit à retrouver la page.
 - **Depuis ma dernière visite** — comparer deux versions.
 - **Ce qui est gardé** — dans le navigateur, et nulle part ailleurs.
   - **Le même commit** — le modèle est repris tel quel.
@@ -85,19 +86,44 @@ Le texte d'un projet est du texte
 Une seule table
 :   la page est la même quels que soient le langage et l'origine du projet. Seul le modèle change.
 
+# Le scénario
+
+**Convenu le 23 décembre 2026.** Un onglet montre un projet, à un commit. L'adresse de l'onglet dit lequel, et cette adresse suffit.
+
+La page vide
+:   L'adresse nue d'Ariane montre toujours la même chose : de quoi ouvrir un projet, et rien d'autre. Elle ne rouvre pas la dernière table ; les projets récents sont là, à un clic.
+
+L'ouverture
+:   On donne un dépôt GitHub. Ariane cherche le dernier commit de sa branche et l'écrit aussitôt dans l'adresse. L'analyse commence par le fichier de départ, et la première carte s'ouvre sans attendre la fin.
+
+La navigation
+:   L'adresse suit ce qu'on regarde : elle dit à tout moment la pile de devant. **Partager** ne fait que la copier.
+
+Un autre projet
+:   **Ouvrir** reste dans l'en-tête. Il ouvre une page vide dans un nouvel onglet. La table en cours n'est jamais remplacée, et deux versions d'un projet se regardent côte à côte.
+
+Le retour
+:   Quand on rouvre une adresse déjà vue, l'analyse gardée par le navigateur resert. Si elle a été effacée, elle est refaite, et donne la même chose.
+
+::: definition [Page]
+Une **page** est déterminée par quatre choses : un projet p, un commit c de ce projet, les réglages r de l'analyse, et une pile $\pi$, c'est-à-dire un chemin dans le programme. L'adresse de la page les dit toutes les quatre.
+:::
+
+Tout le reste se range en deux espèces, et n'est pas dans l'adresse. Ce qui ne fait que gagner du temps : l'analyse gardée, le modèle prêt. Ce qui appartient au lecteur : le zoom, le plein écran, ses marques, ses autres piles.
+
 # Ouvrir un projet
 
 ::: definition [Projet, version, modèle]
-Un **projet** est un ensemble de fichiers de code pris à un endroit : un dépôt GitHub, un dossier du disque, ou un modèle prêt. Une **version** est un état de ces fichiers : un commit pour un dépôt, l'instant de la lecture pour un dossier. Le **modèle** d'une version est ce que la page affiche : les textes, les noms et leurs définitions, les pas. Il est calculé dans la page, ou d'avance.
+Un **projet** est un ensemble de fichiers de code pris à un endroit : un dépôt GitHub ou un dossier du disque. Une **version** est un état de ces fichiers : un commit pour un dépôt, l'instant de la lecture pour un dossier. Le **modèle** d'une version est ce que la page affiche : les textes, les noms et leurs définitions, les pas. Il est calculé dans la page, ou d'avance.
 :::
 
-Il y a une seule commande, **Ouvrir**, et une seule boîte. Elle a quatre volets :
+La page vide est le seul endroit d'où l'on ouvre un projet. Elle a quatre volets, le champ GitHub en tête :
 
 Récents
-:   les projets déjà ouverts, avec leur dernière version vue. Un clic rouvre la table où on l'avait laissée.
+:   les projets déjà ouverts, avec la version vue. Un clic rouvre la table où on l'avait laissée ; un autre lien mène à la dernière version de la branche.
 
 Modèles prêts
-:   la liste publiée avec l'application, d'abord le compilateur Faust. Chaque projet y a ses versions, la plus récente en tête.
+:   les projets déjà lus et publiés avec l'application, d'abord le compilateur Faust. Ce sont des liens comme les autres, vers un dépôt et un commit.
 
 GitHub
 :   un champ reçoit `propriétaire/dépôt`, ou l'adresse d'une page du dépôt, avec ou sans branche, commit ou dossier. La lecture demande à `api.github.com` le commit de la branche et la liste des fichiers, soit deux requêtes, puis les fichiers un à un à `raw.githubusercontent.com`, comme le fait `StoreReader` de faustmodular. Un dépôt privé demande un jeton limité à la lecture de ce dépôt.
@@ -110,7 +136,9 @@ La page choisit comment lire :
 ```algorithm "Ouvrir un projet"
 if le fichier est un modèle then
   l'afficher
-else if un modèle prêt existe pour ce dépôt et cette version then
+else if le navigateur a gardé le modèle de cette version, avec ces réglages then
+  l'afficher
+else if un modèle prêt existe pour cette version, avec ces réglages then
   charger le modèle prêt et l'afficher
 else if le projet a des fichiers C, C++, TypeScript ou JavaScript then
   les analyser dans la page, et afficher ce qui est lu à mesure
@@ -419,13 +447,16 @@ L'**identifiant** d'une entité ne contient jamais de numéro de ligne. En C++, 
 
 # L'interface
 
-La table à cartes de `maquettes/pile` devient la page de l'application, dans `web/`. Ses cartes, ses piles, ses touches, sa recherche et ses post-it ne changent pas. Quatre choses changent autour :
+La table à cartes de `maquettes/pile` devient la page de l'application, dans `web/`. Ses cartes, ses piles, sa recherche et ses post-it ne changent pas. Cinq choses changent autour :
 
 L'en-tête
-:   tient sur une ligne : Ariane, **Ouvrir**, le nom du projet et sa version, **Chercher**, **Partager**, **Aide**. L'explication des touches, qui occupe aujourd'hui le haut de la page, passe dans Aide (touche ?).
+:   tient sur une ligne : Ariane, **Ouvrir**, le nom du projet et sa version, **Chercher**, **Partager**, le zoom, le plein écran, **Aide**. L'explication des touches, qui occupe aujourd'hui le haut de la page, passe dans Aide (touche ?).
 
-La première visite
-:   montre la boîte Ouvrir, avec le compilateur Faust à portée d'un clic. Les suivantes rouvrent la dernière table.
+Le zoom
+:   agrandit ou réduit la table, et non l'en-tête : de 50 % à 200 %. Deux boutons, ou Ctrl (⌘ sur un Mac) avec +, − et 0, ou le pincement sur un pavé tactile. Les touches + et − seules gardent leur rôle. Le zoom du navigateur n'aurait pas convenu : dans Chrome, il s'applique à toutes les pages de `orlarey.github.io`.
+
+Le plein écran
+:   un bouton, ou la touche F. Le navigateur se réserve Échap pour en sortir ; Retour arrière ferme donc aussi la carte au front, en plein écran comme ailleurs.
 
 Marquer
 :   C marque la carte au front : « il manque un commentaire », avec une note. L ouvre la liste, qu'on exporte en Markdown. Ces deux fonctions existent dans l'ancienne page ; elles passent sur la table, telles que la spécification de référence les décrit.
@@ -440,24 +471,51 @@ L'ancienne page (le déroulé en rangs, et les phases de `-time`) va dans `maque
 L'adresse de la page dit ce qui est ouvert :
 
 ```ebnf
-lien = adresse, "?", projet, [ "&ref=", version ], [ "&at=", entite ];
-projet = "repo=", proprietaire, "/", depot | "model=", nom;
-version = commit | branche;
-entite = identifiant | nom;
+lien = adresse, [ "?", projet, [ "&ref=", version ], { reglage }, { "&at=", entite } ];
+projet = "repo=", proprietaire, "/", depot;
+version = commit | branche | etiquette;
+reglage = "&src=", dossier | "&not=", motif | "&from=", entite | "&def=", definition;
+entite = nom | identifiant;
 ```
 
 Par exemple :
 
 ```text
-?repo=orlarey/markpage&ref=e26034a&at=src/main.ts%23bootstrap
-?model=faust&ref=06377ae&at=mterm::hasDivisor
+?repo=grame-cncm/faust&ref=06377aec30&at=main&at=compileFaust&at=compileOCPP
+?repo=ninja-build/ninja&ref=v1.12.1&def=USE_PPOLL
 ```
 
-- **Partager** copie le lien de la carte au front. Il porte toujours le commit, et non la branche : il montrera la même chose dans un an.
-- Un lien écrit à la main peut omettre la version (la branche par défaut du dépôt, le dernier modèle prêt) et donner un simple nom. Si plusieurs entités le portent, la recherche s'ouvre avec ce nom.
-- Un lien ouvre la carte par le plus court chemin depuis un point de départ, comme le fait déjà la recherche. Une fonction non atteinte s'ouvre seule.
-- Si l'entité n'existe pas dans cette version, ou si le modèle prêt n'est plus publié, la page le dit. Elle ouvre alors le fichier de l'entité, ou la version publiée la plus proche.
-- Un projet ouvert depuis le disque n'a pas de lien : le bouton Partager le dit.
+La version
+:   Un lien écrit à la main peut l'omettre (la branche par défaut), ou nommer une branche ou une étiquette. À l'ouverture, la page la remplace dans l'adresse par le commit, réduit à ses dix premiers caractères ; GitHub accepte cette forme. Un lien copié montre donc la même chose dans un an.
+
+Les réglages
+:   Ils changent le résultat de l'analyse, et sont dans l'adresse quand ils ne sont pas ceux du projet : son `ariane.json` à ce commit, ou ceux qu'Ariane fournit pour lui. `src`, `not`, `from` et `def` sont les champs `sources`, `ecarter`, `departs` et `definitions`. Chacun, s'il est présent, remplace le champ entier ; vide, il l'annule. Le champ `infrastructure` ne change que la présentation, et n'y est pas.
+
+La pile
+:   Les `at` successifs sont les cartes de la pile de devant, de la première à la dernière. Une entité y est écrite par son nom qualifié s'il n'en désigne qu'une, sinon par son identifiant.
+
+Ouvrir un lien refait la pile :
+
+```algorithm "Ouvrir la pile d'un lien"
+if le lien n'a pas de pile then
+  reprendre la table gardée pour ce projet et ce commit, ou montrer le point de départ
+else if la table gardée a cette pile au front then
+  reprendre la table entière
+else if le lien n'a qu'une entité then
+  l'ouvrir par le plus court chemin depuis un point de départ, comme la recherche
+else
+  ouvrir la première entité
+  for chaque entité suivante do
+    l'ouvrir par le premier lien qui y mène dans la carte précédente, sinon seule
+  end
+end
+```
+
+- Quand plusieurs entités portent un nom écrit à la main, la recherche s'ouvre avec ce nom.
+- Si une entité n'existe pas dans cette version, la page le dit, et ouvre la pile jusque-là.
+- Pendant la première lecture, les unités dont le texte contient les noms du lien sont lues avant les autres.
+- L'adresse est remplacée, et non ajoutée à l'historique : le bouton Retour du navigateur quitte le projet. Défaire et refaire restent Ctrl+Z et Maj+Ctrl+Z.
+- Un dossier du disque n'a pas de lien : l'adresse reste nue, et Partager le dit. Un dépôt privé en a un ; qui l'ouvre doit avoir son propre jeton.
 
 # Depuis ma dernière visite
 
@@ -493,6 +551,7 @@ Tout est dans le navigateur, sous le nom `ariane`. Effacer un projet de Récents
 ```tsv
 quoi	où	combien de temps
 les projets récents, leurs réglages, leur dernière table	localStorage	jusqu'à effacement
+le zoom	localStorage	le même pour tous les projets
 les marques et leurs notes	localStorage	jusqu'à effacement, et dans la liste exportée
 les empreintes de la version vue	IndexedDB	jusqu'à la suivante
 les dossiers du disque retenus (Chrome, Edge)	IndexedDB	jusqu'à effacement ; le navigateur redemande l'accès
@@ -590,7 +649,9 @@ les liens de TypeScript	pour chaque identificateur de chaque fichier, le service
 les entités et les pas	un petit projet dont tous les faits sont connus : chaque règle y a un cas, et chaque cas ambigu ses candidats
 la fermeture	faustcode est exécuté dans Chromium avec la mesure de couverture ; toute fonction exécutée du projet est dans la tranche, et chaque exception est comptée et expliquée
 une seule lecture	le même commit, lu depuis GitHub et depuis le disque, donne le même modèle
-les liens partagés	pour chaque entité, le lien fabriqué puis ouvert mène à la même carte
+le scénario	l'adresse nue montre la page vide ; une branche devient un commit dans l'adresse ; Ouvrir laisse la table en place ; la page rechargée est la même, le stockage gardé ou effacé
+les liens partagés	pour chaque entité, et pour des piles tirées au hasard, le lien fabriqué puis ouvert dans un navigateur neuf donne la même pile
+le zoom	à 50, 100 et 200 %, une carte se déplace sous la souris et une ligne se choisit là où l'on clique
 la comparaison	on plante des changements connus entre deux versions (ajout, retrait, renommage, corps, commentaire, espaces) ; la page montre exactement ceux-là
 le réseau	toutes les requêtes d'une session sont relevées ; aucune ne va ailleurs qu'au site et au projet demandé
 le texte hostile	un projet dont les noms, les commentaires et les fichiers contiennent du HTML et du JavaScript ; rien ne s'exécute, et aucun élément n'est créé
@@ -607,14 +668,14 @@ Chaque étape est mise en ligne et sert sans les suivantes.
 ## Étape 1 — L'application et le C++
 
 - **D'abord le lecteur C++ en WebAssembly**, seul point incertain. C'est fait (23 décembre 2026) : il lit Faust, ninja et tinyxml2 dans la page, et ses juges passent.
-- La table à cartes devient la page de l'application : Ouvrir (récents, GitHub, dossier du disque, fichier de modèle), en-tête, aide, marques et liste, liens.
+- La table à cartes devient la page de l'application : la page vide (GitHub, récents, dossier du disque, fichier de modèle), en-tête, aide, zoom et plein écran, marques et liste, liens.
 - Les commandes devinées, la liste des options à cocher, la lecture à mesure, la réserve et la relecture partielle.
 - Un modèle prêt pour Faust, et l'action qui le refait.
 - Les défauts trouvés par l'essai du 22 décembre : trois liens manquants dans ninja, un nom mal placé dans tinyxml2 (`XMLNode`), les scénarios de `tests/pile.js` qui cherchent des noms de Faust, `tests/navigation.js` et `tests/pile.js` trop lents sur ces modèles.
 - La politique de contenu, les juges du réseau et du texte hostile.
 - À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne.
 
-C'est fini quand, sur un ordinateur qui n'a rien d'installé, on ouvre l'adresse, on choisit un dossier C++ du disque ou un dépôt de GitHub, et on l'explore.
+C'est fini quand, sur un ordinateur qui n'a rien d'installé, on ouvre l'adresse, on choisit un dossier C++ du disque ou un dépôt de GitHub, on l'explore, et le lien envoyé à quelqu'un lui montre la même pile.
 
 ## Étape 2 — TypeScript et JavaScript
 
