@@ -295,6 +295,7 @@ l'instrumentation (étape 3 du plan) et pourra se rejouer sur la même table.
 | choisir des lignes, et les annoter | V, ↑ ↓, puis C ; ou un clic sur un numéro, ou glisser sur les numéros ; Échap y renonce | — |
 | reprendre une annotation de la carte : la compléter, la fermer, la rouvrir | C puis ↑, Entrée | — |
 | l'annotation en attente suivante, précédente ; la liste, l'export et la sauvegarde | N, Maj+N ; L | — |
+| rendre à la page les réponses d'une session, ou une sauvegarde | dans la liste, Ctrl+V colle le texte | déposer le fichier sur la page |
 | agrandir, réduire, taille normale | Ctrl (⌘) avec + − 0, ou le pincement | — |
 | plein écran | F ; Échap en sort | — |
 | l'aide | ? | — |
@@ -325,17 +326,35 @@ changé ; « code » et « compris » ne regardent que le code. Une fonction ren
 celles d'une fonction qui n'est plus là restent dans la liste, « sans objet ». Les lignes citées sont cherchées par
 leur texte.
 
-**La liste** (L) les range par état, et dit combien de fonctions sont comprises. « Exporter les commentaires
-demandés » en fait un fichier Markdown, à donner à qui les écrira. « Sauvegarder » écrit toutes les annotations du
-projet dans un fichier JSON, que « Relire une sauvegarde » réunit à celles d'un autre navigateur ; le relire deux
-fois ne change rien. Les annotations restent dans ce navigateur, qui peut les perdre : la liste dit combien n'ont pas
-été sauvegardées.
+**La liste** (L) les range par état, et dit combien de fonctions sont comprises. « Sauvegarder » écrit
+toutes les annotations du projet dans un fichier JSON ; relu dans un autre navigateur, il se réunit à celles qui y
+sont, et le relire deux fois ne change rien. Les annotations restent dans ce navigateur, qui peut les perdre : la liste
+dit combien n'ont pas été sauvegardées.
+
+**L'aller-retour avec une session.** La liste range les demandes en trois lots, un fichier Markdown chacun, à exporter
+ou à copier : « commentaires » (n'écrire que des commentaires), « code à clarifier » (à comportement inchangé), « à
+instruire » (chercher ce qui est vrai, sans rien corriger). Chaque fichier commence par sa consigne, et dit comment
+répondre :
+
+```text
+- réponse : fait, 4be19c2
+- réponse : conclu, le commentaire — pourquoi
+- réponse : refusé — la raison
+- réponse : question — ce qu'il faut savoir
+```
+
+Le fichier complété se dépose sur la page, se choisit depuis la liste, ou s'y colle. La page dit ce qu'elle a lu,
+nomme ce qui manque ou ne se lit pas, et place les demandes répondues en tête : N mène de l'une à l'autre, avec la
+réponse à côté. Pour « fait », elle dit ce qui a changé dans la version ouverte, et propose d'ouvrir le commit nommé si
+ce n'est pas celui-là. C puis ↑ et Entrée : fermer, ou rouvrir en disant pourquoi ; la demande repart alors avec le
+prochain fichier, précédée de ce qui a été dit. Aucune réponse ne ferme une demande.
 
 ## Les juges de la page
 
 Le juge des annotations, `tests/notes.js`, passe sans navigateur : les empreintes sur des changements plantés, ce qui
 est à revoir, les lignes citées, toutes les suites d'événements jusqu'à cinq, la réunion de deux copies dans tous les
-ordres, une sauvegarde abîmée au hasard. `tests/prints.py` compare les empreintes de la page à celles d'un programme
+ordres, une sauvegarde abîmée au hasard, des fichiers de demandes répondus de plusieurs façons, abîmés, ou pleins de
+fausses réponses. `tests/prints.py` compare les empreintes de la page à celles d'un programme
 écrit à part, sur tous les textes d'un modèle.
 
 Le juge de l'application, `tests/app.js`, joue GitHub et ferme le réseau : toute requête qui irait ailleurs

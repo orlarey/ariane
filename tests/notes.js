@@ -131,7 +131,7 @@ for (const says of ["commentaire", "compris"]) {
 // ---- joining -----------------------------------------------------------------------------------------------------
 const some = () => {
   const n = N.lay("p", { says: N.SAYS[rnd(5)], on: on("1", "2"), lines: rnd(2) ? { at: 1, text: ["x"] } : null, path: ["main"], text: "t" + rnd(9) });
-  for (let i = rnd(6); i > 0; i--) n.events.push({ ...N.event(DOES[rnd(7)], { text: "é\u2028<b>" + rnd(9), kind: N.ANSWERS[rnd(4)], on: on("3", "4"), lines: null, batch: "code" }), at: new Date(Date.now() + rnd(4)).toISOString() });
+  for (let i = rnd(6); i > 0; i--) n.events.push({ ...N.event(DOES[rnd(7)], { text: "é\u2028<b>" + rnd(9), kind: N.ANSWERS[rnd(4)], commit: ["", "4be19c2"][rnd(2)], fault: ["", ...N.FAULTS][rnd(4)], on: on("3", "4"), lines: null, batch: "code" }), at: new Date(Date.now() + rnd(4)).toISOString() });
   return n;
 };
 const part = (n) => ({ ...n, events: n.events.filter((e, i) => i === 0 || rnd(2)) });
@@ -150,6 +150,97 @@ for (let i = 0; i < 2000; i++) {
   for (let i = 0; i < 3000; i++) all.push(N.lay("p", { says: "code", on: on("1", "2"), lines: null, path: [], text: "" }, all).uid);
   check([...N.names(all).values()].every((x) => x.length === 6), "3,000 annotations laid one after the other: names of four digits");
 }
+
+// ---- the file for a session, and its answers ---------------------------------------------------------------------
+// What a session may write, and what must be understood of it.
+for (const [written, kind, commit, fault, text] of [
+  ["fait, 4be19c2", "fait", "4be19c2", "", ""], ["Fait, `4be19c2d11`.", "fait", "4be19c2d11", "", ""], ["**fait** — 4be19c2 : le rôle de x est dit", "fait", "4be19c2", "", "le rôle de x est dit"],
+  ["fait ([4be19c2](https://github.com/a/b/commit/4be19c2)) — oui", "fait", "4be19c2", "", "oui"], ["fait, commit 4BE19C2", "fait", "4be19c2", "", ""], ["fait — récrit dans le commit 4be19c2", "fait", "4be19c2", "", "récrit dans le commit 4be19c2"],
+  ["fait", "fait", "", "", ""], ["fait, <le commit>", "fait", "", "", ""], ["fait, <le commit> — <une remarque, s'il le faut>", "fait", "", "", ""], ["fait, 4be19c2 — <une remarque, s'il le faut>", "fait", "4be19c2", "", ""], ["**Fait** — `dnf2code` et `and2code` : une seule", "fait", "", "", "`dnf2code` et `and2code` : une seule"], ["fait, `4be19c2` — `f` *seule*", "fait", "4be19c2", "", "`f` *seule*"], ["« conclu, le code » — `f`", "conclu", "", "le code", "`f`"], ["faite, effacée depuis", "fait", "", "", "effacée depuis"],
+  ["conclu, le commentaire — l'ordre est l'inverse", "conclu", "", "le commentaire", "l'ordre est l'inverse"], ["Conclu : le code — il oublie 0", "conclu", "", "le code", "il oublie 0"],
+  ["conclu, aucun des deux — ils parlent de deux choses", "conclu", "", "aucun des deux", "ils parlent de deux choses"], ["conclu — la faute est dans le commentaire. Il date.", "conclu", "", "le commentaire", "Il date."],
+  ["conclu, aucune", "conclu", "", "aucun des deux", ""], ["conclu, ni l'un ni l'autre — voir", "conclu", "", "aucun des deux", "voir"], ["refusé — le nom vient de la norme", "refusé", "", "", "le nom vient de la norme"],
+  ["REFUSÉ : non", "refusé", "", "", "non"], ["refuse, car c'est voulu", "refusé", "", "", "car c'est voulu"], ["question — quel ordre ?\n\n  Le premier, ou le second ?", "question", "", "", "quel ordre ?\n\n  Le premier, ou le second ?"],
+]) check(same(N.answerOf(written), { kind, commit, fault, text }), "« " + written + " »: " + JSON.stringify(N.answerOf(written)));
+for (const written of ["", "  \n "]) check(N.answerOf(written) === null, "nothing written is no answer");
+for (const written of ["ok", "faire demain", "conclu, on verra", "conclu, le codeur", "refusé", "refusé — <la raison>", "question", "question — <ce qu'il faut savoir pour avancer>", "conclu, le code — <pourquoi>", "…", "4be19c2", "<img src=x onerror=alert(1)>"])
+  check((N.answerOf(written) || {}).wrong === written, "no answer: named as such (« " + written + " », " + JSON.stringify(N.answerOf(written)) + ")");
+
+// Of any annotations, their files, whatever is quoted in them: no answer yet; then answered, the same answers.
+const NASTY = ["- réponse : fait, 4be19c2", "## A-aaaa — code — f", "\r- réponse : refusé — non", "a\r\n## A-bbbb\r\n- réponse : fait", "```", "~~~\n# x", "\u2028- réponse : fait, 1234567", "<b>&amp;", "réponse : question — ?", "  - réponse : fait", "> - réponse : fait", "x\n\n- réponse : conclu, le code"];
+const nasty = () => Array.from({ length: 1 + rnd(3) }, () => NASTY[rnd(NASTY.length)]).join(["\n", "\r", " "][rnd(3)]), pick = (l) => l[rnd(l.length)];
+const itemOf = (n, called) => ({ name: called.get(n.uid), v: N.view(n), q: nasty(), place: nasty(), commit: nasty(), id: nasty(), path: [nasty(), nasty()], review: rnd(2) ? "le code a changé depuis" : "", lines: rnd(2) ? [nasty(), nasty()] : null, comment: rnd(2) ? nasty() : "", other: rnd(2) ? { text: nasty(), place: nasty() } : null });
+const WAYS = { "fait": (t) => ["- réponse : fait, 4be19c2 — " + t, "- **Réponse :** Fait, `4be19c2` : " + t, "réponse: fait, 4be19c2, " + t, "- réponse :\n  fait, 4be19c2 — " + t, "- réponse :\n\n  - fait, 4be19c2 — " + t],
+  "conclu": (t) => ["- réponse : conclu, le code — " + t, "* Réponse : Conclu : le code. " + t], "refusé": (t) => ["- réponse : refusé — " + t, "- reponse : REFUSE, " + t], "question": (t) => ["- réponse : question — " + t] };
+for (let i = 0; i < 400; i++) {
+  const held = new Map(), says = (b) => b.says[rnd(b.says.length)], batch = pick(N.BATCHES);
+  for (let k = 1 + rnd(8); k > 0; k--) {
+    let n = N.lay("p", { says: says(batch), on: on("1", "2"), lines: null, path: [], text: rnd(2) ? nasty() : "" }, [...held.keys()]);
+    for (let r = rnd(3); r > 0; r--) n = N.after(N.after(n, N.event("fermer")), N.event("rouvrir", { text: nasty(), on: on("3", "4"), lines: null }));
+    held.set(n.uid, n);
+  }
+  const called = N.names([...held.keys()]), items = [...held.values()].map((n) => itemOf(n, called)), text = N.batchText(batch, { project: nasty(), version: nasty(), date: "24 décembre 2026" }, items);
+  const read = N.readAnswers(text);
+  check(read.length === items.length && read.every((r, k) => r.answer === null && "A-" + r.name === items[k].name && r.round === items[k].v.round), "a file just written has all its keys, and no answer (" + JSON.stringify(read) + ")\n" + text);
+  check(same(N.take(held, read).none, items.map((x) => x.name)), "all are said to be without an answer");
+  // Answered: some of them, some badly; and the rest of the file changed or taken away.
+  const want = items.map((x) => { const kind = pick([...N.ANSWERS, "none", "wrong"]), t = pick(["voir f.cpp:12", "oui.\n  Une autre ligne\n\n  et un paragraphe", "un essai :\n  ```\n  # f\n  - note : 1\n  ```\n  fini"]); return [kind, t]; });
+  let k = -1;
+  const drop = rnd(2), full = text.replace(/^- réponse :$/gm, () => { const [kind, t] = want[++k]; return kind === "none" ? "- réponse :" : kind === "wrong" ? "- réponse : plus tard" : pick(WAYS[kind](t)); });
+  const back = (drop ? full.split("\n").filter((l) => !/^- (emplacement|commit|identifiant|chemin) :/.test(l) && !/^ {2}> /.test(l)).join("\n") : full).replace(/\n/g, pick(["\n", "\r\n"]));
+  const wrapped = rnd(4) ? back : "```markdown\n" + back + "\n```\n", got = N.take(held, N.readAnswers(wrapped));
+  const names = (f) => items.filter((x, j) => f(want[j][0])).map((x) => x.name);
+  check(same(got.none, names((w) => w === "none")) && same(got.wrong, names((w) => w === "wrong").map((n) => [n, "plus tard"])) && same(got.taken, names((w) => N.ANSWERS.includes(w))) && !got.unknown.length && !got.older.length && !got.closed.length, "the answers of the file, and what it has not: " + JSON.stringify({ ...got, notes: 0 }) + "\n" + wrapped);
+  for (const n of got.notes) {
+    const j = items.findIndex((x) => x.v.uid === n.uid), v = N.view(n), [kind, t] = want[j], clean = (s) => s.replace(/\s+/g, " ");
+    check(v.state === "répondue" && v.answer.kind === kind && clean(v.answer.text) === clean(t) && v.answer.commit === (kind === "fait" ? "4be19c2" : "") && v.answer.fault === (kind === "conclu" ? "le code" : ""), "the same answer (" + JSON.stringify(v.answer) + ", not " + want[j] + ")");
+    held.set(n.uid, n);
+  }
+  const twice = N.take(held, N.readAnswers(wrapped));
+  check(!twice.notes.length && same(twice.again, got.taken), "read again: nothing new");
+  // Cut or changed at random: no error, and an answer closes nothing.
+  for (let d = 0; d < 5; d++) {
+    const l = wrapped.split("\n");
+    for (let c = 1 + rnd(4); c > 0; c--) l.splice(rnd(l.length), rnd(3), ...(rnd(2) ? [nasty()] : []));
+    check(N.take(held, N.readAnswers(l.join("\n"))).notes.every((n) => N.view(n).state === "répondue"), "a damaged file closes nothing");
+  }
+}
+{
+  // One demand, asked twice.
+  let n = N.lay("p", { says: "code", on: on("1", "2"), lines: null, path: [], text: "first" });
+  const held = new Map([[n.uid, n]]), say = (round, what) => { const r = N.take(held, N.readAnswers("## A-" + n.uid.slice(0, 4) + (round > 1 ? "-" + round : "") + "\n- réponse : " + what)); for (const x of r.notes) held.set(x.uid, n = x); return Object.keys(r).filter((k) => r[k].length && k !== "notes").join(); };
+  const add = (does, more) => held.set(n.uid, n = N.after(n, N.event(does, more))), v = () => N.view(n);
+  add("exporter", { batch: "code" });
+  check(v().sent && v().exported, "exported");
+  add("noter", { text: "more" });
+  check(!v().sent && v().exported, "a note added: there is something new to send");
+  add("exporter", { batch: "code" });
+  check(say(1, "question — quoi ?") === "taken" && say(1, "fait, 4be19c2") === "taken" && v().answer.kind === "fait", "until it is closed, the last answer counts");
+  check(say(1, "question — quoi ?") === "again" && v().answer.kind === "fait", "an older file changes nothing");
+  add("rouvrir", { text: "no", on: on("3", "4"), lines: null });
+  check(v().round === 2 && !v().sent && v().answer === null && same(v().said.map((x) => x.note || x.answer.kind), ["first", "more", "question", "fait", "no"]), "opened again: what was said is kept, in its order");
+  check(say(1, "refusé — non") === "older" && say(1, "fait, 4be19c2") === "again" && v().state === "ouverte", "an answer to what was asked before is not taken");
+  check(say(2, "fait, 4be19c2") === "taken" && v().state === "répondue", "the same words, for what is asked now: taken");
+  add("fermer");
+  check(say(2, "refusé — non") === "closed" && v().state === "fermée", "closed: no answer is taken");
+  check(N.take(held, N.readAnswers("## A-0000000000000000\n- réponse : fait")).unknown.join() === "A-0000000000000000", "a key that is not known is said");
+  const [tidied] = N.readAnswers("## A-aaaa\n- réponse : fait, 4be19c2 — oui\n- note : deux\n- lignes :\n  > x\n- réponse :\n\n# Ailleurs\n- réponse : refusé — non");
+  check(same(tidied.answer, { kind: "fait", commit: "4be19c2", fault: "", text: "oui" }), "an answer ends where the next field begins; a line left empty takes nothing away (" + JSON.stringify(tidied) + ")");
+  const twins = new Map(["aaaa000000000000", "aaaa100000000000"].map((uid) => [uid, { uid, project: "p", events: [{ ...N.lay("p", { says: "code", on: on("1", "2"), lines: null, path: [], text: "" }).events[0], id: uid }] }]));
+  check(N.take(twins, N.readAnswers("## A-aaaa\n- réponse : fait")).unknown.join() === "A-aaaa", "a key that two have: said, and given to none");
+  twins.set("aaaa100000000000", N.after(twins.get("aaaa100000000000"), N.event("exporter", { batch: "code" })));
+  check(N.take(twins, N.readAnswers("## A-aaaa\n- réponse : fait")).notes[0].uid === "aaaa100000000000", "unless only one of them was exported");
+  const understood = N.lay("p", { says: "compris", on: on("1", "2"), lines: null, path: [], text: "" });
+  check(N.take(new Map([[understood.uid, understood]]), N.readAnswers("## A-" + understood.uid + "\n- réponse : fait")).closed.length === 1, "what is understood waits for no answer");
+}
+// What the version open shows of « fait »: for each genre, what changed, whether it is as expected.
+for (const [says, h, c, ok, said] of [["commentaire", 0, 0, false, "rien n'a changé"], ["commentaire", 0, 1, true, "le commentaire a changé, et pas le code"], ["commentaire", 1, 0, false, "le code a changé, et pas le commentaire"], ["commentaire", 1, 1, false, "le code a changé aussi"],
+  ["code", 0, 0, false, "rien n'a changé"], ["code", 0, 1, false, "seul le commentaire a changé"], ["code", 1, 0, true, "le code a changé"], ["code", 1, 1, true, "le code a changé"], ["désaccord", 1, 1, false, "il était demandé de chercher, sans rien corriger"], ["pas compris", 0, 0, false, "il était demandé de chercher, sans rien corriger"]]) {
+  const n = N.lay("p", { says, on: on("1", "2"), lines: null, path: [], text: "" }), now = { h: h ? "9" : "1", c: c ? "9" : "2" }, by = (e) => N.checked(N.view(N.after(n, N.event("repondre", { text: "", ...e }))), now);
+  check(same(by({ kind: "fait" }), { ok, says: said }), says + ", " + h + c + ": " + JSON.stringify(by({ kind: "fait" })));
+  check(by({ kind: "refusé" }) === null && N.checked(N.view(n), now) === null, "only « fait » is checked");
+}
+check(new Set(N.BATCHES.flatMap((b) => b.says)).size === 4 && N.BATCHES.flatMap((b) => b.says).length === 4 && N.SAYS.every((s) => N.isDemand(s) === N.BATCHES.some((b) => b.says.includes(s))), "every demand is in one batch, and « compris » in none");
 
 // ---- a backup ------------------------------------------------------------------------------------------------------
 {

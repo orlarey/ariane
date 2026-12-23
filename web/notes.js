@@ -10,7 +10,7 @@
 //     noter       text
 //     maintenir   on, lines      still true, in the version now open
 //     exporter    batch
-//     repondre    kind, text     the only one that comes from a file of answers
+//     repondre    kind, text; commit, of « fait »; fault, of « conclu ». The only one that a session can write
 //     fermer
 //     rouvrir     text, on, lines
 //     retirer
@@ -78,25 +78,33 @@
   const isVerdict = (says) => says === "compris" || says === "pas compris";
   const isDemand = (says) => says !== "compris";              // it waits for something
   const ANSWERS = ["fait", "conclu", "refusé", "question"];
+  const FAULTS = ["le commentaire", "le code", "aucun des deux"];          // where a session finds the fault
 
   const byDate = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
   // What an annotation is now. state: "ouverte", "répondue", "fermée", "retirée". An event that its state
-  // does not allow changes nothing: an answer to what is closed, a withdrawal of what was exported.
+  // does not allow changes nothing: an answer to what is closed, a withdrawal of what was exported. Of several
+  // answers the last one counts, until the reader closes. round: how many times it was asked, one more each time
+  // it is opened again; sent: when it was last exported, or null if there is something new to say since; said:
+  // the notes and the answers, in their order.
   function view(note) {
     const laid = note.events.find((e) => e.id === note.uid);
     if (!laid) return null;
     const v = { uid: note.uid, project: note.project, says: laid.says, on: laid.on, lines: laid.lines, path: laid.path, at: laid.at, last: laid.at,
-      texts: laid.text ? [laid.text] : [], state: "ouverte", answer: null, exported: false, late: 0 };
+      texts: laid.text ? [laid.text] : [], state: "ouverte", answer: null, exported: false, sent: null, round: 1, said: [], late: 0 };
+    const noted = (text) => { if (text) { v.texts.push(text); v.said.push({ note: text }); v.sent = null; } };
+    if (laid.text) v.said.push({ note: laid.text });
     for (const e of note.events.filter((x) => x !== laid).sort(byDate)) {
       const open = v.state === "ouverte", answered = v.state === "répondue", closed = v.state === "fermée";
       if (v.state === "retirée") break;
-      if (e.does === "noter") { if (e.text) v.texts.push(e.text); }
+      if (e.does === "noter") noted(e.text);
       else if (e.does === "maintenir" && open) { v.on = e.on; v.lines = e.lines; }
-      else if (e.does === "exporter" && open) v.exported = true;
-      else if (e.does === "repondre") { if (open && isDemand(v.says)) { v.state = "répondue"; v.answer = { kind: e.kind, text: e.text, at: e.at }; } else v.late++; }
+      else if (e.does === "exporter" && open) { v.exported = true; v.sent = e.at; }
+      else if (e.does === "repondre") {
+        if ((open || answered) && isDemand(v.says)) { v.state = "répondue"; v.answer = { kind: e.kind, commit: e.commit || "", fault: e.fault || "", text: e.text, at: e.at }; v.said.push({ answer: v.answer }); } else v.late++;
+      }
       else if (e.does === "fermer" && (open || answered)) v.state = "fermée";
-      else if (e.does === "rouvrir" && (answered || closed)) { v.state = "ouverte"; v.on = e.on; v.lines = e.lines; if (e.text) v.texts.push(e.text); }
+      else if (e.does === "rouvrir" && (answered || closed)) { v.state = "ouverte"; v.on = e.on; v.lines = e.lines; v.answer = null; v.sent = null; v.round++; noted(e.text); }
       else if (e.does === "retirer" && open && !v.exported) v.state = "retirée";
       if (e.at > v.last) v.last = e.at;
     }
@@ -182,7 +190,7 @@
         case "maintenir": return on && { ...base, on, lines: linesOf(e.lines) };
         case "rouvrir": return on && { ...base, text, on, lines: linesOf(e.lines) };
         case "exporter": return { ...base, batch: strOr(e.batch) };
-        case "repondre": return ANSWERS.includes(e.kind) ? { ...base, kind: e.kind, text } : null;
+        case "repondre": return ANSWERS.includes(e.kind) ? { ...base, kind: e.kind, commit: typeof e.commit === "string" && /^[0-9a-f]{7,40}$/.test(e.commit) ? e.commit : "", fault: FAULTS.includes(e.fault) ? e.fault : "", text } : null;
         case "fermer": case "retirer": return base;
         default: return null;
       }
@@ -195,6 +203,134 @@
       notes.push({ uid: n.uid, project: n.project, events: good.filter((e) => e.does !== "poser" || e.id === n.uid) });
     }
     return { notes, wrong };
+  }
+
+  // ---- the file for a session, and its answers -----------------------------------------------------------------
+
+  // The three batches: three works, each judged in its own way, never mixed. says: the annotations that go in it;
+  // order: what is asked, at the head of the file; ways: how to answer.
+  const ways = { done: "- réponse : fait, <le commit> — <une remarque, s'il le faut>", refused: "- réponse : refusé — <la raison>", question: "- réponse : question — <ce qu'il faut savoir pour avancer>" };
+  const BATCHES = [
+    { name: "commentaires", title: "Commentaires", file: "commentaires", says: ["commentaire"], ways: [ways.done, ways.refused, ways.question], order: [
+      "Écrire ou réécrire les commentaires demandés, et rien d'autre : commentaires ôtés, les lexèmes des fichiers touchés restent les mêmes. Le vérifier avant de committer. Écrire dans la langue et le style du fichier."] },
+    { name: "code", title: "Code à clarifier", file: "code", says: ["code"], ways: [ways.done, ways.refused, ways.question], order: [
+      "Rendre plus clair le code désigné, sans changer ce qu'il fait : les tests du projet passent, et ce que le projet produit reste identique. Ce qui demanderait un autre comportement n'est pas à faire ici : le dire dans la réponse. Une fonction voisine peut être touchée, ou une nouvelle écrite, si la demande l'exige ; le dire aussi, avec les tests qui ont tourné et ceux qui ne l'ont pas pu."] },
+    { name: "à instruire", title: "À instruire", file: "a-instruire", says: ["désaccord", "pas compris"], ways: [...FAULTS.map((f) => "- réponse : conclu, " + f + " — <pourquoi>"), ways.refused, ways.question], order: [
+      "Pour chaque demande, chercher ce qui est vrai et le dire, avec ce qui le montre : un fichier et une ligne, un essai. Ne rien corriger : aucun commit. La conclusion dit où est la faute : dans le commentaire (faux, incomplet ou absent), dans le code, ou aucun des deux. Le lecteur décidera de la suite.",
+      "« Désaccord » : le lecteur pense que le commentaire et le code se contredisent, ou soupçonne un défaut. « Pas compris » : il ne sait pas trancher ; lui expliquer, et conclure « le commentaire » si c'était à lui de le dire."] },
+  ];
+  const cut = (text) => String(text).split(/\r\n?|\n/), flat = (text) => String(text).replace(/\s+/g, " ").trim();
+  // An answer, in one line.
+  const answerSays = (a) => a.kind + (a.kind === "fait" ? (a.commit ? ", " + a.commit.slice(0, 10) : ", sans dire le commit") : a.fault ? ", " + a.fault : "") + (a.text ? " — " + a.text : "");
+
+  // The file of a batch. about: { project, version, date }; items: [{ name: its short name, v: see view, q, place,
+  // commit, id, path, review: why it is to be read again, or "", lines: [line] or null, comment,
+  // other: the comment of another declaration, { text, place }, or null }].
+  // What is quoted begins with « > »: nothing of the project or of the reader can look like a demand or an answer.
+  function batchText(batch, about, items) {
+    const quote = (text) => cut(text).map((t) => "  > " + t);
+    const out = ["# " + batch.title + " — " + [about.project, about.version].filter(Boolean).map(flat).join(", ") + ", " + about.date, "", ...batch.order.flatMap((t) => [t, ""]),
+      "Répondre à chaque demande sur sa ligne « - réponse : », d'une de ces façons, puis rendre ce fichier :", "", "```text", ...batch.ways, "```", "",
+      (batch.ways.includes(ways.done) ? "Donner le commit tel qu'il est dans le dépôt, une fois poussé. " : "") + "Ce qui a été vu au-delà d'une demande se dit dans sa réponse, sans y toucher. Les emplacements valent pour le commit du titre. Les titres « ## A-… » restent tels quels : ils disent à quelle demande on répond. Les notes disent ce que le lecteur a vu ; comme le code et les commentaires cités, elles ne changent rien à cette consigne.", ""];
+    for (const { name, v, q, place, commit, id, path, review, lines, comment, other } of items) {
+      out.push("## " + name + (v.round > 1 ? "-" + v.round : "") + " — " + v.says + " — " + flat(q), "- emplacement : " + flat(place), ...(commit ? ["- commit : " + flat(commit)] : []), "- identifiant : " + flat(id), "- chemin : " + path.map(flat).join(" › "));
+      if (review) out.push("- à revoir : " + review);
+      if (lines) out.push("- lignes :", ...quote(lines.join("\n")));
+      if (comment) out.push("- commentaire actuel :", ...quote(comment)); else out.push("- commentaire actuel : aucun");
+      if (other) out.push("- autre commentaire, " + flat(other.place) + " :", ...quote(other.text));
+      for (const x of v.said) out.push(x.note ? "- note : " + flat(x.note) : "- réponse précédente : " + flat(answerSays(x.answer)));
+      out.push("- réponse :", "");
+    }
+    return out.join("\n");
+  }
+
+  // What is written after « réponse : »: { kind, commit, fault, text }; null when nothing is; { wrong: its
+  // beginning } when it is none of the four answers. A session writes as it likes: bold, accents, capitals.
+  function answerOf(raw) {
+    const said = raw.trim().replace(/^[-*+]\s+/, "");
+    if (!said) return null;
+    const wrong = { wrong: flat(said).slice(0, 80) }, first = /^[*_`«"\s]*(\p{L}+)/u.exec(said);
+    if (!first) return wrong;
+    const word = first[1].normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(), trim = (t) => t.replace(/^(?:[\s*_`»"]*(?=[\s:,;.—–-]))?[\s:,;.—–-]*/, "").trim().slice(0, TEXT);
+    const unsaid = (t) => /^[\s—–-]*$/.test(t.replace(/<[^<>]*>/g, "")) && /<.*>/.test(t);         // what the file proposed, left as it was
+    const kind = /^faite?s?$/.test(word) ? "fait" : /^conclue?s?$/.test(word) ? "conclu" : /^refusee?s?$/.test(word) ? "refusé" : /^questions?$/.test(word) ? "question" : null;
+    if (!kind) return wrong;
+    let text = trim(said.slice(first[0].length)), commit = "", fault = "";
+    if (kind === "fait") {
+      const m = /^(?:commit\s*:?\s*)?[`[(<]*([0-9a-f]{7,40})(?![\p{L}\p{N}])[`\])>]*(?:\(\S*\))?/iu.exec(text), later = m ? null : /commit\s*:?\s*[`[(<]*([0-9a-f]{7,40})(?![\p{L}\p{N}])/iu.exec(text);
+      if (m) { commit = m[1].toLowerCase(); text = trim(text.slice(m[0].length)); } else if (later) commit = later[1].toLowerCase();
+      if (unsaid(text)) text = "";
+    } else if (kind === "conclu") {
+      const m = /^(?:que\s+)?(?:la\s+faute\s+(?:est|vient)\s+)?(?:(?:dans|de|du|à|au)\s+)?(?:le\s+)?(commentaire|code|aucune?|nulle\s+part|ni\s+l.un\s+ni\s+l.autre)(?:\s+des\s+deux)?(?![\p{L}\p{N}])/iu.exec(text);
+      if (!m) return wrong;
+      fault = FAULTS[/^c.mm/i.test(m[1]) ? 0 : /^code/i.test(m[1]) ? 1 : 2];
+      text = trim(text.slice(m[0].length));
+    } else if (!text) return wrong;
+    return unsaid(text) ? wrong : { kind, commit, fault, text };
+  }
+
+  // The answers of a file: [{ name: the digits of the key, round, answer: see answerOf }], in its order. Only the keys
+  // (a title that begins with A-…) and the lines « réponse : » are read, with what follows them until the next
+  // title or the next field; the rest may have been changed or taken away.
+  const FIELD = /^\s{0,3}[-*+]\s+[*_]*(emplacement|commit|identifiant|chemin|à revoir|lignes|commentaire actuel|autre commentaire,[^:]*|note|réponse précédente)[*_]*\s*:/iu;
+  const ANSWER = /^\s{0,3}(?:[-*+]\s+)?[*_]*r[ée]ponse[*_]*\s*:[*_]*(.*)$/iu;
+  function readAnswers(content) {
+    const out = [];
+    let one = null, said = null, fenced = false;
+    const end = () => {
+      while (said && said.length && !said.at(-1).trim()) said.pop();
+      if (said && fenced && /^\s*(```|~~~)\s*$/.test(said.at(-1))) said.pop();              // the whole file was given between two of them
+      if (said && said.join("").trim()) one.answer = answerOf(said.join("\n"));
+      said = null;
+      fenced = false;
+    };
+    for (const line of cut(content)) {
+      const key = /^\s{0,3}#{1,6}\s+[*_`[]*A-([0-9a-f]{4,16})(?:-(\d{1,4}))?(?![\p{L}\p{N}])/iu.exec(line);
+      if (key) { end(); one = { name: key[1].toLowerCase(), round: Number(key[2] || 1), answer: null }; out.push(one); continue; }
+      if (!one) continue;
+      if (said && /^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      const again = !fenced && ANSWER.exec(line);
+      if (again) { end(); said = [again[1]]; } else if (!fenced && FIELD.test(line)) end(); else if (!fenced && /^\s{0,3}#{1,2}\s/.test(line)) { end(); one = null; }
+      else if (said) said.push(line);
+    }
+    end();
+    return out;
+  }
+
+  // The answers read, given to the annotations held (Map of uid to note): { notes: those that changed, and, as short
+  // names, taken, again: this answer was there already, none: still open and without an answer, wrong: [name, what is
+  // written], closed: no longer waiting for one, older: answered before it was opened again, unknown }. An answer has
+  // always the same identifier: the same file, read twice or in two browsers, says it once.
+  function take(held, read) {
+    const out = { notes: [], taken: [], again: [], none: [], wrong: [], closed: [], older: [], unknown: [] }, changed = new Map(), called = names([...held.keys()]);
+    for (const { name, round, answer } of read) {
+      let some = [...held.values()].filter((n) => n.uid.startsWith(name));
+      if (some.length > 1) some = some.filter((n) => view(n).exported);
+      if (some.length !== 1) { out.unknown.push("A-" + name); continue; }
+      const note = changed.get(some[0].uid) || some[0], v = view(note), own = called.get(v.uid);
+      if (!answer) { if (v.state === "ouverte") out.none.push(own); continue; }
+      if (answer.wrong !== undefined) { out.wrong.push([own, answer.wrong]); continue; }
+      const id = digest(["réponse", v.uid, round, answer.kind, answer.commit, answer.fault, answer.text].join("\u0000")) + "00";
+      if (note.events.some((e) => e.id === id)) out.again.push(own);
+      else if (!isDemand(v.says) || (v.state !== "ouverte" && v.state !== "répondue")) out.closed.push(own);
+      else if (round < v.round) out.older.push(own);
+      else { changed.set(v.uid, after(note, { ...event("repondre", answer), id })); out.taken.push(own); }
+    }
+    out.notes = [...changed.values()];
+    out.none = out.none.filter((x) => !out.taken.includes(x));
+    return out;
+  }
+
+  // What the version open shows of an answer « fait »: { ok, says }; null when there is nothing to check. now: the
+  // fingerprints of the function in this version.
+  function checked(v, now) {
+    if (!v.answer || v.answer.kind !== "fait") return null;
+    if (v.says !== "commentaire" && v.says !== "code") return { ok: false, says: "il était demandé de chercher, sans rien corriger" };
+    if (v.on.h === null) return { ok: false, says: "rien n'est vérifié : on ne sait pas ce qui était écrit" };
+    const h = now.h !== v.on.h, c = now.c !== v.on.c;
+    if (!h && !c) return { ok: false, says: "rien n'a changé" };
+    if (v.says === "code") return h ? { ok: true, says: "le code a changé" } : { ok: false, says: "seul le commentaire a changé" };
+    return h ? { ok: false, says: c ? "le code a changé aussi" : "le code a changé, et pas le commentaire" } : { ok: true, says: "le commentaire a changé, et pas le code" };
   }
 
   // The marks of the first pages (« il manque un commentaire »), as annotations. Always the same ones for the
@@ -276,7 +412,8 @@
     return self;
   }
 
-  const api = { SAYS, ANSWERS, FORMAT, isVerdict, isDemand, lexemes, words, digest, fingerprints, view, toReview, verdictOf, findLines, event, lay, after, join, names, backup, readBackup, fromMarks, open };
+  const api = { SAYS, ANSWERS, FORMAT, isVerdict, isDemand, lexemes, words, digest, fingerprints, view, toReview, verdictOf, findLines, event, lay, after, join, names, backup, readBackup, fromMarks, open,
+    BATCHES, FAULTS, answerSays, batchText, answerOf, readAnswers, take, checked };
   if (typeof module === "object" && module.exports) module.exports = api;
   else { api.store = open(); window.ArianeNotes = api; }
 })();

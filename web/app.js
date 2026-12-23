@@ -97,7 +97,8 @@ function failed(message) {
 }
 
 // ---- the model on the table --------------------------------------------------------------------------------
-const hooks = () => ({ key: source.project, changed, whole: () => finished, say });
+const hooks = () => ({ key: source.project, changed, whole: () => finished, say,
+  at: (commit, name) => (source.repo ? address.write({ repo: source.repo, ref: commit, settings: address.differing(settings, own), at: name ? [name] : [] }) : null) });
 const tableName = () => source.project + "@" + source.version;
 
 // A model to show, now or as soon as the reader is not in the middle of something.

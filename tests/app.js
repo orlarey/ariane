@@ -21,6 +21,8 @@
 //              no request
 //   review     the annotations of a version when the next one is open: what must be read again, what was
 //              renamed, moved, taken away; the list, N; two tabs; the export, the backup, forgetting a project
+//   answers    the three batches given to a session and brought back: dropped, chosen, pasted; what this version
+//              shows of « fait »; to read again, closed, opened again; the version that an answer names
 //   before     the marks of the first pages; a browser that keeps nothing
 //   private    a repository that wants a token, the limit of GitHub, a file cut
 const http = require("http"), fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto");
@@ -468,7 +470,7 @@ const PARTS = {
     await p.keyboard.press("Escape");
     for (let i = 0; i < 4; i++) { await p.keyboard.press("n"); await p.waitForTimeout(250); }
     await p.waitForSelector("#said:not([hidden])");
-    check((await p.textContent("#said")).includes("Réponse : refusé, " + EVIL) && (await p.textContent("#pile .card.top .quoted")).includes(EVIL), "beside the card, and at its head");
+    check((await p.textContent("#said")).includes("Réponse : refusé — " + EVIL) && (await p.textContent("#pile .card.top .quoted")).includes(EVIL), "beside the card, and at its head");
     await p.keyboard.press("c");
     await p.keyboard.press("ArrowUp");
     await p.keyboard.press("Escape");
@@ -667,7 +669,7 @@ const PARTS = {
     check((await q.textContent("#pile .card.top .quoted")).includes("return run(q);"), "the lines that are not there, at the head of the card");
     // The list, by state; the arrows and Enter; N goes through what waits, in the same order, and round again.
     await q.keyboard.press("l");
-    const list = () => q.evaluate(() => [...document.querySelectorAll("#panel h3, #panel summary")].map((x) => x.textContent).join("|"));
+    const list = () => q.evaluate(() => [...document.querySelectorAll("#panel section:not(.batches) h3, #panel summary")].map((x) => x.textContent).join("|"));
     check((await list()) === "À revoir (9)|Ouvertes (5)|Sans objet (2)|Comprises (3)", "the list, by state (" + (await list()) + ")");
     check((await q.textContent("#panel")).includes("3 fonctions comprises sur 8 atteintes"), "how many functions are understood");
     if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/later.png" });
@@ -714,7 +716,7 @@ const PARTS = {
 
     // The comments asked for, in a file; then they are not withdrawn.
     await q.keyboard.press("l");
-    const [md] = await Promise.all([q.waitForEvent("download"), q.click('#panel button:has-text("Exporter")')]), text = fs.readFileSync(await md.path(), "utf8");
+    const [md] = await Promise.all([q.waitForEvent("download"), q.click('#panel [data-batch="commentaires"] button:has-text("Exporter")')]), text = fs.readFileSync(await md.path(), "utf8");
     const asked = there.filter((x) => x.says === "commentaire" && x.state === "ouverte" && x.on);
     check(asked.every((x) => x.uid && text.includes("## A-" + x.uid.slice(0, 4))) && (text.match(/^## /gm) || []).length === asked.length, "the file has every comment asked for (" + asked.length + ")");
     for (const x of ["— commentaire — run", "- emplacement : src/main.cpp:7", "- commit : " + REPOS["some/small"].later.sha.slice(0, 10), "- chemin : main › run", "  > Draws one shape and says twice how large it is.", "- à revoir : le code a changé depuis"]) check(text.includes(x), "the file holds « " + x + " »\n" + text);
@@ -755,6 +757,126 @@ const PARTS = {
     await e.click('#recents .forget:has-text("31 annotations")');
     await e.waitForFunction(() => !document.querySelector("#recents"), null, { timeout: 5000 });
     check((await e.evaluate(() => ArianeNotes.store.count("github:some/small"))) === 0, "then forgotten");
+  },
+
+  async answers({ check, fresh, open, read, rest, seen }) {
+    const ctx = await fresh({ acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] }), p = await open("?repo=some/small&ref=trunk", ctx);
+    await read(p);
+    const notes = (q) => q.evaluate(async () => { await window.table.noted(); return window.table.notes(); });
+    const show = async (q, name) => { check(await q.evaluate((n) => { const i = window.table.findable().findIndex((x) => x.name === n); return i >= 0 && window.table.goTo(i); }, name), "a card of " + name); await q.waitForTimeout(750); };
+    const say = async (q, k, text = "") => { await q.keyboard.press("c"); if (text) { await q.keyboard.type(text); await q.keyboard.press("Enter"); } await q.keyboard.press("Digit" + k); };
+    const list = async (q) => { if (!(await q.isVisible("#panel"))) await q.keyboard.press("l"); return q.textContent("#panel"); };
+    const message = async (q, want, what) => { await q.waitForFunction((t) => document.querySelector("#panel .message")?.textContent.includes(t), want, { timeout: 5000 }).catch(async () => check(false, what + ": " + (await q.textContent("#panel")).slice(0, 500))); return q.textContent("#panel .message"); };
+    await show(p, "run"); await say(p, 1, "twice or once?"); await say(p, 3);
+    await show(p, "helper"); await say(p, 1); await say(p, 2);
+    await show(p, "Square::area"); await say(p, 1); await say(p, 2);
+    await show(p, "main"); await say(p, 5, "why 3?"); await show(p, "twice"); await say(p, 1); await say(p, 4);
+    const asked = seen.length;
+
+    // The three files.
+    let said = await list(p);
+    check(["Commentaires : 4 demandes", "Code à clarifier : 2 demandes", "À instruire : 2 demandes"].every((x) => said.includes(x)), "what there is to give to a session, batch by batch (" + said + ")");
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + "/batches.png" });
+    const files = {}, NAMES = { "commentaires": "commentaires-some-small-", "code": "code-some-small-", "à instruire": "a-instruire-some-small-" };
+    for (const [batch, name] of Object.entries(NAMES)) {
+      const [file] = await Promise.all([p.waitForEvent("download"), p.click(`#panel [data-batch="${batch}"] button:has-text("Exporter")`)]);
+      check(file.suggestedFilename().startsWith(name) && file.suggestedFilename().endsWith(".md"), "the name of the file (" + file.suggestedFilename() + ")");
+      files[batch] = fs.readFileSync(await file.path(), "utf8");
+      await p.waitForFunction((b) => !document.querySelector(`#panel [data-batch="${b}"]`), batch, { timeout: 5000 });
+    }
+    const heads = (text) => (text.match(/^## A-[0-9a-f]{4} — .*$/gm) || []).map((l) => l.slice(12)).sort().join();
+    check(heads(files.commentaires) === "commentaire — Square::area,commentaire — helper,commentaire — run,commentaire — twice" && heads(files.code) === "code — Square::area,code — helper" && heads(files["à instruire"]) === "désaccord — run,pas compris — main", "each demand in its batch, « compris » in none (" + Object.values(files).map(heads) + ")");
+    check(files["à instruire"].includes("aucun commit") && files["à instruire"].includes("- réponse : conclu, aucun des deux — <pourquoi>") && !files["à instruire"].includes("fait, <") && files.code.includes("sans changer ce qu'il fait") && files.commentaires.includes("les lexèmes des fichiers touchés restent les mêmes"), "each file begins with what is asked");
+    said = await list(p);
+    check(said.includes("Commentaires : 4 demandes exportées, sans réponse") && !(await p.isVisible("#panel .batches button")), "given already: not given twice (" + said + ")");
+    await p.check("#panel .batches input");
+    check((await list(p)).includes("Commentaires : 4 demandes "), "unless one asks for it");
+    await p.click('#panel [data-batch="à instruire"] button:has-text("Copier")');
+    await message(p, "À instruire : 2 demandes copiées", "copied");
+    check((await p.evaluate(() => navigator.clipboard.readText())) === files["à instruire"], "the text copied is the one of the file");
+    await p.uncheck("#panel .batches input");
+    await p.keyboard.press("Escape");
+
+    // Answered, and brought back on the page of the next version: dropped, chosen, pasted.
+    const later = REPOS["some/small"].later.sha.slice(0, 10), answer = (text, how) => text.split(/(?=^## )/m).map((s) => { const k = Object.keys(how).find((k) => s.startsWith("## ") && s.split("\n")[0].endsWith("— " + k)); return k ? s.replace(/^- réponse :$/m, "- réponse : " + how[k]) : s; }).join("");
+    const q = await open("?repo=some/small&ref=next", ctx);
+    await read(q);
+    await notes(q);
+    const drop = async (t, name, text) => { const data = await t.evaluateHandle(([n, x]) => { const d = new DataTransfer(); d.items.add(new File([x], n)); return d; }, [name, text]); await t.dispatchEvent("#pile", "drop", { dataTransfer: data }); };
+    const comments = answer(files.commentaires, { "run": "fait, " + later, "helper": "fait, " + later + " — « helper » dit ce qu'il fait", "Square::area": "fait, `" + later + "`" });
+    await drop(q, "x.md", comments);
+    said = await message(q, "3 réponses à relire", "the answers of a file dropped on the page");
+    check(/Sans réponse : A-[0-9a-f]{4}\./.test(said), "the demand that has none is named (" + said + ")");
+    await drop(q, "x.md", comments);
+    check((await message(q, "3 réponses déjà lues", "read again")).includes("Aucune réponse nouvelle"), "the same file again: nothing new");
+    await q.setInputFiles("#panel input[type=file]", { name: "code.md", mimeType: "text/markdown", buffer: Buffer.from(answer(files.code, { "helper": "fait, " + later, "Square::area": "plus tard" }) + "\n## A-ffffffffff\n- réponse : fait\n") });
+    said = await message(q, "1 réponse à relire", "the answers of a file chosen");
+    check(/Réponse illisible, A-[0-9a-f]{4} : « plus tard »/.test(said) && said.includes("Clé inconnue ici : A-ffffffffff"), "what cannot be read is named (" + said + ")");
+    await q.evaluate((t) => navigator.clipboard.writeText(t), answer(files["à instruire"], { "main": "conclu, aucun des deux — " + EVIL, "run": "question — once a call, or once a program?" }));
+    await q.keyboard.press("Control+v");
+    await message(q, "2 réponses à relire", "the answers pasted");
+    await q.evaluate(() => navigator.clipboard.writeText("something else"));
+    await q.keyboard.press("Control+v");
+    await message(q, "Rien à lire", "a text that is none of this");
+    if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/answers.png" });
+
+    // What waits is first in the list, with what this version shows of it.
+    check((await q.evaluate(() => document.querySelector("#panel section:not(.batches) h3").textContent)) === "À relire (6)", "six answers to read again, first");
+    const rows = await q.evaluate(() => Object.fromEntries([...document.querySelectorAll("#panel section:not(.batches)")][0].querySelectorAll("li").values().map((li) => [li.querySelector("b").textContent + " " + li.querySelector(".name").textContent, li.querySelector(".answer").textContent])));
+    for (const [k, want] of Object.entries({ "commentaire run": "Dans cette version, le commentaire a changé, et pas le code.", "commentaire helper": "Dans cette version, le code a changé, et pas le commentaire.", "commentaire Square::area": "Dans cette version, rien n'a changé.", "code helper": "Dans cette version, le code a changé.", "pas compris main": "Réponse : conclu, aucun des deux — " + EVIL, "désaccord run": "Réponse : question — once a call" }))
+      check((rows[k] || "").includes(want), k + ": « " + want + " » (" + rows[k] + ")");
+    check(!(await q.$("#panel li a")), "the version that the answers name is the one open: no link");
+    check(!(await q.evaluate(() => window.hacked)) && !(await q.$("#panel img")), "an answer is a text");
+    await q.keyboard.press("Escape");
+    check(/à relire/.test(await q.evaluate(() => { window.table.goTo(window.table.findable().findIndex((x) => x.name === "run")); return document.querySelector("#pile .card.top .title").textContent; })), "the card says that there is an answer");
+
+    // N leads to each; closed from its card, or opened again with a note, which goes with the next file.
+    const act = async (t, what) => { await t.keyboard.press("c"); await t.keyboard.press("ArrowUp"); await t.keyboard.press("Enter"); await t.click(`.notebar .kinds button:has-text("${what}")`); };
+    const waiting = async () => (await notes(q)).filter((x) => x.state === "répondue").length;
+    const met = [];
+    for (let i = 0; i < 5; i++) {
+      await q.keyboard.press("n"); await q.waitForTimeout(900);
+      const tip = await q.textContent("#said");
+      check(/, à relire/.test(tip) && tip.includes("Réponse : "), "N shows the answer beside its card (" + tip + ")");
+      if (process.env.SHOT && i === 0) await q.screenshot({ path: process.env.SHOT + "/back.png" });
+      const before = (await notes(q)).filter((x) => x.state === "répondue").map((x) => x.uid), again = tip.includes("once a call");
+      met.push(tip.slice(0, 11));
+      if (again) { await act(q, "rouvrir"); await q.keyboard.type("once a call"); await q.keyboard.press("Enter"); } else await act(q, "fermer");
+      const now = (await notes(q)).filter((x) => x.state === "répondue").map((x) => x.uid), done = before.filter((u) => !now.includes(u));
+      check(done.length === 1 && (await notes(q)).find((x) => x.uid === done[0]).state === (again ? "ouverte" : "fermée"), "the one that N led to is the one acted on (" + met + ")");
+    }
+    check((await waiting()) === 1, "one is left");
+    said = await list(q);
+    check(said.includes("À instruire : 1 demande ") && said.includes("À relire (1)"), "opened again: to be given again (" + said + ")");
+    const [second] = await Promise.all([q.waitForEvent("download"), q.click('#panel [data-batch="à instruire"] button:has-text("Exporter")')]), text = fs.readFileSync(await second.path(), "utf8");
+    check(/^## A-[0-9a-f]{4}-2 — désaccord — run$/m.test(text) && text.includes("- réponse précédente : question — once a call, or once a program?\n- note : once a call\n- réponse :\n") && (text.match(/^## /gm) || []).length === 1, "the second time, with what was said (" + text + ")");
+    await drop(q, "x.md", answer(files["à instruire"], { "run": "refusé — no" }));
+    await message(q, "Donnée avant la réouverture", "an answer to the first file is not taken");
+    await drop(q, "x.md", answer(text, { "run": "conclu, le commentaire — il date" }));
+    await message(q, "1 réponse à relire", "an answer to the second is");
+    await q.keyboard.press("Escape");
+
+    // An answer too long for the space beside the card: it is said, and the list has all of it.
+    await q.evaluate(async () => { const N = ArianeNotes, [n] = (await N.store.load("github:some/small")).filter((x) => N.view(x).says === "désaccord"); await N.store.add([N.after(n, N.event("repondre", { kind: "question", text: "word ".repeat(1500) + "end" }))]); });
+    await q.reload(); await read(q); await notes(q);
+    await q.keyboard.press("n"); await q.waitForTimeout(900);
+    for (let i = 0; i < 3 && !(await q.textContent("#said")).includes("word"); i++) { await q.keyboard.press("n"); await q.waitForTimeout(900); }
+    check(await q.evaluate(() => document.querySelector("#said").classList.contains("cut")), "an answer cut is said to be");
+    check((await list(q)).includes("word end"), "and it is whole in the list");
+    await q.keyboard.press("Escape");
+
+    // On the page of the first version: the same, told by the other; the version of an answer is one key away.
+    await notes(p); await rest(p);
+    said = await list(p);
+    check(said.includes("À relire (2)") && said.includes("ouvrir " + later), "the other tab has the answers, and a link to the version they name (" + said + ")");
+    check((await p.getAttribute('#panel li a', "href")).startsWith("?repo=some/small&ref=" + later + "&at="), "the link (" + (await p.getAttribute('#panel li a', "href")) + ")");
+    check(seen.filter((x) => x.host).length - asked <= 8, "nothing asked to GitHub but the second version (" + (seen.length - asked) + ")");
+    const [, , ...rest2] = (await notes(p)).filter((x) => x.state === "répondue" && x.answer.commit);
+    check(rest2.length === 0, "one answer « fait » is left");
+    await p.click("#panel li a");
+    await p.waitForFunction((v) => window.table && location.search.includes("ref=" + v), later, { timeout: 30000 }).catch(() => check(false, "the version opened (" + p.url() + ")"));
+    await read(p);
+    check((await notes(p)).length === 9, "with all the annotations");
   },
 
   // What the first pages kept, and a browser that keeps nothing.

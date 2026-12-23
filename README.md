@@ -16,7 +16,7 @@ Elles sont dans [`specification/`](specification/), au format markpage.
 | :--- | :--- |
 | [VOIR-CE-QUE-FAIT-LE-COMPILATEUR.md](specification/VOIR-CE-QUE-FAIT-LE-COMPILATEUR.md) | la spécification v0 : le déroulé, pourquoi et comment, les sources des faits, les vues, la navigation, les commentaires à écrire, les juges, le plan |
 | [L-APPLICATION-WEB.md](specification/L-APPLICATION-WEB.md) | la spécification v0 de l'application : Ariane à une adresse, pour explorer un projet C++, TypeScript ou JavaScript pris sur GitHub ou sur le disque ; les liens, la comparaison de deux versions, la sûreté, le plan |
-| [RELIRE-LE-CODE.md](specification/RELIRE-LE-CODE.md) | la spécification v0 : annoter le code en le lisant (construit), faire l'aller-retour avec une session, tirer au sort des points de contrôle et en faire le bilan |
+| [RELIRE-LE-CODE.md](specification/RELIRE-LE-CODE.md) | la spécification v0 : annoter le code en le lisant et faire l'aller-retour avec une session, tirer au sort des points de contrôle et en faire le bilan |
 
 ## État
 
@@ -45,8 +45,8 @@ ne fait relire que ce qui a changé. Le compilateur Faust entier : première car
 
 En lisant, on annote : C et un chiffre disent qu'un commentaire n'est pas clair, que le code ne l'est pas, que
 les deux se contredisent, qu'on a compris ou non. Dans une version suivante, chaque annotation dont le texte a
-changé est à revoir. Voir la [spécification](specification/RELIRE-LE-CODE.md) ; l'aller-retour avec une session
-et le tirage au sort restent à faire.
+changé est à revoir. Les demandes partent en trois lots, chacun avec sa consigne, et reviennent avec les réponses
+d'une session, à relire. Voir la [spécification](specification/RELIRE-LE-CODE.md) ; le tirage au sort reste à faire.
 
 Il reste, pour l'étape 1 de la spécification de l'application : les modèles prêts et l'action qui les refait, et la mise
 en ligne. L'application n'a été essayée que dans Chromium.
