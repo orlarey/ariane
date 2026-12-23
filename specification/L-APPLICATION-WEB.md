@@ -429,7 +429,11 @@ L'application est publiée par GitHub Pages à chaque commit de `main`, après l
 
 La page autonome, avec un modèle inclus, reste possible : c'est le moyen d'envoyer un projet à quelqu'un sans rien publier.
 
-Avec un compte gratuit, GitHub Pages demande un dépôt public ; il accepte un dépôt privé avec un abonnement (Pro). Le site, lui, est visible de tous. Voir « Les décisions à prendre ».
+Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23 décembre 2026** : le dépôt d'Ariane devient public quand l'application est utilisable, c'est-à-dire à la fin de l'étape 1. Jusque-là, il reste privé, et l'application s'essaie sur un serveur local ou par une page autonome. C'est Yann Orlarey qui change la visibilité, après trois vérifications :
+
+- **La licence.** Un fichier `LICENSE` pour Ariane, et celle de TypeScript (Apache 2.0) à côté de sa copie, à l'étape 2.
+- **Les renvois.** La spécification de référence renvoie six fois à des notes de `orlarey/faust-migration`, qui est privé : un lecteur extérieur n'y trouverait rien. Ce qui est nécessaire est repris dans le texte, le reste est cité sans lien.
+- **L'historique.** Il devient public en entier. Relevé le 23 décembre 2026 : ni jeton, ni mot de passe, ni fichier de source ou modèle de Faust ; une adresse personnelle dans l'auteur d'un commit, la même que dans l'historique public de faustcode et de faustmodular.
 
 # Les juges
 
@@ -459,6 +463,8 @@ Chaque étape est mise en ligne et sert sans les suivantes.
 - Les projets C++ décrits dans `projets/`, l'action qui prépare les modèles, d'abord pour Faust.
 - Les défauts trouvés par l'essai du 22 décembre : trois liens manquants dans ninja, un nom mal placé dans tinyxml2 (`XMLNode`), les scénarios de `tests/pile.js` qui cherchent des noms de Faust, `tests/navigation.js` et `tests/pile.js` trop lents sur ces modèles.
 - La politique de contenu et le juge du texte hostile.
+
+- À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne.
 
 C'est fini quand on ouvre l'adresse sur un ordinateur qui n'a rien d'installé, et qu'on arrive à une fonction du compilateur Faust par un lien.
 
@@ -492,7 +498,7 @@ L'exécution et les options, étapes 3 et 6 du plan de la spécification de réf
 
 ```tsv
 question	proposition	pourquoi
-Le dépôt d'Ariane devient-il public ?	oui, à la mise en ligne de l'étape 1, avec une licence	GitHub Pages le demande sans abonnement ; markpage, faustcode et faustmodular sont publics. Jusque-là, il reste privé
+Quelle licence ?	MIT, comme faustcode	la plus simple pour qui veut reprendre le code ; markpage est sous AGPL, qui oblige une version modifiée mise en ligne à publier son code
 Quelle adresse ?	orlarey.github.io/ariane	la même que les autres, sans rien à payer. Un domaine à elle isolerait Ariane des jetons de faustcode et de faustmodular ; la politique de contenu réduit ce risque sans le supprimer
 Quels modèles prêts ?	Faust, branche master-dev-efficiency, et ninja comme exemple	la branche est publique ; ninja montre qu'Ariane n'est pas réservée à Faust
 Quelle langue pour l'interface ?	le français, avec tous les textes dans un seul fichier	l'anglais s'ajoutera sans toucher au code ; les autres applications sont en anglais ou dans les deux langues
