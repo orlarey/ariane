@@ -78,8 +78,9 @@
 //
 // C and a digit annotate the card at the front (a remark on its comment, its code, their
 // disagreement; understood, not understood), with a note if text is typed between; V
-// chooses lines first; L opens the list, N goes to the next. The rules are in notes.js,
-// which must be loaded before this file. F shows the page in full screen, where the browser
+// chooses lines first; L opens the list, N goes to the next. T draws functions at random,
+// to be read one after the other: N then goes through them, and the panel says what was
+// found. The rules are in notes.js and draw.js, which must be loaded before this file. F shows the page in full screen, where the browser
 // keeps Escape for itself: Backspace closes a card too. Ctrl (or Cmd) and + - 0, or a
 // pinch, make the table larger or smaller, not the header. The question mark opens
 // the help.
