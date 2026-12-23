@@ -53,12 +53,13 @@ SCOPES = {K.NAMESPACE, K.TRANSLATION_UNIT, K.LINKAGE_SPEC, K.UNEXPOSED_DECL}
 ROOT = PROJECT = None
 SPANS = None          # file -> [(first, last)]: the lines of the texts of the model
 FUNCTION_USRS = None  # the USRs of the functions of the model
+CLASSES = None        # the qualified names of its classes
 _done = set()
 
 
-def init(root, project, spans, usrs):
-    global ROOT, PROJECT, SPANS, FUNCTION_USRS
-    ROOT, PROJECT, SPANS, FUNCTION_USRS = root, project, spans, usrs
+def init(root, project, spans, usrs, classes):
+    global ROOT, PROJECT, SPANS, FUNCTION_USRS, CLASSES
+    ROOT, PROJECT, SPANS, FUNCTION_USRS, CLASSES = root, project, spans, usrs, classes
     ci.Config.set_library_file(LIBCLANG)
 
 
@@ -91,14 +92,17 @@ def identity(r, path):
     k = r.kind
     local = ("local", r.location.line) if r.location.file is not None and rel(r.location.file.name) == path else None
     if k in FUNCTIONS:
-        if r.get_usr() in FUNCTION_USRS:
-            return ("fn", r.get_usr())
+        usr = r.get_usr()
+        if r.spelling == "main" and usr.startswith("c:@F@main"):     # each program of a project has its own
+            usr += "@" + rel(r.location.file.name)
+        if usr in FUNCTION_USRS:
+            return ("fn", usr)
         p = r.semantic_parent
         if p is not None and p.kind in RECORDS:
             return ("method", qname(p), r.spelling, r.location.line)
         return None
-    if k in RECORDS:
-        return ("class", qname(r))
+    if k in RECORDS:                 # one that is only declared (a friend, defined in no unit read) has no text to lead to
+        return ("class", qname(r)) if r.get_definition() is not None or qname(r) in CLASSES else None
     if k == K.ENUM_DECL:
         return local if in_function(r) else ("enum", qname(r))
     if k == K.ENUM_CONSTANT_DECL:
@@ -311,7 +315,7 @@ def main():
         entries = [e for e in entries if any(e["file"].endswith(u) for u in args.units)]
 
     judged = {}
-    with multiprocessing.Pool(args.jobs, initializer=init, initargs=(root, project, dict(spans), usrs)) as pool:
+    with multiprocessing.Pool(args.jobs, initializer=init, initargs=(root, project, dict(spans), usrs, {c["q"] for c in m["classes"]})) as pool:
         for n, part in enumerate(pool.imap_unordered(judge_unit, entries), 1):
             for path, names in part.items():
                 judged.setdefault(path, names)

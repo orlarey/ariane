@@ -92,7 +92,7 @@ def main():
     with open(args.compile_commands) as fh:
         entries = [e for e in json.load(fh)
                    if os.path.realpath(os.path.join(e["directory"], e["file"])).startswith(project)]
-    jobs = [(e, root, args.project, shlex.split(args.reader)) for e in entries[::args.every]]
+    jobs = [(e, root, args.project, [os.path.abspath(x) if os.path.exists(x) else x for x in shlex.split(args.reader)]) for e in entries[::args.every]]
     facts = bad = 0
     slow = fast = 0.0
     shown = []

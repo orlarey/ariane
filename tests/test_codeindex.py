@@ -11,12 +11,15 @@ import os
 import re
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRACT = os.path.join(os.path.dirname(HERE), "extract")
 sys.path.insert(0, EXTRACT)
+sys.path.insert(0, HERE)
+import model  # noqa: E402
 from codeindex import with_declared  # noqa: E402
 from codemodel import KINDS  # noqa: E402
 
@@ -70,6 +73,8 @@ int State::instances = 0;
 
 template <class T> struct Box { T value; T get() const; };
 template <class T> T Box<T>::get() const { return value; }
+
+template <class T> struct Table { typedef T Item; enum Order { kUp, kDown }; };
 
 struct Counter { explicit Counter(int n) : n(n) {} int n; };
 struct Named : Counter {
@@ -136,7 +141,16 @@ void entry(Base* b, bool flag, int n)
     opened(n + DEEPEST);
     closed();
     gDepth++;
+    Table<int>::Item item = Table<int>::kDown;
 }
+
+int main() { leaf(); }
+'''
+
+# Another program of the same project, and what a header shows of a file it does not see.
+OTHER = r'''
+void leaf();
+int main() { leaf(); leaf(); }
 '''
 
 
@@ -150,9 +164,12 @@ class CodeIndexTest(unittest.TestCase):
         src = os.path.join(root, "src", "sample.cpp")
         with open(src, "w", encoding="utf-8") as fh:
             fh.write(SAMPLE)
+        other = os.path.join(root, "src", "other.cpp")
+        with open(other, "w", encoding="utf-8") as fh:
+            fh.write(OTHER)
         with open(os.path.join(root, "compile_commands.json"), "w") as fh:
-            json.dump([{"directory": root, "file": src,
-                        "arguments": ["clang++", "-std=c++17", "-c", src, "-o", "sample.o"]}], fh)
+            json.dump([{"directory": root, "file": f, "arguments": ["clang++", "-std=c++17", "-c", f, "-o", "x.o"]}
+                       for f in (src, other)], fh)
         index = os.path.join(root, "index.json")
         subprocess.run([sys.executable, os.path.join(EXTRACT, "codeindex.py"),
                         "--compile-commands", os.path.join(root, "compile_commands.json"),
@@ -171,6 +188,7 @@ class CodeIndexTest(unittest.TestCase):
                        check=True, capture_output=True)
         with open(model, encoding="utf-8") as fh:
             cls.model = json.load(fh)
+        cls.paths = index, root
 
         cls.judge = subprocess.run([sys.executable, os.path.join(HERE, "liens.py"), "--model", model,
                                     "--compile-commands", os.path.join(root, "compile_commands.json"),
@@ -307,6 +325,22 @@ class CodeIndexTest(unittest.TestCase):
                          [("TWICE_BASE", "x", False), ("TWICE", "x", False), ("BASE", "x", False)])
         self.assertEqual(self.names_on("#define TWICE(x) ((x) * 2)"), [("TWICE", "x", False)])
 
+        # A type and a constant of an instance of a template: those of the template.
+        line = self.lines.index("    Table<int>::Item item = Table<int>::kDown;") + 1
+        to = {r[2]: self.index["usrs"][r[3]] for r in self.index["names"]["src/sample.cpp"] if r[0] == line and r[2] in "tk"}
+        self.assertIn(to["t"], self.index["typedefs"])
+        self.assertIn(to["k"], [k["usr"] for e in self.index["enums"].values() for k in e["constants"]])
+
+    def test_two_programs(self):
+        mains = {f["file"]: len(f["steps"]) for f in self.index["functions"].values() if f["qname"] == "main"}
+        self.assertEqual(mains, {"src/sample.cpp": 1, "src/other.cpp": 2})
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_model_of_the_page(self):
+        out, functions, names = model.judge(*self.paths, "entry", [])
+        self.assertEqual(out, [])
+        self.assertGreater(functions, 10)
+
     def test_declarations(self):
         T = {r["qname"]: r for r in self.index["typedefs"].values()}
         self.assertEqual(self.lines[T["Count"]["line"] - 1], "typedef int Count;")
@@ -406,9 +440,9 @@ class CodeIndexTest(unittest.TestCase):
 
     def test_model_is_closed(self):
         m = self.model
-        self.assertEqual([t["n"] for t in m["typedefs"]], ["Count"])
-        self.assertEqual([e["n"] for e in m["enums"]], ["Mode"])
-        self.assertEqual([k["n"] for k in m["constants"]], ["kFast", "kSlow"])   # named, in entry, in Mode
+        self.assertEqual([t["n"] for t in m["typedefs"]], ["Count", "Item"])
+        self.assertEqual([e["n"] for e in m["enums"]], ["Mode", "Order"])
+        self.assertEqual([k["n"] for k in m["constants"]], ["kFast", "kSlow", "kUp", "kDown"])   # named, in entry, in their enumerations
         self.assertEqual([x["n"] for x in m["macros"]], ["BASE", "DEEPEST", "TWICE", "TWICE_BASE"])
         self.assertEqual([(g["n"], m["classes"][g["k"]]["q"]) for g in m["methods"]], [("work", "Base"), ("declared", "Base")])   # pure virtual; declared only
         Q = {f["q"]: f for f in m["functions"]}

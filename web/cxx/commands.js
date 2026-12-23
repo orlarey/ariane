@@ -12,7 +12,7 @@ export const HEADER = /\.(h|hh|hpp|hxx|h\+\+|inc|inl|ipp|tcc|def)$/i;
 
 // What is not read unless the settings ask for it: the tests and the examples, by a word of their name;
 // what comes from elsewhere or from a build, by the whole name of its folder.
-const ASIDE = /(^|[/_-])(tests?|unittests?|benchmarks?|examples?)([/_.-]|$)|(^|\/)(third[_-]?party|vendor|node_modules|build)\//i;
+const ASIDE = /(^|[/_-])(tests?|unittests?|perftests?|bench|benchmarks?|examples?)([/_.-]|$)|(^|\/)(third[_-]?party|vendor|node_modules|build)\//i;
 
 const latin1 = new TextDecoder("latin1");
 const base = (p) => p.slice(p.lastIndexOf("/") + 1);
@@ -77,8 +77,8 @@ export function scan(text) {
 //   macros    what the project tests and never defines: { project: [{ name, tests }], system: [name] }
 //   wanted    the files to receive before the answer is whole: ask again with them
 //   resolve   (file, mark, name): the file of the project that this include leads to, or ""
-//   scans     path -> scan, of the files seen
-export function guess(files, settings = {}, system = () => false) {
+//   scans     path -> scan, of the files seen; given back at the next call, they are not read again
+export function guess(files, settings = {}, system = () => false, scans = new Map()) {
   const sources = (settings.sources || []).map((d) => d.replace(/^\/|\/$/g, "") + "/").filter((d) => d !== "/");
   const inside = (p) => !sources.length || sources.some((d) => p.startsWith(d));
   const put = settings.aside ? matcher(settings.aside) : (p) => ASIDE.test(p.slice(Math.max(0, ...sources.filter((d) => p.startsWith(d)).map((d) => d.length))));
@@ -92,7 +92,7 @@ export function guess(files, settings = {}, system = () => false) {
   // A library made of headers has no unit: its headers are read as units.
   if (!units.length) units = own.filter((p) => !put(p));
 
-  const scans = new Map(), wanted = [];
+  const wanted = [];
   // The folders: D is one when D/x is a file of the project, for some #include of x that the folder of
   // the including file does not answer. Where several files answer, the one nearest to who asks. A folder
   // that only "x" asks for is given to "x" only: it must not hide a header of the system from <x>.
@@ -102,7 +102,7 @@ export function guess(files, settings = {}, system = () => false) {
   while (todo.length) {
     const p = todo.pop(), bytes = files.get(p);
     if (!bytes) { wanted.push(p); continue; }
-    const s = scan(latin1.decode(bytes));
+    const s = scans.get(p) || scan(latin1.decode(bytes));
     scans.set(p, s);
     for (const d of s.defined.keys()) defined.add(d);
     for (const [w, n] of s.tested) add(tested, w, n);

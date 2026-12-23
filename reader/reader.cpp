@@ -312,7 +312,16 @@ Loc    loc(CXCursor c) { return expansion(clang_getCursorLocation(c)); }
 Loc    start(CXCursor c) { return expansion(clang_getRangeStart(clang_getCursorExtent(c))); }
 Loc    end(CXCursor c) { return expansion(clang_getRangeEnd(clang_getCursorExtent(c))); }
 string spelling(CXCursor c) { return take(clang_getCursorSpelling(c)); }
-string usr(CXCursor c) { return take(clang_getCursorUSR(c)); }
+
+// The identifier of a declaration: the USR of clang. A `main` has its file too: a project may have
+// several programs, and clang gives the same USR to the main of each.
+string usr(CXCursor c)
+{
+    string u = take(clang_getCursorUSR(c));
+    if (u.compare(0, 9, "c:@F@main") != 0 || (u.size() > 9 && u[9] != '#')) return u;
+    Loc l = loc(c);
+    return l.file ? u + "@" + rel(name_of(l.file)) : u;
+}
 bool   null(CXCursor c) { return clang_Cursor_isNull(c); }
 bool   same(CXCursor a, CXCursor b) { return clang_equalCursors(a, b); }
 
@@ -825,10 +834,18 @@ CXCursor template_of(CXCursor r)
     return r;
 }
 
-// A field of an instance of a class template: the one of the template.
+// A field, a static member, a type or a constant of an instance of a class template: the one of the template.
 CXCursor template_member(CXCursor r)
 {
     CXCursor p = clang_getCursorSemanticParent(r);
+    if (r.kind == CXCursor_EnumConstantDecl && !null(p)) {
+        CXCursor e = template_member(p);
+        if (same(e, p)) return r;
+        string s = spelling(r);
+        for (CXCursor c : children(e))
+            if (spelling(c) == s) return c;
+        return r;
+    }
     if (null(p) || !is_class(p.kind)) return r;
     CXCursor t = template_of(p);
     if (same(t, p)) return r;
@@ -912,7 +929,8 @@ void names_under(CXCursor d, std::map<string, Names>& out, const Unit& unit)
             }
             if (is_class(r.kind) || is_function(r.kind))
                 r = template_of(r);
-            else if (r.kind == CXCursor_FieldDecl || r.kind == CXCursor_VarDecl)
+            else if (is_typedef(r.kind) || r.kind == CXCursor_FieldDecl || r.kind == CXCursor_VarDecl || r.kind == CXCursor_EnumDecl
+                     || r.kind == CXCursor_EnumConstantDecl)
                 r = template_member(r);
             string   name = spelling(r);
             unsigned line = l.line, col = l.col;

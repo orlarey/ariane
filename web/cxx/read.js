@@ -15,13 +15,14 @@ export const inSystem = (headers) => (x) => IN_SYSTEM.some((d) => d + x in heade
 // shas      Map of path to the hash that git gives to the file, for those already known
 // settings  see commands.js; `every`: one unit out of N, for a trial
 // first     the files to read before the others
+// commands  what guess says of these files, if it was asked already
 // kept      the answers kept (see below), or nothing
 // progress  called with ({ read, kept, units }, answer) after each unit read, and once at the start
 //
 // kept is { find(key): [{ reads: [[path, print]], unit }], texts(hashes): Map of hash to piece,
 //           save(key, { reads, unit }, texts: { hash: piece }) }, the first two asynchronous.
-export async function read({ assets, spawn, files, shas = new Map(), settings = {}, workers = 4, first = [], kept = null, progress = () => {} }) {
-  const commands = guess(files, settings, inSystem(assets.headers));
+export async function read({ assets, spawn, files, shas = new Map(), settings = {}, workers = 4, first = [], kept = null, commands = null, progress = () => {} }) {
+  commands ||= guess(files, settings, inSystem(assets.headers));
   const units = commands.units.filter((_, i) => i % (settings.every || 1) === 0);
   const pieces = new Map(), index = new Index((hash) => pieces.get(hash));
   const lost = [], count = { read: 0, kept: 0, units: units.length };

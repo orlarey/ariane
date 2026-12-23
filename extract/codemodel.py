@@ -378,8 +378,8 @@ def build(index, root, entry_name, infra, link, describe):
         return file_index[path]
 
     # The functions: those of the slice first (the unfolding), then the others.
-    slice_order = sorted(kept, key=lambda u: (functions[u]["file"], functions[u]["line"]))
-    other_order = sorted(texts["f"] - kept, key=lambda u: (functions[u]["file"], functions[u]["line"]))
+    slice_order = sorted(kept, key=lambda u: (functions[u]["file"], functions[u]["line"], u))
+    other_order = sorted(texts["f"] - kept, key=lambda u: (functions[u]["file"], functions[u]["line"], u))
     order = slice_order + other_order
     number = {u: i for i, u in enumerate(order)}   # a function is its rank in the model
     guards, guard_index = [], {}                     # a guard is its rank in the table of guards

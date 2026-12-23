@@ -116,6 +116,16 @@ def rel(path):
     return os.path.relpath(os.path.realpath(path), ROOT)
 
 
+def usr_of(c):
+    """The identifier of a declaration: the USR of clang. A `main` has its file too: a project
+    may have several programs, and clang gives the same USR to the main of each."""
+    usr = c.get_usr()
+    if usr == "c:@F@main" or usr.startswith("c:@F@main#"):
+        f = c.location.file
+        return usr + "@" + rel(f.name) if f is not None else usr
+    return usr
+
+
 def qualified(cursor):
     parts = []
     c = cursor.semantic_parent
@@ -209,7 +219,7 @@ def type_class(t):
     if d is None or d.kind not in CLASS_KINDS or not in_project(d):
         return None
     d = d.get_definition() or d
-    return d.get_usr()
+    return usr_of(d)
 
 
 def unwrap(c):
@@ -302,13 +312,13 @@ def calls_of(body, path, local_classes, written):
                 if ref is not None and ref.kind in FUNCTION_KINDS:
                     # A function passed as a value: called later, through a pointer.
                     step = {"name": child.spelling, "line": child.location.line,
-                            "col": child.location.column, "target": ref.get_usr(), "reference": True}
+                            "col": child.location.column, "target": usr_of(ref), "reference": True}
                     if inner:
                         step["guards"] = list(inner)
                     steps.append(step)
             if child.kind == K.CALL_EXPR and child.spelling:
                 ref = child.referenced
-                target = ref.get_usr() if ref is not None and ref.kind in FUNCTION_KINDS else None
+                target = usr_of(ref) if ref is not None and ref.kind in FUNCTION_KINDS else None
                 step = {
                     "name": child.spelling,
                     "line": child.location.line,
@@ -338,7 +348,7 @@ def function_record(cursor, local_classes, written):
     path = cursor.location.file.name
     body = next((c for c in cursor.get_children() if c.kind == K.COMPOUND_STMT), None)
     rec = {
-        "usr": cursor.get_usr(),
+        "usr": usr_of(cursor),
         "name": cursor.spelling,
         "qname": qualified(cursor),
         "kind": cursor.kind.name.lower(),
@@ -356,7 +366,7 @@ def function_record(cursor, local_classes, written):
             rec["overrides"] = over
     parent = cursor.semantic_parent
     if parent is not None and parent.kind in CLASS_KINDS:
-        rec["class"] = parent.get_usr()
+        rec["class"] = usr_of(parent)
     return rec
 
 
@@ -364,8 +374,8 @@ def record_class(c, classes):
     """A class: its direct bases (what a virtual call needs to be resolved once
     the class of the object is known), its place, its comment, its fields and
     the methods it declares (where their names are written)."""
-    if c.is_definition() and c.get_usr() not in classes:
-        bases = [(b.referenced.get_definition() or b.referenced).get_usr() for b in c.get_children()
+    if c.is_definition() and usr_of(c) not in classes:
+        bases = [usr_of(b.referenced.get_definition() or b.referenced) for b in c.get_children()
                  if b.kind == K.CXX_BASE_SPECIFIER and b.referenced is not None]
         rec = {"qname": qualified(c), "bases": bases, "kind": c.kind.name.lower(),
                "file": rel(c.location.file.name), "line": c.extent.start.line, "end": c.extent.end.line,
@@ -373,11 +383,11 @@ def record_class(c, classes):
         rec.update(comment_of(c))
         for f in c.get_children():
             if f.kind in FUNCTION_KINDS:
-                rec["methods"].append({"usr": f.get_usr(), "name": f.spelling, "line": f.location.line})
+                rec["methods"].append({"usr": usr_of(f), "name": f.spelling, "line": f.location.line})
                 continue
             if f.kind not in (K.FIELD_DECL, K.VAR_DECL):
                 continue
-            fd = {"usr": f.get_usr(), "name": f.spelling, "type": f.type.spelling,
+            fd = {"usr": usr_of(f), "name": f.spelling, "type": f.type.spelling,
                   "line": f.location.line, "col": f.location.column}
             if f.kind == K.VAR_DECL:
                 fd["static"] = True
@@ -385,7 +395,7 @@ def record_class(c, classes):
             if tc:
                 fd["class"] = tc
             rec["fields"].append(fd)
-        classes[c.get_usr()] = rec
+        classes[usr_of(c)] = rec
 
 
 def with_declared(functions, decl_comments):
@@ -407,7 +417,7 @@ def var_rank(rec):
 
 def record_var(c, variables):
     """A global variable of the project: its declaration (lines), its type, the class of its type."""
-    usr = c.get_usr()
+    usr = usr_of(c)
     rec = {"name": c.spelling, "qname": qualified(c), "type": c.type.spelling,
            "file": rel(c.location.file.name), "line": c.extent.start.line, "end": c.extent.end.line}
     if c.is_definition():
@@ -422,7 +432,7 @@ def record_var(c, variables):
 
 def record_decl(c, table, extra=None):
     """A typedef, an enumeration or a macro: its name, its place (its lines), its comment."""
-    usr = c.get_usr()
+    usr = usr_of(c)
     if usr in table:
         return
     rec = {"name": c.spelling, "qname": qualified(c) if c.kind != K.MACRO_DEFINITION else c.spelling,
@@ -443,14 +453,14 @@ def visit(cursor, out):
         elif c.kind in TYPEDEF_KINDS:
             record_decl(c, out["typedefs"])
         elif c.kind == K.ENUM_DECL and c.is_definition():
-            record_decl(c, out["enums"], {"constants": [{"usr": k.get_usr(), "name": k.spelling, "line": k.location.line}
+            record_decl(c, out["enums"], {"constants": [{"usr": usr_of(k), "name": k.spelling, "line": k.location.line}
                                                         for k in c.get_children() if k.kind == K.ENUM_CONSTANT_DECL]})
         elif c.kind == K.MACRO_DEFINITION:
             record_decl(c, out["macros"])
         if c.kind == K.VAR_DECL and c.semantic_parent is not None and c.semantic_parent.kind in SCOPE_KINDS:
             record_var(c, out["variables"])     # not the definition of a static field, out of its class
         if c.kind in FUNCTION_KINDS:
-            usr = c.get_usr()
+            usr = usr_of(c)
             if c.is_definition():
                 if usr not in out["functions"]:
                     local_classes = []
@@ -518,9 +528,13 @@ def template_of(r):
 
 
 def template_member(r):
-    """A field (or a static member) of an instance of a class template: the one
-    of the template, where its name is written; else the declaration itself."""
+    """A field, a static member, a type or a constant of an instance of a class
+    template: the one of the template, where its name is written; else the
+    declaration itself."""
     p = r.semantic_parent
+    if r.kind == K.ENUM_CONSTANT_DECL and p is not None:
+        e = template_member(p)
+        return r if e == p else next((c for c in e.get_children() if c.spelling == r.spelling), r)
     if p is None or p.kind not in CLASS_KINDS:
         return r
     t = template_of(p)
@@ -552,28 +566,28 @@ def entity(r, real):
         f = r.location.file
         return ("l", r.location.line) if f is not None and os.path.realpath(f.name) == real else None
     if k in FUNCTION_KINDS:
-        return "f", r.get_usr()
+        return "f", usr_of(r)
     if k in CLASS_KINDS:
-        return "c", (r.get_definition() or r).get_usr()
+        return "c", usr_of(r.get_definition() or r)
     if k == K.ENUM_DECL:
-        return local() if in_body(r) else ("e", (r.get_definition() or r).get_usr())
+        return local() if in_body(r) else ("e", usr_of(r.get_definition() or r))
     if k == K.ENUM_CONSTANT_DECL:
-        return local() if in_body(r.semantic_parent) else ("k", r.get_usr())
+        return local() if in_body(r.semantic_parent) else ("k", usr_of(r))
     if k in TYPEDEF_KINDS:
-        return local() if in_body(r) else ("t", r.get_usr())
+        return local() if in_body(r) else ("t", usr_of(r))
     if k == K.FIELD_DECL:
-        return "m", r.get_usr()
+        return "m", usr_of(r)
     if k == K.VAR_DECL:
         p = r.semantic_parent
         if p is not None and p.kind in CLASS_KINDS:
-            return "m", r.get_usr()
+            return "m", usr_of(r)
         if p is not None and p.kind in SCOPE_KINDS:
-            return "v", r.get_usr()
+            return "v", usr_of(r)
         return local()
     if k == K.PARM_DECL or (k == K.UNEXPOSED_DECL and in_body(r)):     # a parameter; a structured binding
         return local()
     if k == K.MACRO_DEFINITION:
-        return "x", r.get_usr()
+        return "x", usr_of(r)
     return None
 
 
@@ -631,7 +645,7 @@ def names_of(tu, todo, written):
                     continue
             if r.kind in CLASS_KINDS or r.kind in FUNCTION_KINDS:
                 r = template_of(r)
-            elif r.kind in (K.FIELD_DECL, K.VAR_DECL):
+            elif r.kind in TYPEDEF_KINDS or r.kind in (K.FIELD_DECL, K.VAR_DECL, K.ENUM_DECL, K.ENUM_CONSTANT_DECL):
                 r = template_member(r)
             # The identifier written there (after the ~ of a destructor) must be its name.
             line, col = loc.line, loc.column
@@ -679,7 +693,7 @@ def names_of(tu, todo, written):
             if tk.kind != ci.TokenKind.IDENTIFIER or tk.spelling in params or m is None or not in_project(m):
                 continue
             line, col = tk.location.line, tk.location.column
-            out[path].setdefault((line, col), [line, col, "x", m.get_usr()])
+            out[path].setdefault((line, col), [line, col, "x", usr_of(m)])
     return {rel(p): [v for _, v in sorted(names.items())] for p, names in out.items()}
 
 
@@ -721,7 +735,7 @@ def overridden_reader():
     def read(cursor):
         array, count = POINTER(ci.Cursor)(), c_uint()
         lib.clang_getOverriddenCursors(cursor, byref(array), byref(count))
-        usrs = [array[i].get_usr() for i in range(count.value)]
+        usrs = [usr_of(array[i]) for i in range(count.value)]
         if count.value:
             lib.clang_disposeOverriddenCursors(array)
         return usrs
