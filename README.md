@@ -36,7 +36,7 @@ Sur faust `master-dev-efficiency` 06377ae (16 décembre 2026), avec les backends
 
 **L'application** (`web/`). Une page vide ouvre un dépôt de GitHub, un dossier du disque ou un modèle.
 Le projet est lu par clang 18, compilé en WebAssembly avec les règles de l'extraction ; la page devine
-les commandes de compilation d'après les fichiers, sans CMake. La première carte s'ouvre après quelques
+les commandes de compilation d'après les fichiers, sans CMake, et montre en gris ce que la compilation n'a pas gardé. La première carte s'ouvre après quelques
 secondes, sans attendre la fin. L'adresse dit le projet, le commit, les réglages et la pile de cartes :
 la copier, c'est partager ce qu'on regarde. Ce qui a été lu est gardé par le navigateur ; un autre commit
 ne fait relire que ce qui a changé. Le compilateur Faust entier : première carte en 8 s, tout est lu en
@@ -50,8 +50,10 @@ d'une session, à relire. T tire des fonctions au sort parmi toutes celles
 que le programme atteint, les fait lire l'une après l'autre, et dit ce que cette lecture permet d'affirmer des autres.
 Voir la [spécification](specification/RELIRE-LE-CODE.md).
 
-Il reste, pour l'étape 1 de la spécification de l'application : les modèles prêts et l'action qui les refait, et la mise
-en ligne. L'application n'a été essayée que dans Chromium.
+L'application a été essayée dans Chromium, dans Firefox et dans WebKitGTK, le moteur de Safari pour Linux ; pas dans
+Safari lui-même. `reader/ready.mjs` prépare d'avance le modèle de Faust, qui s'ouvre alors en une seconde, et une action GitHub
+passe les juges, refait ce modèle chaque nuit et publie le site. Il reste la mise en ligne elle-même, quand le dépôt
+sera public.
 
 **Les phases, tirées de la sortie de `faust -time`** (`maquettes/deroule/`, l'ancienne page). Elle montre l'arbre des
 phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme.
@@ -154,7 +156,7 @@ Construire le modèle et la page autonome à partir d'un ou plusieurs de ces fic
 python3 extract/timetree.py --stderr *.time --describe "faust <version>, -lang ocpp -double" --out model.json --html ariane.html
 ```
 
-Ou à partir d'une campagne de `temps-compilation/compile-time.py` (dépôt faust-migration) :
+Ou à partir du fichier `raw.tsv` d'une campagne de mesure (une ligne par phase, par programme et par tour) :
 
 ```bash
 python3 extract/timetree.py --raw raw-faust-prog.tsv.gz --tag ocpp --out model.json --html ariane.html
@@ -169,12 +171,13 @@ specification/   les spécifications (markpage)
 extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
                  codeindex.py indexe le code avec libclang, codemodel.py en tire le modèle (étape 2) ;
                  infrastructure.txt, faust-targets.cmake
-reader/          le lecteur C++ de la page : reader.cpp (les règles), build.sh, headers.py, read.mjs (dans Node)
+reader/          le lecteur C++ de la page : reader.cpp (les règles), build.sh, headers.py, read.mjs (dans Node) ;
+                 ready.mjs prépare d'avance les modèles de web/projets.json
 web/             l'application : index.html, ariane.css, table.js (la table à cartes), notes.js (les
                  annotations), draw.js (le tirage au sort), app.js et ses modules
-                 (address, github, store, project), projets.json ; README.md
+                 (address, github, store, settings, project), projets.json, modeles/ ; README.md
 web/cxx/         le lecteur construit, les en-têtes de Linux, et ce qui les fait lire un projet :
-                 commands.js, read.js, worker.js, unit.js, merge.js, model.js ; PROVENANCE.md
+                 commands.js, start.js, read.js, worker.js, unit.js, merge.js, model.js ; PROVENANCE.md, licences/
 maquettes/       deroule/ : l'ancienne page, le déroulé en rangs et les phases de -time
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
@@ -182,7 +185,9 @@ tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex
                  navigation.js (l'ancienne page) ; pour le lecteur de la page, test_reader.py et
                  commands.mjs (petits projets), reader.py (les mêmes faits que codeindex.py),
                  model.py (le même modèle que codemodel.py), guessed.py (les commandes devinées),
-                 reader.js (dans Chromium)
+                 reader.js (dans un navigateur) ; test_ready.py (les modèles préparés d'avance) ;
+                 browser.js et webkit.js lancent les navigateurs ; ci.sh, ce qu'il faut à l'action GitHub
+.github/         publier.yml : les juges, les modèles préparés d'avance, la publication
 ```
 
 ## Tests
@@ -218,6 +223,9 @@ même temps (`node tests/app.js links zoom`). Il sait aussi mesurer la lecture d
 node tests/app.js reading FAUST grame-cncm/faust master-dev-efficiency
 ```
 
+Les juges qui demandent un navigateur passent dans celui que nomme `BROWSER` : `chromium`, `firefox` ou `webkit` (voir
+[`web/`](web/README.md)).
+
 `tests/pile.js` a de même des parties (`SCENES=search`, `beside`, `notes`, `others` ; `SCENES=0` pour les seuls
 parcours au hasard). À la fin, il dit ce que le projet n'avait pas de quoi juger ; `ALL=1` en fait un échec.
 
@@ -229,7 +237,7 @@ python3 tests/prints.py code.json
 ```
 
 Le lecteur de la page a quatre juges de plus, sur un vrai projet. Le premier compare ses faits à ceux de
-`codeindex.py`, unité par unité ; le deuxième lit le projet dans Chromium, sous la politique de
+`codeindex.py`, unité par unité ; le deuxième lit le projet dans un navigateur, sous la politique de
 contenu de l'application ; le troisième compare cet index à celui des vraies commandes ; le quatrième compare
 le modèle calculé dans la page à celui de `codemodel.py` :
 
@@ -249,6 +257,12 @@ python3 tests/guessed.py page.json index.json
 python3 tests/model.py --index index.json --root FAUST
 ```
 
+Préparer d'avance les modèles de `web/projets.json`, comme l'action GitHub (avec `--links`, le juge des liens est obligatoire) :
+
+```bash
+node reader/ready.mjs --out web/modeles --links
+```
+
 `test_codeindex.py` demande libclang ; il est sauté sans lui. Les juges en JavaScript demandent Playwright
-et un Chromium. `navigation.js` juge l'ancienne page : il vérifie que chaque flèche est défaite par la flèche opposée, et que
+et un navigateur. `navigation.js` juge l'ancienne page : il vérifie que chaque flèche est défaite par la flèche opposée, et que
 l'historique du navigateur défait un saut.

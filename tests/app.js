@@ -27,14 +27,19 @@
 //              the balance, its line in another browser, another version, another population; the backup
 //   before     the marks of the first pages; a browser that keeps nothing
 //   private    a repository that wants a token, the limit of GitHub, a file cut
+//   ready      a model made in advance by reader/ready.mjs: it opens at once, asks nothing to GitHub, is the one that the page
+//              makes, and its settings read the project again; one that is not there, or not a model, is made
 const http = require("http"), fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto");
-const { chromium } = require("playwright");
+const { execFile, execFileSync } = require("child_process");
+const { launch, name: BROWSER } = require("./browser.js");
 
 const WEB = path.join(__dirname, "..", "web");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
-const serve = () => new Promise((ok) => {
+// `other`: what is taken elsewhere than in web/, by the beginning of its path.
+const serve = (other = {}) => new Promise((ok) => {
   const s = http.createServer((q, r) => {
-    let p = path.join(WEB, decodeURIComponent(q.url.split("?")[0]));
+    const at = decodeURIComponent(q.url.split("?")[0]), from = Object.keys(other).find((x) => at.startsWith(x));
+    let p = from ? path.join(other[from], at.slice(from.length)) : path.join(WEB, at);
     if (p.endsWith(path.sep)) p += "index.html";
     if (!fs.existsSync(p)) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { "content-type": TYPES[path.extname(p)] || "application/octet-stream" });
@@ -180,12 +185,14 @@ async function part(name, browser, url, work) {
     contexts.push(ctx);
     await github(ctx, seen);
     await ctx.addInitScript(() => { window.refused = []; document.addEventListener("securitypolicyviolation", (e) => window.refused.push(e.blockedURI + " " + e.violatedDirective)); });
-    ctx.on("page", (p) => { p.on("pageerror", (e) => errors.push(e.message)); });
+    // Firefox counts a request cut (some/cut) among the errors of the page.
+    ctx.on("page", (p) => { p.on("pageerror", (e) => { if (BROWSER !== "firefox" || !/Same Origin Policy.*CORS request did not succeed/.test(e.message)) errors.push(e.message); }); });
     return ctx;
   };
   const open = async (where = "", ctx = null) => { const p = await (ctx || await fresh()).newPage(); await p.goto(url + where); return p; };
   const read = (p, timeout = 60000) => p.waitForFunction(() => window.table && !document.querySelector("#settings").hidden, null, { timeout });
-  const rest = (p) => p.waitForTimeout(400);                      // the address is written a little after the last move
+  // The address is written a little after the last move; and the cards are in their places.
+  const rest = async (p) => { await p.waitForTimeout(400); await p.waitForFunction(() => document.getAnimations().length === 0, null, { timeout: 10000 }); };
   const stack = (p) => p.evaluate(() => window.table.stack());
   try { await work({ check, fresh, open, read, rest, stack, seen, url }); } catch (e) { check(false, e.stack || e); }
   for (const ctx of contexts) for (const p of ctx.pages()) check((await p.evaluate(() => window.refused.length).catch(() => 0)) === 0, "the content policy refused nothing");
@@ -196,6 +203,17 @@ async function part(name, browser, url, work) {
   for (const ctx of contexts) await ctx.close();
   console.log(name + ": " + ((Date.now() - t0) / 1000).toFixed(1) + " s, " + seen.length + " requests to GitHub");
 }
+// A text in the clipboard, as if copied elsewhere.
+const copy = (p, text) => (p.copy ? p.copy(text) : p.evaluate((t) => navigator.clipboard.writeText(t), text));
+// A field of a form, its value replaced by the keys.
+const type = async (p, field, text) => { await p.focus(field); await p.keyboard.press("Control+a"); await p.keyboard.type(text); };
+// A folder chosen. Only the driver of Chromium can do it as the user does; in the others, the page is given the files
+// that the browser would find in it.
+const chooseFolder = (p, dir) => (BROWSER === "chromium" ? p.setInputFiles("#folder", dir) : p.evaluate(([base, list]) => {
+  const input = document.querySelector("#folder"), files = list.map(([at, text]) => Object.defineProperty(new File([text], at.split("/").pop()), "webkitRelativePath", { value: base + "/" + at }));
+  Object.defineProperty(input, "files", { configurable: true, value: files });
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}, [path.basename(dir), inFolder(dir).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")])]));
 // What the browser keeps, erased, as Safari does after a while.
 const erase = (p) => p.evaluate(async () => { localStorage.clear(); for (const d of await indexedDB.databases()) await new Promise((ok) => { const r = indexedDB.deleteDatabase(d.name); r.onsuccess = r.onerror = r.onblocked = ok; }); });
 const model = (p) => p.evaluate(async () => { const s = await import("./store.js"); let m = null; await s.each("models", (k, r) => { m = r; }); return m && s.unpack(m.gz); });
@@ -203,7 +221,7 @@ const random = (seed) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff
 
 const PARTS = {
   async scenario({ check, fresh, open, read, rest, stack, seen, url }) {
-    const ctx = await fresh();
+    const ctx = await fresh({ permissions: ["clipboard-read", "clipboard-write"] });
     let p = await open("", ctx);
     await p.waitForSelector("#repo");
     check(await p.evaluate(() => !window.table && document.querySelector("main").hidden && document.querySelector("#open").hidden), "the bare address: the empty page, and no table");
@@ -243,11 +261,12 @@ const PARTS = {
     await rest(p);
     check((await stack(p)).join() === before[1].join() && p.url() === address, "what the browser kept erased: the same pile (" + (await stack(p)) + ")");
     // Shared: the address, in the clipboard.
-    await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
     await p.click("#share");
     check((await p.evaluate(() => navigator.clipboard.readText())) === p.url(), "Partager copies the address");
     // The button Back of the browser leaves the project.
     p = await open("", ctx);
+    // The driver of Firefox waits for ever for a page taken back from memory: with this, it is loaded again.
+    if (BROWSER === "firefox") await p.evaluate(() => addEventListener("unload", () => {}));
     await p.click("#recents a");
     await p.waitForFunction(() => window.table);
     await p.keyboard.press("Enter");
@@ -318,7 +337,7 @@ const PARTS = {
     REPOS["some/long"] = repository(files, SHA("3333cc"), ["trunk"]);
     const p = await open("?repo=some/long");
     // What the header says is taken in the page, at the moment the table is there: a busy machine would be late.
-    const early = await (await p.waitForFunction(() => window.table && [document.querySelector("#settings").hidden, document.querySelector("#reading").textContent], null, { timeout: 30000 })).jsonValue();
+    const early = await (await p.waitForFunction(() => window.table && [document.querySelector("#settings").hidden, document.querySelector("#reading").textContent], null, { timeout: 60000 })).jsonValue();
     check(early[0] && /sur 27/.test(early[1]), "the first card is there before the end, and the header says how far the reading is (" + early + ")");
     await p.keyboard.press("Enter");
     const went = await stack(p);
@@ -337,7 +356,7 @@ const PARTS = {
     const ctx = await fresh();
     await ctx.addInitScript(() => addEventListener("DOMContentLoaded", () => new MutationObserver((l, o) => { if (window.table && window.table.stack().length === 2) { window.came = document.querySelector("#reading").textContent; o.disconnect(); } }).observe(document.body, { childList: true, subtree: true })));
     const q = await open("?repo=some/longer&at=main&at=more23", ctx);
-    const [done] = await (await q.waitForFunction(() => window.came !== undefined && [window.came], null, { timeout: 30000 })).jsonValue();
+    const [done] = await (await q.waitForFunction(() => window.came !== undefined && [window.came], null, { timeout: 60000 })).jsonValue();
     await read(q);
     await rest(q);
     check((await stack(q)).join() === "main,more23", "the pile of a link, after the reading (" + (await stack(q)) + ")");
@@ -351,6 +370,18 @@ const PARTS = {
     let p = await open("?repo=some/small", ctx);
     await read(p);
     const without = await p.evaluate(() => window.table.model().functions);
+    // A branch of #if that is not kept: its lines grey, without a link, and the option it depends on, one click away.
+    const branch = () => p.evaluate(() => { const c = document.querySelector("#pile .card.top"), off = [...c.querySelectorAll(".ln.off")];
+      return [off.map((x) => x.querySelector(".tx").textContent.trim() + " | " + x.title + " | " + x.querySelectorAll("a").length).join(), [...c.querySelectorAll(".why-off")].map((x) => x.closest(".ln").querySelector(".tx").textContent + " | " + x.firstChild.textContent + " | " + [...x.querySelectorAll("button")].map((b) => b.textContent)).join()]; });
+    await p.click('#pile .card.top a:has-text("run")');
+    await rest(p);
+    let shown = await branch();
+    check(shown[0] === "log_it(); | non compilé : #ifdef WITH_LOG | 0" && shown[1] === "#ifdef WITH_LOG | non compilé | WITH_LOG", "a branch that is not kept is grey, and says why (" + shown.join(" / ") + ")");
+    await p.click("#pile .card.top .why-off button");
+    check(await p.evaluate(() => document.activeElement.value === "WITH_LOG" && !document.activeElement.checked && !!document.querySelector("#dialog .asked")), "its button leads to the option");
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("Escape");
+    await rest(p);
     await p.click("#settings");
     const boxes = await p.evaluate(() => [...document.querySelectorAll("#dialog input[type=checkbox]")].map((b) => b.value));
     check(boxes.includes("WITH_LOG"), "the options that the code tests are listed (" + boxes + ")");
@@ -365,6 +396,11 @@ const PARTS = {
     await p.reload();
     await p.waitForFunction(() => window.table);
     check((await p.evaluate(() => window.table.model().functions)) === without + 1, "loaded again: with it");
+    await rest(p);
+    await p.click('#pile .card.top a:has-text("run")');
+    await rest(p);
+    shown = await branch();
+    check(shown.join("") === "", "the option ticked, the branch is kept: nothing grey (" + shown.join(" / ") + ")");
     // The project's own settings are not in the address; the reader's are, even empty.
     p = await open("?repo=some/set", ctx);
     await read(p);
@@ -412,7 +448,7 @@ const PARTS = {
       for (let k = 0; k < 12 && (await p.evaluate(() => window.table.zoom())) !== want; k++) await p.keyboard.press(mod + keys);
       const z = await p.evaluate(() => window.table.zoom());
       check(z === want && (await p.textContent("#zoom")) === 100 * want + " %", "Ctrl " + keys + ": " + 100 * want + " % (" + z + ")");
-      await p.waitForTimeout(500);
+      await rest(p);
       const size = await p.evaluate(() => [parseFloat(getComputedStyle(document.querySelector("#pile .card.top pre")).fontSize), document.querySelector("header").offsetHeight]);
       check(Math.abs(size[0] - 12 * want) < 0.1 && size[1] < 60, "the lines are " + 12 * want + " px, the header does not change (" + size + ")");
       // A link clicked, by its place on the screen.
@@ -422,7 +458,7 @@ const PARTS = {
         const got = await p.evaluate(() => window.table.stack().join());
         check(got === "main,run," + name, "at " + 100 * want + " %, a link opens where it is clicked (" + got + ")");
         await p.keyboard.press("Escape");
-        await p.waitForTimeout(450);
+        await rest(p);
       }
       // A card dragged by its band, out of its pile: it stays under the pointer.
       const band = await p.evaluate(() => { const r = document.querySelector("#pile .card.top .title").getBoundingClientRect(); return [r.left, r.top]; });
@@ -432,9 +468,10 @@ const PARTS = {
       await p.mouse.move(band[0] + 160, band[1] + 128, { steps: 4 });
       const to = await p.evaluate(() => { const r = document.querySelector("#pile .card.top .title").getBoundingClientRect(); return [r.left, r.top]; });
       await p.mouse.up();
+      check((await p.evaluate(() => String(getSelection()))) === "", "at " + 100 * want + " %, no text is selected on the way");
       check(Math.abs(to[0] - band[0] - 120) < 2 && Math.abs(to[1] - band[1] - 120) < 2, "at " + 100 * want + " %, a card follows the pointer (" + [to[0] - band[0], to[1] - band[1]].map(Math.round) + " for 120,120)");
       await p.keyboard.press("r");
-      await p.waitForTimeout(400);
+      await rest(p);
     }
     // Kept, the same for another project; plus and minus alone keep their role.
     await p.keyboard.press("-");
@@ -535,7 +572,7 @@ const PARTS = {
       for (const [f, t] of Object.entries(SMALL)) { fs.mkdirSync(path.dirname(path.join(here, f)), { recursive: true }); fs.writeFileSync(path.join(here, f), t); }
       const q = await open("");
       await q.waitForSelector("#repo");
-      await q.setInputFiles("#folder", here);
+      await chooseFolder(q, here);
       await read(q);
       const local = await model(q), plain = (m) => JSON.stringify({ ...m, source: { ...m.source, project: 0, version: 0, date: 0 } });
       check(plain(local) === plain(online), "the same files, from GitHub and from the disk: the same model");
@@ -563,7 +600,8 @@ const PARTS = {
   async annotate({ check, open, read, rest, stack, seen }) {
     const p = await open("?repo=some/small&at=main&at=run");
     await read(p);
-    await p.waitForTimeout(1200);                                  // the cards are in their places
+    await p.waitForTimeout(800);
+    await rest(p);
     await p.evaluate(() => window.table.noted());
     const asked = seen.length, notes = () => p.evaluate(() => window.table.notes().sort((a, b) => (a.uid < b.uid ? -1 : 1))), bar = () => p.evaluate(() => window.table.bar());
     const said = () => p.evaluate(() => [...document.querySelectorAll("#pile .card.top .said-of .chip")].map((x) => x.textContent).join("|"));
@@ -851,10 +889,10 @@ const PARTS = {
     await q.setInputFiles("#panel input[type=file]", { name: "code.md", mimeType: "text/markdown", buffer: Buffer.from(answer(files.code, { "helper": "fait, " + later, "Square::area": "plus tard" }) + "\n## A-ffffffffff\n- réponse : fait\n") });
     said = await message(q, "1 réponse à relire", "the answers of a file chosen");
     check(/Réponse illisible, A-[0-9a-f]{4} : « plus tard »/.test(said) && said.includes("Clé inconnue ici : A-ffffffffff"), "what cannot be read is named (" + said + ")");
-    await q.evaluate((t) => navigator.clipboard.writeText(t), answer(files["à instruire"], { "main": "conclu, aucun des deux — " + EVIL, "run": "question — once a call, or once a program?" }));
+    await copy(q, answer(files["à instruire"], { "main": "conclu, aucun des deux — " + EVIL, "run": "question — once a call, or once a program?" }));
     await q.keyboard.press("Control+v");
     await message(q, "2 réponses à relire", "the answers pasted");
-    await q.evaluate(() => navigator.clipboard.writeText("something else"));
+    await copy(q, "something else");
     await q.keyboard.press("Control+v");
     await message(q, "Rien à lire", "a text that is none of this");
     if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/answers.png" });
@@ -962,13 +1000,13 @@ const PARTS = {
     // Drawn: from the functions reached, by the seed; nothing moves, nothing is asked.
     const asked = seen.length, was = [await stack(p), p.url()].join(), said = await panel(p);
     check(said.includes("41 fonctions atteintes depuis main") && !(await header(p)), "what is drawn from: neither what is not reached nor the infrastructure (" + said + ")");
-    await p.fill('#panel input[type="number"]', "0");
+    await type(p, '#panel input[type="number"]', "0");
     await p.evaluate(() => document.querySelector("#panel form").requestSubmit());
     check((await draws(p)).list.length === 0, "not less than one");
-    await p.fill('#panel input[type="number"]', "42");
+    await type(p, '#panel input[type="number"]', "42");
     await p.click('#panel button:has-text("Tirer")');
     await message(p, "entre 1 et 41", "not more than there are");
-    await p.fill('#panel input[type="number"]', "6");
+    await type(p, '#panel input[type="number"]', "6");
     await p.click('#panel button:has-text("Tirer")');
     await message(p, "Tiré : 6 fonctions à lire", "drawn");
     let d = await last(p);
@@ -1035,7 +1073,8 @@ const PARTS = {
     // The panel: a time corrected, suspended, taken again, closed.
     await panel(p);
     await p.click("#panel .balance li .time");
-    await p.keyboard.type("7t"); await p.keyboard.press("Enter");
+    // Firefox lets a letter in such a field, Chromium does not: a letter there is never a command.
+    await p.keyboard.type("t"); await p.keyboard.press("Control+a"); await p.keyboard.type("7"); await p.keyboard.press("Enter");
     r = (await last(p)).drawn[0];
     check(r.said && r.ms === 420000 && (await panel(p)).includes("7 min (corrigé)") && (await panel(p)).includes("7 min, dont 1 temps corrigé"), "the time can be corrected, and it is said (" + JSON.stringify(r) + (await panel(p)).slice(0, 300) + ")");
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + "/reading.png" });
@@ -1068,7 +1107,7 @@ const PARTS = {
     // Lines, another kind of draw; the balances of both, apart.
     await panel(p);
     await p.selectOption("#panel select", "lignes");
-    await p.fill('#panel input[type="number"]', "20");
+    await type(p, '#panel input[type="number"]', "20");
     await p.click('#panel button:has-text("Tirer")');
     await message(p, "Tiré : ", "lines drawn");
     d = await last(p);
@@ -1178,10 +1217,75 @@ const PARTS = {
     await read(p);
     check((await stack(p)).join() === "main", "files cut, or refused for a while, are asked for again");
   },
+
+  async ready({ check, fresh, read, rest, stack, seen }) {
+    // A repository of git, with a licence, and the tool.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ariane-ready-")), repo = path.join(dir, "from/some/ready"), out = path.join(dir, "modeles");
+    const files = { ...SMALL, LICENSE: "Do what you want.\n" };
+    for (const [p, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), t); }
+    const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=x", "-c", "user.email=x@x", ...a], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_DATE: "2026-12-16T10:00:00Z", GIT_COMMITTER_DATE: "2026-12-16T10:00:00Z" } }).trim();
+    git("init", "-q", "-b", "trunk"); git("add", "."); git("commit", "-q", "--no-gpg-sign", "-m", "x");
+    const sha = git("rev-parse", "HEAD"), projects = path.join(dir, "projets.json");
+    fs.writeFileSync(projects, JSON.stringify([{ repo: "some/ready", ref: "trunk", name: "Un exemple", settings: { definitions: ["WITH_LOG"] } }, { repo: "some/small", ref: "trunk", name: "Un autre" }]));
+    await new Promise((ok) => execFile("node", [path.join(__dirname, "../reader/ready.mjs"), "--projects", projects, "--only", "some/ready", "--from", "file://" + dir + "/from/", "--out", out, "--work", path.join(dir, "work")], { timeout: 60000 }, (e, so, se) => { check(!e, "the tool makes the model\n" + se); ok(); }));
+    REPOS["some/ready"] = repository(files, sha, ["trunk"]);
+    fs.writeFileSync(path.join(dir, "version.json"), JSON.stringify({ commit: "abcdef0123456789", date: "2026-12-23T20:00:00Z" }));
+    const [server, url] = await serve({ "/modeles/": out, "/projets.json": projects, "/version.json": path.join(dir, "version.json") }), short = sha.slice(0, 10);
+    const go = async (where, ctx) => { const p = await (ctx || await fresh()).newPage(); await p.goto(url + where); return p; };
+    // The empty page offers it at the version that is ready, and the last one.
+    let p = await go("");
+    await p.waitForSelector("#ready li");
+    const rows = await p.evaluate(() => [...document.querySelectorAll("#ready li")].map((x) => x.textContent + " " + [...x.querySelectorAll("a")].map((a) => a.getAttribute("href")).join(" ")));
+    check(rows[0] === `Un exempleversion du 16 décembre 2026, déjà luedernière version ?repo=some/ready&ref=${short} ?repo=some/ready&ref=trunk` && rows[1] === "Un autresome/small ?repo=some/small&ref=trunk", "the examples, those that are ready first at hand (" + rows.join(" / ") + ")");
+    await p.click("#ready li:first-child a:first-child");
+    await read(p);
+    check((await stack(p)).join() === "main" && seen.length === 0, "it opens, and nothing is asked to GitHub (" + seen.map((x) => x.path) + ")");
+    check((await p.evaluate(() => window.table.ids().filter((x) => /log_it/.test(x)).length)) === 1, "with its settings");
+    await p.keyboard.press("?");
+    check((await p.textContent("#version")) === "Ariane, version abcdef0123 du 23 décembre 2026.", "the help says the version of the application");
+    await p.keyboard.press("?");
+    // The same model as the one the page makes.
+    const other = await fresh(), q = await other.newPage(), [plain, at] = await serve({ "/projets.json": projects });
+    await q.goto(at + "?repo=some/ready&ref=trunk");
+    await read(q);
+    await rest(q);
+    const index = JSON.parse(fs.readFileSync(path.join(out, "index.json"), "utf8")), { report, ...m } = JSON.parse(require("zlib").gunzipSync(fs.readFileSync(path.join(out, index[0].file)))), page = await model(q);
+    check(JSON.stringify(m) === JSON.stringify(page), "the model of the tool is the one of the page");
+    check(report.units === 3 && report.macros.some((x) => x.name === "WITH_LOG"), "it says how it was read");
+    check(fs.readFileSync(path.join(out, index[0].licence), "utf8") === files.LICENSE, "the licence of the project is beside it");
+    // Its settings are those of a reading: an option taken away, the project is read, here.
+    await p.click("#settings");
+    check((await p.evaluate(async () => (await fetch(document.querySelector("#dialog .note a").href)).text())) === files.LICENSE, "the settings lead to the licence of the project");
+    await p.uncheck("#dialog input[value=WITH_LOG]");
+    await p.click("#dialog button.main");
+    await p.waitForFunction(() => window.table && !document.querySelector("#settings").hidden && !window.table.ids().some((x) => /log_it/.test(x)), null, { timeout: 60000 }).catch(() => check(false, "read again with other settings"));
+    check(seen.length > 0, "other settings: read from GitHub");
+    // A model that is not there, then one that is not a model: the project is read.
+    for (const what of ["is not there", "is not a model"]) {
+      if (what === "is not there") fs.rmSync(path.join(out, index[0].file)); else fs.writeFileSync(path.join(out, index[0].file), "{}");
+      p = await go("?repo=some/ready&ref=" + short);
+      await read(p);
+      check((await stack(p)).join() === "main", "a model that " + what + ": the project is read");
+    }
+    // Read here and kept: taken again as it is, until the rules that make a model change.
+    const ctx = await fresh(), models = (x) => x.evaluate(async () => { const s = await import("./store.js"); let n = 0; await s.each("models", () => { n++; }); return n; });
+    const counts = [];
+    for (const [rules, n] of [["one", 1], ["one", 1], ["two", 2]]) {
+      fs.writeFileSync(path.join(dir, "version.json"), JSON.stringify({ commit: "abcdef0123456789", date: "2026-12-23T20:00:00Z", rules }));
+      p = await go("?repo=some/ready&ref=" + short, ctx);
+      await read(p);
+      for (let i = 0; i < 100 && (await models(p)) < n; i++) await p.waitForTimeout(100);
+      counts.push(await models(p));
+    }
+    check(counts.join() === "1,1,2", "a model kept is made again when the rules change (" + counts + ")");
+    server.close();
+    plain.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  },
 };
 
 (async () => {
-  const [server, url] = await serve(), browser = await chromium.launch();
+  const [server, url] = await serve(), browser = await launch();
   const args = process.argv.slice(2);
   if (args[0] === "reading") {
     const [, dir, repo, ref] = args, sha = blob(Buffer.from(repo + ref));

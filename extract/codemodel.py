@@ -37,7 +37,9 @@ lines that the texts show; a text is a file and its first and last lines), and
 so are their names (`names`, by file: the line from the previous name, the
 column in characters, the kind times two plus one when the text assigns it
 there, and the target: its rank in the table of its kind, or for a local the
-line of its declaration from the name; see KINDS).
+line of its declaration from the name; see KINDS). With them, the branches of `#if` that
+no unit kept (`skipped`, by file: the line of the directive that opens the branch, the
+line of the next one, and the directives that lead to it, each its line and its text).
 For each function the model holds what the page shows: its name, its
 place, its comment (`c`, the one of its definition; and `c2`, the one of another
 declaration when each says something of its own: its text, its file, its line) and
@@ -124,6 +126,44 @@ def has_pourquoi(text):
 # What may hold the markers of a comment without being one (strings, characters), and comments.
 LEXEME = re.compile(r"""R"(\w*)\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|(?<!\d)'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*""", re.S)
 REST_OF_LINE = re.compile(r"[ \t\r]*\n")
+CONDITIONAL = re.compile(r"^[ \t]*(#[ \t]*(if|ifdef|ifndef|elif|elifdef|elifndef|else|endif)\b(?:\\\r?\n|[^\n])*)", re.M | re.A)
+
+
+def directives_of(text):
+    """For each line of a text with an #if, an #elif or an #else: the directives that lead there,
+    each [line, its text without comments], from the #if to that one."""
+    def blank(m):
+        x = m.group()
+        return re.sub(r"[^\n]", " ", x) if x.startswith(("/*", "//")) or "\n" in x else x
+    bare, at, opened = LEXEME.sub(blank, text), {}, []
+    line, end = 1, 0
+    for m in CONDITIONAL.finditer(bare):
+        line += bare.count("\n", end, m.start())
+        end = m.start()
+        if m.group(2) == "endif":
+            if opened:
+                opened.pop()
+            continue
+        said = [line, re.sub(r"^# ", "#", re.sub(r"\s+", " ", re.sub(r"\\\r?\n", " ", m.group(1)))).strip()]
+        if m.group(2).startswith("if"):
+            opened.append([said])
+        elif opened:
+            opened.append(opened.pop() + [said])
+        else:
+            continue
+        at[line] = opened[-1]
+    return at
+
+
+def branches(ranges, at):
+    """The ranges that clang skipped, cut at the #elif and the #else of the same #if, each with the
+    directives that lead to it."""
+    out = []
+    for a, b in ranges:
+        first = at[a][0][0] if a in at else 0
+        cuts = [a] + sorted(n for n, chain in at.items() if first and a < n < b and chain[0][0] == first)
+        out += [[n, m, at.get(n, [])] for n, m in zip(cuts, cuts[1:] + [b]) if m > n + 1]
+    return out
 
 
 def comments_of(text):
@@ -556,7 +596,7 @@ def build(index, root, entry_name, infra, link, describe):
         for u in done:
             path, first, last = place(table, u)
             spans[path].append((first, last))
-    src, names = [], []
+    src, names, skipped = [], [], []
     for path in sorted(spans, key=file_no):
         raw = sources.lines(path)
         runs = []
@@ -578,6 +618,12 @@ def build(index, root, entry_name, infra, link, describe):
                 flat += [r[0] - prev, char_col(text, r[1]), t[0] * 2 + (1 if len(r) > 4 else 0), t[1]]
                 prev = r[0]
         names.append([file_no(path), flat])
+        ranges = index.get("skipped", {}).get(path)
+        if ranges:
+            at = directives_of(b"\n".join(raw).decode("utf-8", errors="replace"))
+            off = [x for x in branches(ranges, at) if any(x[0] < last and x[1] > first for first, last in runs)]
+            if off:
+                skipped.append([file_no(path), off])
 
     commented = sum(r["p"] for r in out[:len(slice_order)])
     return {
@@ -605,6 +651,7 @@ def build(index, root, entry_name, infra, link, describe):
         "functions": out,
         "src": src,
         "names": names,
+        "skipped": skipped,
     }
 
 

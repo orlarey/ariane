@@ -15,9 +15,9 @@ Two inputs are accepted:
 
   --stderr FILE...   files holding the stderr of `faust -time` runs, one
                      compilation per file;
-  --raw FILE --tag T the raw.tsv(.gz) of faust-migration's compile-time
-                     campaigns (temps-compilation/compile-time.py), keeping the
-                     rows of option set T; when a program was measured in
+  --raw FILE --tag T the raw.tsv(.gz) of a campaign of measures (a
+                     row by phase, program and round), keeping the rows of
+                     option set T; when a program was measured in
                      several rounds, its fastest round is kept.
 
 Labels are not identifiers. A label that reports data ("eta iteration 1 : 0

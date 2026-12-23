@@ -25,7 +25,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "extract"))
 import codeindex as ix      # noqa: E402
 
-TABLES = ("functions", "decl_comments", "classes", "variables", "typedefs", "enums", "macros", "names")
+TABLES = ("functions", "decl_comments", "classes", "variables", "typedefs", "enums", "macros", "names", "skipped")
 
 
 def differences(a, b, at=""):
@@ -48,7 +48,11 @@ def tables(answer):
     out = {t: {} for t in TABLES}
     for file, facts, names in answer.get("pieces", []):
         for t, records in (answer["texts"][facts] if facts else {}).items():
-            out[t].update(records)
+            if t == "skipped":
+                out[t][file] = records
+            else:
+                out[t].update(records)
+        out["skipped"].setdefault(file, [])
         if names:
             out["names"][file] = answer["texts"][names]
     return out
@@ -71,7 +75,7 @@ def judge(job):
         return unit, 0, [f"{unit}: no answer from the reader (code {r.returncode}): {(r.stdout + r.stderr)[-300:]}"], slow, fast
     mine, theirs = json.loads(json.dumps(mine)), tables(other)
     facts = sum(len(v) for v in mine["names"].values()) + sum(len(f["steps"]) for f in mine["functions"].values()) \
-        + sum(len(mine[t]) for t in TABLES if t != "names")
+        + sum(len(mine[t]) for t in TABLES if t not in ("names", "skipped")) + sum(map(len, mine["skipped"].values()))
     found = [d for t in TABLES for d in differences(mine[t], theirs[t], f"{unit} {t}")]
     if errors != other.get("errors"):
         found.append(f"{unit} errors: {errors} / {other.get('errors')} {other.get('first_error', '')}")

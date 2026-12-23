@@ -75,9 +75,9 @@
 //   node tests/pile.js pile.html
 //
 // The page is the standalone page of a model, written by extract/codemodel.py --html, of any
-// project: nothing here is the name of one. Needs Playwright and a Chromium.
-const { chromium } = require("playwright");
-const path = require("path");
+// project: nothing here is the name of one. Needs Playwright and a browser (BROWSER: see browser.js).
+const { launch } = require("./browser.js");
+const fs = require("fs"), os = require("os"), path = require("path");
 // ALL=1: every scenario must find what it needs; else what the project does not have is said at the end.
 // WALK and TICKS shorten the random walk and the automatic walk (600, 1500).
 // SCENES=0 leaves the scenarios out, SCENES=search runs that of the search alone,
@@ -90,7 +90,7 @@ const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes
 (async () => {
   const file = process.argv[2];
   if (!file) { console.error("usage: node tests/pile.js PAGE.html"); process.exit(2); }
-  const browser = await chromium.launch();
+  const browser = await launch();
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -308,7 +308,7 @@ const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes
   // The names of the card at the front: each drawn where the facts put it, the
   // name as written, its kind, whether it is assigned there, a link when it leads
   // somewhere; or under a call at the same place, or within it (the class in a call of ~Class). No other name drawn.
-  let nameChecks = 0, namesSeen = 0, stopsSeen = 0;
+  let nameChecks = 0, namesSeen = 0, stopsSeen = 0, greySeen = 0;
   const namesRight = async () => {
     const r = await ev(() => {
       const card = document.querySelector("#pile .card.top"), at = (a) => {
@@ -332,6 +332,20 @@ const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes
           `names drawn where the facts put them (${lost.length} not: ${lost.slice(0, 2)}; ${extra.length} more: ${extra.slice(0, 2)})`);
     nameChecks++;
     namesSeen += want.length;
+    // The lines of the branches that were not kept, and they alone, are grey, and lead nowhere; each branch says so once.
+    const off = await ev(() => {
+      const m = window.ARIANE_EMBEDDED_MODEL, u = window.table.state().at(-1).unit, rec = m.functions[u], card = document.querySelector("#pile .card.top");
+      if (!rec) return null;
+      const grey = [...card.querySelectorAll("pre .ln.off")], branches = ((m.skipped || []).find(([f]) => f === rec.f) || [0, []])[1].filter(([a, b]) => a < rec.e && b > rec.l);
+      const inside = (l) => branches.some(([a, b]) => l > a && l < b), no = (x) => rec.l + Number(x.dataset.i);
+      return { wrong: [...card.querySelectorAll("pre .ln")].filter((x) => x.classList.contains("off") !== inside(no(x))).map(no), links: grey.filter((x) => x.querySelector("a")).map(no),
+               said: card.querySelectorAll(".why-off").length, branches: branches.length, lines: grey.length };
+    });
+    if (off) {
+      check(off.wrong.length === 0 && off.links.length === 0 && off.said === off.branches,
+            `the branches that were not kept are grey (wrong: ${off.wrong.slice(0, 5)}; links: ${off.links.slice(0, 5)}; ${off.said} said of ${off.branches})`);
+      greySeen += off.lines;
+    }
     // The arrows stop at every link drawn but the locals and the names at their
     // own definition, in the order they are drawn; and at the calls that are not drawn.
     const links = await drawnLinks(), stops = await ev(() => window.table.stops()), dr = new Set(links);
@@ -348,6 +362,8 @@ const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes
   const said = (b) => [b.comment, ...(b.other ? [`autre déclaration, ${b.other.path.split("/").pop()}, l. ${b.other.line}`, b.other.text] : [])].join("\n");
   const words = (t) => (t || "").split(/\s+/).filter(Boolean).join(" ");
   const bandRight = async () => {
+    // What is measured once the card is drawn (a long comment cut) is measured at the next frame.
+    await ev(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
     const b = await ev(() => window.table.band());
     check(b.path === null || b.file === b.path, `the band names the file of the card (${b.file}, ${b.path})`);
     check(words(b.postit) === words(said(b)), `the post-it at the top: the comment alone, word for word, or nothing (${JSON.stringify((b.postit || "").slice(0, 40))})`);
@@ -825,7 +841,7 @@ const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes
   const finish = async () => {
     console.log(`names: ${dataOpens} cards opened by a name, ${inCard} names followed in their own card ` +
                 `(${[...followed].map(([k, n]) => k + " " + n).join(", ")}), ${usesOpened} uses opened from a field, ${fieldMoves} field moves, ${byArrows} names reached by the arrows and followed; ` +
-                `${nameChecks} cards checked for their ${namesSeen} names and the ${stopsSeen} links the arrows stop at, ${bandChecks} for their band, post-it and width (${notesSeen} post-its, ${notesLong} longer than they show)`);
+                `${nameChecks} cards checked for their ${namesSeen} names and the ${stopsSeen} links the arrows stop at, ${greySeen} grey lines, ${bandChecks} for their band, post-it and width (${notesSeen} post-its, ${notesLong} longer than they show)`);
     console.log(`cards beside: ${turns} moves from a card to the one beside it (${[...turnSorts].map(([k, n]) => k + " " + n).join(", ")}; ${turnChoices} choices of a method, ` +
                 `${turnBack} to a card open already, ${turnClosed} with cards opened from the one left, ${turnPlaces} in a pile of its own), ${turnEnds} ends`);
     console.log(`comments: ${all.lines} lines in ${all.functions} bodies, all with a line of code; ` +
@@ -1830,13 +1846,9 @@ const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes
   // Loaded in a frame not shown, then shown: the cards 120 columns wide, not the whole table.
   {
     const host = await browser.newPage({ viewport: { width: 1800, height: 1000 } });
-    const url = page.url();
-    await host.goto(url);
-    await host.evaluate((u) => {
-      document.open();
-      document.write(`<!DOCTYPE html><body style="margin:0"><iframe id="f" src="${u}" style="display:none; border:0"></iframe></body>`);
-      document.close();
-    }, url);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ariane-host-")), at = path.join(dir, "host.html");
+    fs.writeFileSync(at, `<!DOCTYPE html><head></head><body style="margin:0"><iframe id="f" src="${/^https?:/.test(file) ? file : path.resolve(file)}" style="display:none; border:0"></iframe></body>`);
+    await host.goto("file://" + at);
     const fr = await (await host.waitForSelector("#f", { state: "attached" })).contentFrame();
     // Nothing is drawn in a frame not shown: asked again by the clock, not at each frame drawn.
     await fr.waitForFunction(() => window.table && typeof window.table.band === "function" && window.table.band(), null, { timeout: 60000, polling: 100 });
@@ -1846,6 +1858,7 @@ const runs = (part) => !["search", "beside", "notes", "draw", "others"].includes
     check(b.columns !== null && Math.abs(b.width - b.columns) <= 1 && b.table > b.columns,
           `a page loaded hidden, then shown: its cards 120 columns wide (${b.width} px, ${b.columns} px, the table ${b.table} px)`);
     await host.close();
+    fs.rmSync(dir, { recursive: true });
   }
 
   // The keys. First on a card with comment lines in bubbles between two lines

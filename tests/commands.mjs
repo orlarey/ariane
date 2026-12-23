@@ -84,4 +84,16 @@ assert.equal(normal("../a"), null);
   assert.deepEqual(i.names, { "b.cc": [[3, 1, "f", 0, 1]], "h.hh": [[1, 1, "f", 0], [2, 1, "l", 2]] });
   assert.deepEqual([i.source.units, i.source.units_with_errors], [3, 1]);
 }
+{ // A unit with errors comes after the others; and where all have errors, a name is kept as soon as one gives it.
+  const texts = { F: { functions: { f: { name: "f", line: 1 } } }, G: { functions: { f: { name: "f", line: 2 } } }, P: [[1, 1, "f", "p"]], Q: [[1, 1, "f", "q"], [2, 1, "f", "q"]], R: [[1, 5, "l", 1], [2, 1, "f", "r"]] };
+  const units = [{ file: "a.cc", errors: 2, pieces: [["h.hh", "F", "P"], ["k.hh", "", "P"]] }, { file: "b.cc", errors: 1, pieces: [["k.hh", "", "Q"], ["h.hh", "", "R"]] },
+    { file: "c.cc", errors: 0, pieces: [["h.hh", "G", "Q"]] }, { file: "d.cc", errors: 3, pieces: [["k.hh", "", "R"]] }, { file: "e.cc", errors: 0, pieces: [["h.hh", "F", "R"]] }];
+  const orders = (l) => (l.length ? l.flatMap((x) => orders(l.filter((y) => y !== x)).map((o) => [x, ...o])) : [[]]);
+  for (const order of orders([0, 1, 2, 3, 4])) {
+    const x = new Index((h) => texts[h]);
+    for (const r of order) x.add(r, units[r]);
+    const i = x.done(), said = Object.fromEntries(Object.entries(i.names).map(([p, l]) => [p, l.map((n) => [n[0], n[1], n[2] === "l" ? "" : i.usrs[n[3]]].join(" "))]));
+    assert.deepEqual([i.functions.f.line, said], [2, { "h.hh": ["1 1 q", "2 1 q"], "k.hh": ["1 1 p", "1 5 ", "2 1 q"] }]);
+  }
+}
 console.log("commands and merge: ok");

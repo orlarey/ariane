@@ -87,7 +87,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 /* a covered card comes up whole, over every pile, while the pointer rests on its top band */
 .card.covered.peek { z-index: 1000000 !important; }
 /* the band moves the card alone (with shift, its whole pile) */
-.card .title { user-select: none; touch-action: none; cursor: grab; }
+.card .title { -webkit-user-select: none; user-select: none; touch-action: none; cursor: grab; }
 #pile.dragging .card { transition: box-shadow 200ms; }
 #pile.dragging, #pile.dragging .card .title { cursor: grabbing; }
 /* a pile apart: its cards have the size of the pile; the top one is resized by its corner */
@@ -186,11 +186,17 @@ code.said { display: block; font: calc(11.5px * var(--z))/1.45 ui-monospace, Men
 .card pre { position: relative; flex: 1; min-height: 0; font: calc(12px * var(--z))/1.45 ui-monospace, Menlo, Consolas, monospace; overflow: auto;
             background: #fbfbfd; border: 1px solid var(--line); margin: calc(0.3rem * var(--z)) 0 0; padding: calc(0.3rem * var(--z)) 0; }
 .ln { display: block; white-space: pre; padding-right: calc(0.6rem * var(--z)); }
-.ln .no { display: inline-block; width: 3.6em; text-align: right; margin-right: 1em; color: #aaa; user-select: none; }
+.ln .no { display: inline-block; width: 3.6em; text-align: right; margin-right: 1em; color: #aaa; -webkit-user-select: none; user-select: none; }
 .ln .cm { color: #5f6b7a; font-style: italic; }
 .ln.cur { background: var(--cursor); }
 .ln.picked, .ln.picked.cur { background: #d6e6ff; }
 .card.top .ln .no { cursor: cell; }
+/* a branch of #if that the compilation did not keep; what is said of it, at the end of its first line */
+.ln.off .tx, .ln.off .tx * { color: #767676; }
+.ln .why-off { margin-left: 2em; padding: 0 0.5em; border-radius: 4px; background: #efeff2; color: #5f5f66; font: calc(11px * var(--z))/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+               -webkit-user-select: none; user-select: none; }
+.ln .why-off button { margin-left: 0.5em; padding: 0; border: none; border-bottom: 1px dotted #0b57d0; background: none; font: inherit; color: #0b57d0; cursor: pointer; }
+.ln .why-off button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .ln.phase { box-shadow: inset 3px 0 0 #6aa36f; }
 .ln a.call { color: #0b57d0; text-decoration: none; border-bottom: 1px dotted #0b57d0; cursor: pointer; }
 .ln a.call.done { color: #8a8a8f; border-bottom-color: #c7c7cc; }
@@ -257,7 +263,7 @@ code.said { display: block; font: calc(11.5px * var(--z))/1.45 ui-monospace, Men
 
 /* the comments apart: a line with comments is marked in the margin; its bubble
    stands at the right of the card, tied to the line by a dotted leader */
-.ln .mk { display: inline-block; width: 1em; margin-left: -1em; text-align: center; color: #c79a00; user-select: none; }
+.ln .mk { display: inline-block; width: 1em; margin-left: -1em; text-align: center; color: #c79a00; -webkit-user-select: none; user-select: none; }
 .ln.noted .no { color: #9a7b1c; }
 .ln.shown:not(.cur) { background: #fff6d8; }
 .bubble { position: absolute; z-index: 2; box-sizing: border-box; white-space: normal; max-height: calc(18rem * var(--z)); overflow: auto;
@@ -283,7 +289,7 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 #trail.placed { position: absolute; grid-column: auto; grid-row: auto; box-sizing: border-box;
                 min-width: calc(320px * var(--z)); resize: horizontal; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
 #trail > .title { font-size: calc(0.75rem * var(--z)); color: var(--muted); margin-bottom: calc(0.2rem * var(--z));
-                  cursor: grab; user-select: none; touch-action: none; }
+                  cursor: grab; -webkit-user-select: none; user-select: none; touch-action: none; }
 #trail > .title .name { font-weight: 600; color: var(--ink); margin-right: calc(0.4rem * var(--z)); }
 #trail > .title .count { color: #6b5400; }
 #trail.moving, #trail.moving > .title { cursor: grabbing; }
@@ -348,6 +354,7 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 .overlay .choices { margin-bottom: 0.4rem; columns: 3; column-gap: 1rem; font-size: 0.82rem; max-height: 16rem; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 0.4rem 0.6rem; }
 .overlay .choices label { display: flex; gap: 0.35rem; align-items: baseline; break-inside: avoid; }
 .overlay .choices label span { min-width: 0; overflow-wrap: anywhere; }
+.overlay .choices label.asked { background: #ffe17a; border-radius: 4px; }
 .overlay .files { list-style: none; padding: 0; margin: 0.2rem 0; max-height: 12rem; overflow-y: auto; font-size: 0.8rem; }
 .overlay .files li { cursor: default; padding: 0.05rem 0; }
 /* the search of a name */

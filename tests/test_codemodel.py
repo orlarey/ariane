@@ -5,12 +5,28 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extract"))
-from codemodel import (clean_comment, comments_of, comments_shown, has_pourquoi, last_block, name_position,  # noqa: E402
-                       overriders_of, reachable, targets)
+from codemodel import (branches, clean_comment, comments_of, comments_shown, directives_of, has_pourquoi, last_block,  # noqa: E402
+                       name_position, overriders_of, reachable, targets)
 
 
 def fn(file, steps=(), overrides=()):
     return {"file": file, "steps": list(steps), "overrides": list(overrides)}
+
+
+class BranchTest(unittest.TestCase):
+    def test_the_directives_that_lead_to_a_line(self):
+        self.assertEqual(directives_of("#  if A /* x */ && \\\n  B  // y\n#ifdef C\n#else\n#endif\n#else\n#endif\n#else\n"),
+                         {1: [[1, "#if A && B"]], 3: [[3, "#ifdef C"]], 4: [[3, "#ifdef C"], [4, "#else"]],
+                          6: [[1, "#if A && B"], [6, "#else"]]})
+        # what is in a comment or in a string of several lines is not a directive
+        self.assertEqual(directives_of('/*\n#if A\n*/\ns = R"(\n#if B\n)";\n/* c */ #if D == \'#\'\n'), {7: [[7, "#if D == '#'"]]})
+
+    def test_a_range_is_cut_at_the_directives_of_the_same_if(self):
+        at = directives_of("#if A\nx\n#elif B\ny\n#if C\n#else\nz\n#endif\n#else\nt\n#endif\n")
+        a, b, e = [1, "#if A"], [3, "#elif B"], [9, "#else"]
+        self.assertEqual(branches([[3, 11]], at), [[3, 9, [a, b]], [9, 11, [a, b, e]]])
+        self.assertEqual(branches([[1, 3]], at), [[1, 3, [a]]])
+        self.assertEqual(branches([[2, 4]], at), [[2, 4, []]])              # a line that is no directive: no condition
 
 
 class CommentTest(unittest.TestCase):

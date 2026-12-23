@@ -131,6 +131,17 @@ void entry(Base* b, bool flag, int n)
         void go() { leaf(); }
     };
     Local().go();
+#if defined(SOME_OS)  // the first
+    lost();
+#elif 1 /* the one
+           that is kept */
+    (void)0;
+#elif \
+    defined(OTHER_OS)
+    lost();
+#else
+    lost();  // "#endif"
+#endif
     Count c = TWICE(n);
     Mode m = kFast;
     b->declared();
@@ -334,6 +345,16 @@ class CodeIndexTest(unittest.TestCase):
     def test_two_programs(self):
         mains = {f["file"]: len(f["steps"]) for f in self.index["functions"].values() if f["qname"] == "main"}
         self.assertEqual(mains, {"src/sample.cpp": 1, "src/other.cpp": 2})
+
+    def test_branches_that_are_not_kept(self):
+        at = {t: self.lines.index(t) + 1 for t in ("#if defined(SOME_OS)  // the first", "#elif 1 /* the one", "#elif \\", "#else")}
+        opens, kept, third, last = at.values()
+        self.assertEqual(self.index["skipped"], {"src/sample.cpp": [[opens, kept], [third, self.lines.index("#endif") + 1]]})
+        first, taken, other = [opens, "#if defined(SOME_OS)"], [kept, "#elif 1"], [third, "#elif defined(OTHER_OS)"]
+        file, branches = self.model["skipped"][0]
+        self.assertEqual((self.model["files"][file], len(self.model["skipped"])), ("src/sample.cpp", 1))
+        self.assertEqual(branches, [[opens, kept, [first]], [third, last, [first, taken, other]],
+                                    [last, self.lines.index("#endif") + 1, [first, taken, other, [last, "#else"]]]])
 
     @unittest.skipUnless(shutil.which("node"), "needs node")
     def test_the_model_of_the_page(self):

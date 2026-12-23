@@ -1,3 +1,6 @@
 __pycache__/
 /ariane.html
 /model.json
+node_modules/
+/web/modeles/*
+!/web/modeles/index.json

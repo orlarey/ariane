@@ -6,6 +6,7 @@
 import * as address from "./address.js";
 import * as github from "./github.js";
 import * as store from "./store.js";
+import { FIELDS, about, checked, day, short, written as settingsWritten } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -14,9 +15,7 @@ const el = (tag, attrs = {}, ...kids) => {
   e.append(...kids.filter((k) => k !== null && k !== undefined));
   return e;
 };
-const day = (date) => new Date(date).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const many = (n, one, more = one + "s") => n + " " + (n > 1 ? more : one);
-const short = (sha) => sha.slice(0, 10);
 
 // ---- what the browser keeps in localStorage -------------------------------------------------------
 const local = (key, otherwise) => { try { return JSON.parse(localStorage.getItem("ariane." + key)) ?? otherwise; } catch (e) { return otherwise; } };
@@ -33,23 +32,10 @@ function keepTable(name, value) {
 }
 
 // ---- the settings of a project ----------------------------------------------------------------------
-const FIELDS = ["sources", "ecarter", "departs", "definitions", "infrastructure"];
-
-// The settings written by someone, checked: lists of short texts, and nothing else.
-function checked(x, from) {
-  if (!x || typeof x !== "object" || Array.isArray(x)) throw new Error(from + " n'est pas un objet JSON.");
-  const out = {};
-  for (const f of FIELDS) {
-    if (x[f] === undefined) continue;
-    if (!Array.isArray(x[f]) || x[f].length > 2000 || x[f].some((t) => typeof t !== "string" || t.length > 500)) throw new Error(from + " : le champ « " + f + " » doit être une liste de textes.");
-    out[f] = x[f].filter(Boolean);
-  }
-  return out;
-}
-
 const asset = (name) => fetch(new URL(name, import.meta.url)).then((r) => { if (!r.ok) throw new Error("Il manque " + name + " à cette page."); return r.json(); });
-let projets = null;                // the projects that Ariane comes with settings for
+let projets = null, modeles = null;                // the projects that Ariane comes with settings for, and the models that it comes with (reader/ready.mjs)
 const known = () => (projets ||= asset("projets.json").catch(() => []));
+const prepared = () => (modeles ||= asset("modeles/index.json").catch(() => []));
 
 // ---- a project, wherever it is ------------------------------------------------------------------------
 // source: { project, name, version, date, paths: [[path, hash or null]], file(path): bytes or null, repo, ref, sha }
@@ -63,6 +49,7 @@ async function pool(list, n, work) {
 // ---- the page as it is now ------------------------------------------------------------------------------
 let turn = 0;                      // one more at each opening: what an older one brings back is ignored
 let worker = null, table = null;
+const readers = new Map();         // the workers that read for it, by their number
 let source = null, settings = null, own = {}, key = null, report = null;
 let link = null;                   // the address asked for
 let asking = null;                 // the pile of the link not shown yet: { at, stack: what is shown meanwhile }
@@ -71,12 +58,28 @@ let model = null, latest = null, finished = false;
 const show = (id, on) => { $(id).hidden = !on; };
 function say(text, failed = false) { $("reading").textContent = text; $("reading").classList.toggle("failed", failed); }
 
+// The worker of the project, and those that read for it, stopped.
+function stop() {
+  if (worker) worker.terminate();
+  for (const w of readers.values()) w.terminate();
+  readers.clear();
+  worker = null;
+}
+
+// One more worker that reads, asked for by the worker of the project: `port` is the end it will answer by.
+function lend(number, port) {
+  const w = new Worker(new URL("cxx/worker.js", import.meta.url), { type: "module" }), to = worker;
+  readers.set(number, w);
+  w.onmessage = () => w.postMessage({ port }, [port]);        // it listens
+  w.onerror = (e) => { e.preventDefault(); to.postMessage({ died: number, why: e.message || "ce navigateur ne peut pas lancer le lecteur" }); };
+}
+
 // Everything of the project shown is left.
 function leave() {
   turn++;
-  if (worker) worker.terminate();
+  stop();
   if (table) table.close();
-  worker = table = source = settings = key = report = model = latest = asking = null;
+  table = source = settings = key = report = model = latest = asking = null;
   own = {};
   finished = false;
   say("");
@@ -97,7 +100,8 @@ function failed(message) {
 }
 
 // ---- the model on the table --------------------------------------------------------------------------------
-const hooks = () => ({ key: source.project, changed, whole: () => finished, say,
+const hooks = () => ({ option: (name) => ((report && report.macros) || []).some((m) => m.name === name), settle: (name) => openSettings(name),
+  key: source.project, changed, whole: () => finished, say,
   at: (commit, name) => (source.repo ? address.write({ repo: source.repo, ref: commit, settings: address.differing(settings, own), at: name ? [name] : [] }) : null) });
 const tableName = () => source.project + "@" + source.version;
 
@@ -174,8 +178,8 @@ function remember(at) {
 
 // ---- the reading ---------------------------------------------------------------------------------------------
 const modelKey = async () => {
-  const { version } = await asset("cxx/version.json");
-  return JSON.stringify([ArianeTable.format, version, source.project, source.sha || source.version, FIELDS.map((f) => settings[f] || null)]);
+  const [{ version }, published] = await Promise.all([asset("cxx/version.json"), asset("version.json").catch(() => null)]);
+  return JSON.stringify([ArianeTable.format, version, published && published.rules, source.project, source.sha || source.version, settingsWritten(settings)]);
 };
 
 // The model of the project: kept, ready, or made from its files.
@@ -185,6 +189,7 @@ async function start(names = []) {
   document.title = source.name + " · " + source.version + " — Ariane";
   show("open", true);
   show("share", true);
+  source.licence = null;
   key = await modelKey();
   const kept = await store.get("models", key);
   if (!now()) return;
@@ -199,13 +204,14 @@ async function start(names = []) {
       return;
     } catch (e) { /* lost: made again */ }
   }
-  const ready = source.repo && (await asset("modeles/index.json").catch(() => [])).find((r) => r.repo === source.repo && r.sha === source.sha && r.settings === JSON.stringify(FIELDS.map((f) => settings[f] || null)));
+  const ready = source.repo && (await prepared()).find((r) => r.repo.toLowerCase() === source.repo.toLowerCase() && r.sha === source.sha && r.settings === JSON.stringify(settingsWritten(settings)));
   if (ready && now()) {
     wait("Réception du modèle…");
     try {
       const m = await modelIn(await (await fetch(new URL("modeles/" + ready.file, import.meta.url))).blob());
       if (!now()) return;
-      report = ready.report || null;
+      report = m.report || null;
+      source.licence = ready.licence;
       finished = true;
       ended();
       present(m);
@@ -219,14 +225,15 @@ async function start(names = []) {
   worker.onerror = (e) => { e.preventDefault(); if (now()) failed("La lecture s'est arrêtée : " + (e.message || "ce navigateur ne peut pas lancer le lecteur") + "."); };
   worker.onmessage = ({ data: m }) => { if (now()) heard(m).catch((e) => { if (now()) failed(e.message); }); };
   wait("Chargement du lecteur…");
-  const about = { project: source.name, version: source.version, ...(source.date ? { date: "commit du " + day(source.date) } : {}) };
-  worker.postMessage({ open: { paths: source.paths, settings, source: about, project: source.project, key, names } });
+  worker.postMessage({ open: { paths: source.paths, settings, source: about(source), project: source.project, key, names } });
 }
 
 let received = 0, wanted = 0, count = null;
 async function heard(m) {
   const mine = turn, from = source, to = worker;
-  if (m.failed !== undefined) { worker.terminate(); worker = null; failed(m.failed); }
+  if (m.spawn) lend(m.spawn, m.port);
+  else if (m.stop) { readers.get(m.stop)?.terminate(); readers.delete(m.stop); }
+  else if (m.failed !== undefined) { stop(); failed(m.failed); }
   else if (m.want) {
     wanted += m.want.length;
     const got = await from.files(m.want, () => { received++; if (mine === turn && (received % 10 === 0 || received === wanted)) wait("Fichiers reçus : " + received + " sur " + wanted, received, wanted); });
@@ -307,8 +314,8 @@ async function begin(departs) {
   worker.postMessage({ departs, key });
 }
 
-// The settings: what was read, what was not and why, and what can be changed.
-function openSettings() {
+// The settings: what was read, what was not and why, and what can be changed. `name`: the option to show at once.
+function openSettings(name) {
   if (dialog) { closeDialog(); return; }
   const r = report || {}, now = settings, inside = [];
   const lines = (list) => (list || []).join("\n"), area = (name, says, rows) => { const t = el("textarea", { rows: String(rows), spellcheck: "false", "aria-label": name }); t.value = lines(now[name]); inside.push([name, t]); return [el("h3", {}, says), t]; };
@@ -328,6 +335,7 @@ function openSettings() {
   };
   openDialog("settings", el("h2", {}, "Réglages de " + source.name),
     el("p", { class: "note" }, r.units === undefined ? "Ce modèle a été calculé d'avance." : many(r.units, "fichier analysé", "fichiers analysés") + ", avec leurs en-têtes."),
+    source.licence ? el("p", { class: "note" }, "Ce modèle a été préparé d'avance. Il contient le texte du projet, sous ", el("a", { href: "modeles/" + source.licence, target: "_blank", rel: "noopener" }, "sa licence"), ".") : null,
     files(many((r.lost || []).length, "fichier non lu", "fichiers non lus"), (r.lost || []).map((x) => x.file + " : " + x.why)),
     files(many((r.errors || []).length, "fichier lu avec des erreurs", "fichiers lus avec des erreurs"), (r.errors || []).map((x) => x.file + " : " + many(x.errors, "erreur") + (x.first ? ", la première : " + x.first : ""))),
     files(many((r.missing || []).length, "en-tête introuvable", "en-têtes introuvables") + " (bibliothèques absentes)", r.missing),
@@ -339,6 +347,8 @@ function openSettings() {
       area("sources", "Dossiers lus (un par ligne ; vide : tout le projet)", 2), area("ecarter", "Fichiers écartés (un motif par ligne ; vide : les tests, les exemples, les bibliothèques copiées)", 2),
       area("departs", "Points de départ (un nom de fonction par ligne ; vide : main)", 2),
       el("p", { class: "buttons" }, el("button", { type: "button", class: "main", onclick: apply }, "Relire"), el("button", { type: "button", onclick: closeDialog }, "Fermer"))].flat(2));
+  const box = name && boxes.find((b) => b.value === name);
+  if (box) { box.scrollIntoView({ block: "center" }); box.focus(); box.parentElement.classList.add("asked"); }
 }
 
 // The same project, with other settings.
@@ -367,6 +377,8 @@ async function openGitHub(l) {
   const name = l.repo + "@" + l.ref.toLowerCase();
   let c = /^[0-9a-f]{10}$|^[0-9a-f]{40}$/i.test(l.ref) ? await store.get("versions", l.repo + "@" + short(l.ref.toLowerCase())) : null;
   if (c && !c.sha.startsWith(name.slice(l.repo.length + 1))) c = null;
+  // Nor one whose model Ariane comes with.
+  if (!c && /^[0-9a-f]{10,40}$/i.test(l.ref)) c = (await prepared()).find((r) => r.repo.toLowerCase() === l.repo.toLowerCase() && r.sha.startsWith(l.ref.toLowerCase())) || null;
   if (!c) c = await github.commit(l.repo, l.ref, token);
   if (!now()) return;
   const blobs = async (list, one) => {
@@ -520,7 +532,13 @@ async function empty(message = "", text = "") {
   const file = el("input", { type: "file", id: "file", accept: ".json,.gz,application/json,application/gzip", hidden: true });
   file.addEventListener("change", () => { if (file.files.length) run(() => openModel(file.files[0])); });
 
-  const list = recents(), ready = await known();
+  const list = recents(), examples = await known(), models = await prepared();
+  // An example opens at the last version that has its model, at once; else at the last one, which is read.
+  const example = (p) => {
+    const m = models.find((r) => r.repo === p.repo), last = address.write({ repo: p.repo, ref: p.ref });
+    return el("li", {}, el("a", { href: m ? address.write({ repo: p.repo, ref: short(m.sha) }) : last }, p.name), el("span", { class: "when" }, m ? "version du " + day(m.date) + ", déjà lue" : p.repo),
+      m ? el("a", { href: last }, "dernière version") : null);
+  };
   const row = (r) => {
     // The annotations and the draws cannot be made again: how many go with the project is said first, and they can be saved.
     const gone = el("button", { type: "button", class: "forget", title: "effacer ce projet de ce navigateur", "aria-label": "effacer " + r.name, onclick: async () => {
@@ -544,7 +562,7 @@ async function empty(message = "", text = "") {
       el("p", { id: "message", role: "alert", class: message ? "failed" : "" }, message || "Ariane lit le C et le C++. Elle prend les fichiers, les analyse dans ce navigateur, et n'envoie rien ailleurs."),
       el("details", {}, el("summary", {}, "Un dépôt privé"), el("p", {}, "Il faut un jeton GitHub limité à ce dépôt, avec le seul droit « Contents : read ». Il reste dans ce navigateur."), token)),
     list.length ? el("section", { id: "recents" }, el("h2", {}, "Récents"), el("ul", {}, ...list.map(row))) : "",
-    ready.length ? el("section", { id: "ready" }, el("h2", {}, "Exemples"), el("ul", {}, ...ready.map((p) => el("li", {}, el("a", { href: address.write({ repo: p.repo, ref: p.ref }) }, p.name), el("span", { class: "when" }, p.repo))))) : "",
+    examples.length ? el("section", { id: "ready" }, el("h2", {}, "Exemples"), el("ul", {}, ...examples.map(example))) : "",
     el("section", { id: "disk" }, el("h2", {}, "Ouvrir depuis le disque"),
       el("p", {}, "Choisir un dossier, ou le déposer sur la page. Rien n'est envoyé."),
       el("p", {}, el("button", { type: "button", onclick: () => run(chooseFolder) }, "Choisir un dossier"), " ", el("button", { type: "button", onclick: () => file.click() }, "Ouvrir un fichier de modèle")), folder, file));
@@ -573,6 +591,10 @@ async function saveNotes(r) {
 }
 
 // ---- the page --------------------------------------------------------------------------------------------------------------
+// The version of the application, at the end of the help: written when it is published (.github/workflows/publier.yml).
+asset("version.json").then((v) => {
+  if (v) $("helptext").content.append(el("p", { class: "note", id: "version" }, "Ariane, version " + short(v.commit) + " du " + day(v.date) + "."));
+}).catch(() => {});
 $("settings").addEventListener("click", (e) => { e.currentTarget.blur(); openSettings(); });
 $("share").addEventListener("click", async (e) => {
   const b = e.currentTarget;

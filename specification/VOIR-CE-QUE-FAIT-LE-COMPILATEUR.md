@@ -44,8 +44,8 @@ Il reste nécessaire de savoir ce que fait le compilateur. Pas en permanence, ma
 temps, et à la profondeur qu'on choisit : la suite des grandes étapes, puis l'intérieur d'une
 étape, puis l'intérieur d'une fonction, jusqu'à ses lignes.
 
-[LA-CONFIANCE.md](https://github.com/orlarey/faust-migration/blob/main/LA-CONFIANCE.md) dit comment juger que le compilateur est juste. Cet outil
-répond à une autre question. Les juges disent si le code produit est bon ; la vue dit si le
+Le compilateur a ses juges : des programmes de contrôle qui comparent ce que calcule le code produit
+à ce qu'il doit calculer. Cet outil répond à une autre question. Les juges disent si le code produit est bon ; la vue dit si le
 compilateur est celui qu'on veut : les bons traitements, dans le bon ordre, un seul mécanisme par
 idée.
 
@@ -70,9 +70,7 @@ L'outil s'appelle **Ariane**, pour le fil qui ramène de tout endroit du déroul
 vit dans le dépôt `orlarey/ariane`, et ses spécifications dans le répertoire `specification/`.
 
 L'outil est une page web statique, ouverte dans un navigateur. Elle lit un fichier produit par
-l'extraction ; elle ne demande ni serveur ni IA. C'est le choix du tableau de bord
-([DASHBOARD-SPEC.md](https://github.com/orlarey/faust-migration/blob/main/DASHBOARD-SPEC.md)) et de la maquette du graphe des signaux
-(`graphe-hierarchique/` dans faust-migration).
+l'extraction ; elle ne demande ni serveur ni IA.
 
 # Le déroulé
 
@@ -80,9 +78,8 @@ Le compilateur est une suite de traitements. Chaque traitement est lui-même une
 traitements, et ainsi de suite, jusqu'aux fonctions qui ne font plus qu'un calcul. L'objet central
 de l'outil est cette suite emboîtée ; on l'appelle le **déroulé**.
 
-Voici ses premiers niveaux, d'après la table des phases de
-[VISITE-7-LES-OPTIONS-ET-LES-PHASES.md](https://github.com/orlarey/faust-migration/blob/main/VISITE-7-LES-OPTIONS-ET-LES-PHASES.md), pour le
-générateur ocpp :
+Voici ses premiers niveaux, d'après un relevé des phases fait à la main dans les notes de travail de
+l'auteur, pour le générateur ocpp :
 
 ```tree "le déroulé du compilateur, premiers niveaux (générateur ocpp)"
 compilation d'un programme
@@ -148,7 +145,7 @@ prototype, dans un en-tête) vient ensuite, avec son fichier et sa ligne. Un seu
 contient tous les mots de l'autre, dans le même ordre, ou quand l'autre n'est qu'un titre de moins de
 trois mots.
 
-D'où un principe, qui vient de [LA-CONFIANCE.md](https://github.com/orlarey/faust-migration/blob/main/LA-CONFIANCE.md) : **ce qui peut être mesuré
+D'où un principe : **ce qui peut être mesuré
 est mesuré, ce qui doit être écrit est écrit dans le code**. La structure du déroulé, les ordres,
 les conditions, les nombres d'exécutions sont extraits mécaniquement, et ne peuvent donc pas
 mentir sur le code. Les pourquoi sont versionnés avec le code, relus avec lui, et l'outil montre
@@ -230,7 +227,7 @@ flowchart LR
 L'option `-time` imprime, à la fin de chaque phase marquée dans le code, une ligne
 `end <nom> (duration : <secondes>)`, indentée selon la profondeur. Ces marqueurs forment déjà le
 haut d'un déroulé exécuté. La campagne de temps de compilation du 27 septembre 2026
-(`temps-compilation/campagne-20260927/` dans faust-migration : faust dd7873809, version 2.88.1, Mac M1, 368
+(`examples/campagne-20260927-ocpp.json` : faust dd7873809, version 2.88.1, Mac M1, 368
 programmes, trois tours) permet de mesurer ce qu'ils couvrent. Les chiffres ci-dessous sont ceux du
 jeu `-lang ocpp -double`.
 
@@ -352,12 +349,11 @@ Depuis ma dernière visite
 Les options
 :   deux déroulés exécutés du même corpus, avec deux jeux d'options, superposés : les pas qu'une
     option ajoute, ceux qu'elle retire, ceux dont le nombre d'exécutions change. C'est la version
-    mesurée de [L-ARBRE-DES-OPTIONS.md](https://github.com/orlarey/faust-migration/blob/main/L-ARBRE-DES-OPTIONS.md) et des tables d'options de
-    VISITE-7.
+    mesurée de ce que la documentation du compilateur dit de ses options.
 
 Une vue de plus viendra ensuite : un programme à travers le déroulé, avec la taille de sa
 représentation à chaque frontière de phase, et des liens vers les impressions de ces
-représentations, comme celles de la maquette `graphe-hierarchique/` de faust-migration.
+représentations, comme le graphe des signaux.
 
 # La navigation
 
@@ -831,8 +827,7 @@ de se déplacer dans tout cela.
 # Les juges de l'outil
 
 Un outil qui montre le compilateur à quelqu'un qui ne lit pas le code doit lui-même être jugé.
-Une carte fausse serait pire que pas de carte. Six juges, dans l'esprit de
-[LA-CONFIANCE.md](https://github.com/orlarey/faust-migration/blob/main/LA-CONFIANCE.md) :
+Une carte fausse serait pire que pas de carte. Six juges :
 
 La fermeture
 :   toute fonction exécutée est une fonction connue du texte, et tout site d'appel exécuté

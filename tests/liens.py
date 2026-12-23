@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Judge of the systematicity of the links: in the texts of a code model
-(ariane-model/3), every name that libclang resolves to an entity of the
+(ariane-model/3, or /4, the one of the page), every name that libclang resolves to an entity of the
 project is a link to that entity, and no other name is one.
 
 A second view of libclang, apart from the extraction. The extraction walks
@@ -8,8 +8,8 @@ the tree of each file and keeps the cursors that name a declaration where its
 name is written; this judge takes the text instead: every identifier of every
 file, with the cursor clang_annotateTokens gives it, judged when that cursor
 stands at the identifier itself (a token of a branch of `#if` not compiled, or
-one that clang could only give to the expression or the declaration around it,
-cannot be judged so), and resolved when the cursor names a declaration of the
+one that clang could only give to the declaration around it, cannot be judged
+so; one given to a whole expression is looked for inside it), and resolved when the cursor names a declaration of the
 project that bears that name (the class, for the name in a call of its
 constructor; the template, for an instance of it). It says what each names by its
 identity: the USR of a function, the qualified name of a class, a typedef, an
@@ -18,7 +18,8 @@ method declared without a body; the enumeration and the name of a constant;
 the name of a macro; the line of the declaration of a local.
 
 Each place of the texts of the model is judged once, from the first unit that
-includes its file. A name is missing when the token is resolved and the model
+includes its file and has no error; when they all have errors, a name is
+resolved as soon as one of them resolves it, the first that does. A name is missing when the token is resolved and the model
 has no link there; extra when the model has a link on a token that libclang
 resolves to nothing of the project, or to nothing at all; wrong when the link
 names something else. The gap is their sum; it must be zero. A link on a token
@@ -26,7 +27,10 @@ that clang gives only to the declaration around it cannot be judged so: it is
 counted apart.
 
   liens.py --model model.json --compile-commands compile_commands.json \
-           --root FAUST_ROOT [--project compiler/] [--units SUFFIX ...] [--jobs 4]
+           --root FAUST_ROOT [--project compiler/]... [--units SUFFIX ...] [--jobs 4]
+
+The project is what is in the folders given (compiler/ when none is): what is defined elsewhere under the root is not of
+the project, as for the reader.
 
 Exit code 1 when the gap is not zero.
 """
@@ -47,6 +51,7 @@ K = ci.CursorKind
 FUNCTIONS = {K.FUNCTION_DECL, K.CXX_METHOD, K.CONSTRUCTOR, K.DESTRUCTOR, K.CONVERSION_FUNCTION, K.FUNCTION_TEMPLATE}
 RECORDS = {K.CLASS_DECL, K.STRUCT_DECL, K.UNION_DECL, K.CLASS_TEMPLATE, K.CLASS_TEMPLATE_PARTIAL_SPECIALIZATION}
 ALIASES = {K.TYPEDEF_DECL, K.TYPE_ALIAS_DECL, K.TYPE_ALIAS_TEMPLATE_DECL}
+MACROS = {K.MACRO_DEFINITION, K.MACRO_INSTANTIATION}
 SCOPES = {K.NAMESPACE, K.TRANSLATION_UNIT, K.LINKAGE_SPEC, K.UNEXPOSED_DECL}
 
 # Set in each worker.
@@ -79,7 +84,12 @@ def qname(c):
         if p.spelling:
             parts.append(p.spelling)
         p = p.semantic_parent
-    return "::".join(reversed(parts))
+    return plain("::".join(reversed(parts)), ROOT + "/")
+
+
+def plain(name, root):
+    """A qualified name; what has no name is told by its place, from the root."""
+    return name.replace(" at " + root, " at ")
 
 
 def in_function(c):
@@ -168,9 +178,10 @@ def tokens(tu, path):
         for i in range(count.value):
             t = toks[i]
             t._tu = tu
-            if t.kind == ci.TokenKind.IDENTIFIER:
-                c = cursors[i]
-                c._tu = tu
+            c = cursors[i]
+            c._tu = tu
+            # A reserved word may be the name of a macro too (#define register).
+            if t.kind == ci.TokenKind.IDENTIFIER or (t.kind == ci.TokenKind.KEYWORD and c.kind in MACROS and c.location == t.location):
                 out.append((t.location.line, t.location.column, t.spelling, c))
     finally:
         lib.clang_disposeTokens(tu, toks, count)
@@ -199,10 +210,22 @@ def spelled_at(loc):
     return ci.File(f).name, line.value, col.value
 
 
+def within(c, line, col):
+    """The name at this place inside an expression that clang gave whole: in C++20, `a != b` may be rewritten as
+    `!(a == b)`, and all the tokens of its left side get the cursor of the whole. The expression itself when there is none."""
+    if c.kind == K.UNEXPOSED_EXPR:
+        for d in c.walk_preorder():
+            at, spelled = d.location, spelled_at(d.location)           # in the argument of a macro, they differ
+            if (line, col) in ((at.line, at.column), spelled and spelled[1:]) and d.kind.is_expression() and d.kind not in (K.UNEXPOSED_EXPR, K.CALL_EXPR) and d.referenced is not None:
+                return d
+    return c
+
+
 def judge_unit(entry):
-    """The tokens of the files of a unit that this worker has not judged yet:
-    {path: {(line, char column): identity, or None (resolved to nothing of the
-    project), or "?" (given to the declaration around it)}}."""
+    """Whether the unit has errors, and the tokens of its files that this worker
+    has not judged yet, in a unit without error: {path: {(line, char column):
+    identity, or None (resolved to nothing of the project), or "?" (given to the
+    declaration around it)}}."""
     index = ci.Index.create()
     src = os.path.join(entry["directory"], entry["file"])
     args = entry.get("arguments") or shlex.split(entry["command"])
@@ -219,12 +242,14 @@ def judge_unit(entry):
         keep.append(a)
     try:
         tu = index.parse(src, args=keep + ["-isystem", RESOURCE_INCLUDE, "-Wno-everything"],
-                         options=ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD)
+                         options=ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD | 0x200)       # after a header that is not there too
     except ci.TranslationUnitLoadError:
-        return {}
+        return True, {}
+    errors = any(d.severity >= ci.Diagnostic.Error for d in tu.diagnostics)
     files = {rel(src)} | {rel(i.include.name) for i in tu.get_includes() if i.include is not None}
     todo = {p for p in files if p in SPANS and p not in _done}
-    _done.update(todo)
+    if not errors:
+        _done.update(todo)
     out = {}
     for path in todo:
         raw = None
@@ -236,6 +261,7 @@ def judge_unit(entry):
                 with open(os.path.join(ROOT, path), "rb") as fh:
                     raw = fh.read().split(b"\n")
             place = (line, len(raw[line - 1][:col - 1].decode("utf-8", errors="replace")))
+            c = within(c, line, col)
             here = at_token(c.location, path, line, col, raw)
             if not here and c.location.file is not None:
                 s = spelled_at(c.location)               # a name given to a macro
@@ -256,7 +282,7 @@ def judge_unit(entry):
                 places[place] = None
                 continue
             places[place] = identity(r, path)
-    return out
+    return errors, out
 
 
 def model_links(m):
@@ -291,7 +317,7 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--compile-commands", required=True)
     ap.add_argument("--root", required=True)
-    ap.add_argument("--project", default="compiler/")
+    ap.add_argument("--project", action="append", help="a folder of the root; may be given several times")
     ap.add_argument("--units", nargs="*", help="only the units whose file ends so")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--show", type=int, default=12, help="how many places of each gap to show")
@@ -299,10 +325,13 @@ def main():
 
     with open(args.model, encoding="utf-8") as fh:
         m = json.load(fh)
-    if m.get("format") != "ariane-model/3":
-        raise SystemExit("this judge reads a model ariane-model/3")
+    if m.get("format") not in ("ariane-model/3", "ariane-model/4"):
+        raise SystemExit("this judge reads a model ariane-model/3 or /4")
     root = os.path.realpath(args.root)
-    project = os.path.realpath(os.path.join(root, args.project))
+    project = tuple(os.path.join(os.path.realpath(os.path.join(root, p)), "") for p in args.project or ["compiler/"])
+    for kind in ("classes", "variables", "typedefs", "enums"):
+        for r in m[kind]:
+            r["q"] = plain(plain(r["q"], "/p/"), root + "/")           # /p: the root of the project in the page
     spans = defaultdict(list)
     for kind in ("functions", "classes", "variables", "typedefs", "enums", "macros"):
         for r in m[kind]:
@@ -314,11 +343,20 @@ def main():
     if args.units:
         entries = [e for e in entries if any(e["file"].endswith(u) for u in args.units)]
 
-    judged = {}
+    judged, sure = {}, set()
     with multiprocessing.Pool(args.jobs, initializer=init, initargs=(root, project, dict(spans), usrs, {c["q"] for c in m["classes"]})) as pool:
-        for n, part in enumerate(pool.imap_unordered(judge_unit, entries), 1):
+        for n, (errors, part) in enumerate(pool.imap(judge_unit, entries), 1):
             for path, names in part.items():
-                judged.setdefault(path, names)
+                if path in sure:
+                    continue
+                if not errors:
+                    judged[path] = names
+                    sure.add(path)
+                    continue
+                known = judged.setdefault(path, {})
+                for place, ident in names.items():
+                    if known.get(place) in (None, "?") and (ident is not None or place not in known):
+                        known[place] = ident
             print(f"\r{n}/{len(entries)} units", end="", file=sys.stderr)
     print(file=sys.stderr)
 

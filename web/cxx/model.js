@@ -81,6 +81,40 @@ function commentsShown(own, other) {
   return holds(other, own) ? [other, ""] : [own, other];
 }
 
+// ---- the branches that the compilation did not keep ------------------------------------------------
+
+const CONDITIONAL = /^[ \t]*(#[ \t]*(if|ifdef|ifndef|elif|elifdef|elifndef|else|endif)\b(?:\\\r?\n|[^\n])*)/gm;
+
+// For each line of a text with an #if, an #elif or an #else: the directives that lead there, each [line, its text without
+// comments], from the #if to that one.
+function directivesOf(text) {
+  const bare = text.replace(LEXEME, (x) => (/^\/[*/]/.test(x) || x.includes("\n") ? x.replace(/[^\n]/g, " ") : x));
+  const at = new Map(), open = [];
+  let line = 1, end = 0;
+  for (const m of bare.matchAll(CONDITIONAL)) {
+    line += count(bare, end, m.index);
+    end = m.index;
+    if (m[2] === "endif") { open.pop(); continue; }
+    const said = [line, m[1].replace(/\\\r?\n/g, " ").replace(/\s+/g, " ").replace(/^# /, "#").trim()];
+    if (m[2].startsWith("if")) open.push([said]);
+    else if (open.length) open.push([...open.pop(), said]);
+    else continue;
+    at.set(line, open[open.length - 1]);
+  }
+  return at;
+}
+
+// The ranges that clang skipped, cut at the #elif and the #else of the same #if, each with the directives that lead to it.
+function branches(ranges, at) {
+  const out = [];
+  for (const [a, b] of ranges) {
+    const first = (at.get(a) || [[0]])[0][0], cuts = [a];
+    if (first) for (const [l, chain] of at) if (l > a && l < b && chain[0][0] === first) cuts.push(l);
+    cuts.sort((x, y) => x - y).forEach((l, i) => { const next = cuts[i + 1] || b; if (next > l + 1) out.push([l, next, at.get(l) || []]); });
+  }
+  return out;
+}
+
 // ---- the calls -----------------------------------------------------------------------------------
 
 // For each method, the methods that override it, directly or not.
@@ -355,7 +389,9 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
   // write; target].
   const spans = new Map();
   for (const table in texts) for (const u of texts[table]) { const [path, first, last] = place(table, u); (spans.get(path) || spans.set(path, []).get(path)).push([first, last]); }
-  const src = [], names = [];
+  // With them, the branches of #if that no unit kept: [line of the directive that opens it, line of the next one, the
+  // directives that lead to it].
+  const src = [], names = [], skipped = [];
   for (const path of [...spans.keys()].sort((a, b) => fileNo(a) - fileNo(b))) {
     const { lines } = sources.get(path), runs = [];
     for (const [first, last] of spans.get(path).sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
@@ -377,12 +413,15 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
       }
     }
     names.push([fileNo(path), flat]);
+    const off = branches((index.skipped || {})[path] || [], (index.skipped || {})[path] ? directivesOf(sources.get(path).text) : null)
+      .filter(([a, b]) => runs.some(([first, last]) => a < last && b > first));
+    if (off.length) skipped.push([fileNo(path), off]);
   }
 
   return {
     format: "ariane-model/4", kind: "code",
     source: { language: "c++", ...source, entry: number.get(entries[0]), entries: entries.map((u) => number.get(u)), functions: slice.length,
       with_pourquoi: outFunctions.slice(0, slice.length).reduce((n, r) => n + r.p, 0), infrastructure, indexed: Object.keys(functions).length },
-    files: paths, guards, classes, fields, variables, typedefs, enums, constants, macros, methods, functions: outFunctions, src, names,
+    files: paths, guards, classes, fields, variables, typedefs, enums, constants, macros, methods, functions: outFunctions, src, names, skipped,
   };
 }

@@ -15,7 +15,7 @@
 //
 // The answer says, for each file of the project that the unit reads, what it defines
 // (a JSON object: functions, decl_comments, classes, variables, typedefs, enums,
-// macros) and the names it writes (a JSON array). Each is a piece, known by the hash
+// macros, and `skipped`, the branches it did not keep) and the names it writes (a JSON array). Each is a piece, known by the hash
 // of its text; a text is given once for all the units that a program reads:
 //
 //   { file, errors, first_error?, reads: [file], pieces: [[file, facts, names]], texts: { hash: text } }
@@ -1077,8 +1077,24 @@ string piece(const string& text, string& texts)
     return h;
 }
 
+// The branches of `#if` that the compilation did not keep in a file: a JSON array of [line of the directive that opens
+// the branch, line of the one that closes it]; empty when there is none. Of a file included several times, the first.
+string skipped_in(CXTranslationUnit tu, const string& path)
+{
+    CXFile f = clang_getFile(tu, path.c_str());
+    if (!f) return "";
+    string r;
+    CXSourceRangeList* list = clang_getSkippedRanges(tu, f);
+    for (unsigned i = 0; list && i < list->count; i++) {
+        unsigned a = expansion(clang_getRangeStart(list->ranges[i])).line, b = expansion(clang_getRangeEnd(list->ranges[i])).line;
+        if (b > a + 1) r += (r.empty() ? "[[" : ",[") + std::to_string(a) + "," + std::to_string(b) + "]";
+    }
+    if (list) clang_disposeSourceRangeList(list);
+    return r.empty() ? "" : r + "]";
+}
+
 // The answer for a unit, in pieces: for each file of the project, what it defines and the names it writes.
-void pieces(const Unit& u, const std::map<string, string>& names, Object& o)
+void pieces(CXTranslationUnit tu, const Unit& u, const std::map<string, string>& names, Object& o)
 {
     const std::pair<const char*, const Table*> tables[] = {
         {"functions", &u.functions}, {"decl_comments", &u.decl_comments}, {"classes", &u.classes}, {"variables", &u.variables},
@@ -1088,7 +1104,11 @@ void pieces(const Unit& u, const std::map<string, string>& names, Object& o)
         for (auto& [file, text] : table->by_file()) facts[file].raw(name, text);
     std::set<string> files;
     for (auto& [f, x] : facts) files.insert(f);
-    for (auto& [f, x] : names) files.insert(f);
+    for (auto& [f, x] : names) {
+        files.insert(f);
+        string s = skipped_in(tu, gRoot + "/" + f);
+        if (!s.empty()) facts[f].raw("skipped", s);
+    }
     string         texts;
     vector<string> list;
     for (auto& f : files) {
@@ -1113,6 +1133,10 @@ vector<string> lines_of(const string& request)
     for (string l; std::getline(in, l);) lines.push_back(l);
     return lines;
 }
+
+// The macros too; and a header that is not there does not stop clang: otherwise it gives up the templates, and with them
+// most of the names that follow. A project read without its libraries lacks many.
+const unsigned kWhole = CXTranslationUnit_DetailedPreprocessingRecord | CXTranslationUnit_KeepGoing;
 
 // Have clang read the file of a request, with its arguments. Null when it could not.
 CXTranslationUnit parse(CXIndex index, const vector<string>& lines, unsigned options)
@@ -1149,7 +1173,7 @@ string read_unit(const string& request)
     gNames.clear();
     gReals.clear();
     CXIndex           index = clang_createIndex(0, 0);
-    CXTranslationUnit tu    = parse(index, lines, CXTranslationUnit_DetailedPreprocessingRecord);
+    CXTranslationUnit tu    = parse(index, lines, kWhole);
     string            first;
     long              errors = tu ? errors_of(tu, first) : 1;
     // The precompiled headers show the unit more than it asks for: a name of the library that it does not
@@ -1158,7 +1182,7 @@ string read_unit(const string& request)
     if (errors && pch != lines.end()) {
         lines.erase(pch, pch + 2);
         if (tu) clang_disposeTranslationUnit(tu);
-        tu     = parse(index, lines, CXTranslationUnit_DetailedPreprocessingRecord);
+        tu     = parse(index, lines, kWhole);
         errors = tu ? errors_of(tu, first) : 1;
     }
     Object            o;
@@ -1171,7 +1195,7 @@ string read_unit(const string& request)
     vector<string> reads;
     u.visit(clang_getTranslationUnitCursor(tu));
     auto n = names(tu, file, u, reads);
-    pieces(u, n, o);
+    pieces(tu, u, n, o);
     o.raw("reads", strings(reads));  // the unit is to be read again when one of them changes
     o.num("errors", errors);
     if (errors) o.str("first_error", first);

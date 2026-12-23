@@ -124,6 +124,24 @@
     };
     for (const list of [F, C, V, T, E, X]) for (const r of list) if (!r.x) { const x = text(r); if (x) r.x = x; }
   }
+  // The branches of #if that the compilation did not keep, by file (a model made before they were known has none).
+  const SKIPPED = new Map(M.skipped || []);
+  // For each line of a text in such a branch: the branch, [line of its directive, line of the next one, [[line, directive]]].
+  function skippedIn(rec) {
+    const out = new Map();
+    for (const b of SKIPPED.get(rec.f) || []) for (let l = Math.max(b[0] + 1, rec.l); l < b[1] && l <= rec.e; l++) out.set(l, b);
+    return out;
+  }
+  // The condition of a branch: its directive, and for an #elif or an #else, those before it with their lines.
+  function conditionOf([, , chain]) {
+    const own = chain[chain.length - 1], before = chain.slice(0, -1);
+    return own ? own[1] + (before.length ? " de " + before.map(([l, t]) => t + " (l. " + l + ")").join(", ") : "") : "";
+  }
+  // The names that a condition tests, those that the settings can define: a button for each.
+  function optionsOf([, , chain]) {
+    const words = new Set(chain.flatMap(([, t]) => t.replace(/^#\w+/, "").match(/[A-Za-z_]\w*/g) || []));
+    return hooks.option ? [...words].filter((w) => hooks.option(w)) : [];
+  }
   // What the code leaves without a name, clang calls by its place: the file and the
   // line are enough.
   const unnamed = (q) => q.replace(/\((?:unnamed|anonymous)(?: \w+)? at (?:[^():]*\/)?([^():\/]+):(\d+):\d+\)/g, "(sans nom, $1 l. $2)");
@@ -1807,7 +1825,7 @@
     for (const s of ss) if (s.a) link(s.a[0], [s.a[1], s.a[2], index.get(s), null]);
     for (const r of namesOf(f.fn)) link(r.off, [r.col, r.len, null, r]);
     const ph = phases(f.fn);
-    const sp = split(f.fn);
+    const sp = split(f.fn), off = skippedIn(rec), told = new Set();
     const pre = el("pre", { class: bubbles ? "bubbles" : "" });
     let blank = false;
     sp.lines.forEach((ln, i) => {
@@ -1817,14 +1835,22 @@
       } else blank = false;
       const no = rec.l + i;
       const inPhase = ph.find((q) => no >= q.from && no <= (q.to || q.from));
-      const noted = bubbles && sp.notes.has(i);
-      const line = el("span", { class: "ln" + (inPhase ? " phase" : "") + (noted ? " noted" : ""),
-        title: inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
+      const noted = bubbles && sp.notes.has(i), out = off.get(no), condition = out ? conditionOf(out) : "";
+      const line = el("span", { class: "ln" + (inPhase ? " phase" : "") + (noted ? " noted" : "") + (out ? " off" : ""),
+        title: out ? "non compilé" + (condition ? " : " + condition : "") : inPhase ? "phase -time « " + inPhase.label + " »" : "" }, el("span", { class: "no" }, String(no)));
       if (bubbles) line.append(el("span", { class: "mk" }, noted ? "❝" : ""));
       line.dataset.i = String(i);
       const tx = el("span", { class: "tx" });
       code(tx, bubbles ? ln.text.slice(0, ln.end) : ln.text, ln.kind, links.get(i) || [], f);
       line.append(tx);
+      // A branch not kept says so once: at its directive, or at its first line when the text begins in it.
+      const opens = off.get(no + 1), said = opens && opens[0] === no ? opens : out;
+      if (said && !told.has(said)) {
+        told.add(said);
+        const what = said === out || said[2].length > 1 ? conditionOf(said) : "";
+        line.append(el("span", { class: "why-off" }, "non compilé" + (what ? " : " + what : ""),
+          ...optionsOf(said).map((w) => el("button", { type: "button", title: "L'option " + w + " dans les réglages", onclick: (e) => { e.stopPropagation(); hooks.settle(w); } }, w))));
+      }
       pre.append(line);
     });
     pre.append(el("div", { class: "leader", hidden: "" }), el("div", { class: "bubble", hidden: "" }));
@@ -1890,7 +1916,7 @@
     const width = Math.round(Math.min(460 * zoom, Math.max(240 * zoom, W * 0.42)));
     bubble.style.width = width + "px";
     const left = pre.scrollLeft + W - width - 14;
-    const tx = line.querySelector(".tx");
+    const tx = line.querySelector(".why-off") || line.querySelector(".tx");
     const end = tx.offsetLeft + tx.offsetWidth;
     bubble.style.left = left + "px";
     if (end + 30 <= left) {
@@ -2601,6 +2627,7 @@
     const no = e.target.closest(".ln .no"), card = no && no.closest(".card.top"), was = picked();
     if (!card) { unpick(); return; }
     const pre = card.querySelector("pre"), a = Number(no.closest(".ln").dataset.i), done = new AbortController(), signal = done.signal;
+    document.addEventListener("selectstart", (m) => m.preventDefault(), { signal });      // Safari selects the text it goes over
     if (was && was[0] === a && was[1] === a) unpick(); else setPick(a, a);
     document.addEventListener("pointermove", (m) => {
       const r = pre.getBoundingClientRect();

@@ -1,0 +1,162 @@
+# The judges, the models made in advance, and the publication of web/ by GitHub Pages.
+#
+# At each commit of main, and each night: when a judge fails, nothing is published. As long as the repository is
+# private, only a run asked for by hand does the work, and it publishes nothing.
+#
+# The models are kept from one night to the next in the release « modeles », and not in the history. One that cannot be made,
+# or that its judge refuses, leaves those that were there; the run is then marked as failed, after the publication.
+name: Juges et publication
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publier
+
+jobs:
+  public:
+    runs-on: ubuntu-24.04
+    outputs:
+      oui: ${{ steps.dire.outputs.oui }}
+    steps:
+      - id: dire
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "oui=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private | not')" >> "$GITHUB_OUTPUT"
+
+  faits:
+    needs: public
+    if: needs.public.outputs.oui == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: tests/ci.sh clang
+      - run: python3 -m unittest discover -s tests
+      - run: node tests/commands.mjs
+      - run: node tests/notes.js
+      - run: node tests/draw.js
+
+  application:
+    needs: public
+    if: needs.public.outputs.oui == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        parties: ["scenario links settings", "progress", "zoom hostile disk private ready", "annotate review", "answers draw before"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: tests/ci.sh browser
+      - run: node tests/app.js ${{ matrix.parties }}
+
+  table:
+    needs: public
+    if: needs.public.outputs.oui == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        projet: [ninja, tinyxml2]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: tests/ci.sh browser
+      - run: tests/ci.sh table ${{ matrix.projet }}
+
+  modeles:
+    needs: public
+    if: needs.public.outputs.oui == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    outputs:
+      faits: ${{ steps.faire.outcome }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: tests/ci.sh clang
+      - name: Ceux des nuits précédentes
+        run: |
+          mkdir modeles
+          gh release view modeles > /dev/null 2>&1 || gh release create modeles --prerelease --target "$GITHUB_SHA" --title "Modèles prêts" --notes "Les projets lus d'avance, que l'action de publication garde d'une nuit à l'autre. Chacun contient le texte de son projet, sous la licence de ce projet, donnée à côté."
+          gh release download modeles --dir modeles || [ -z "$(gh release view modeles --json assets --jq '.assets[].name')" ]
+      - name: Faire ceux qui manquent
+        id: faire
+        continue-on-error: true
+        env:
+          GH_TOKEN: ""
+        run: node reader/ready.mjs --out modeles --links
+      - name: Les garder
+        # What the index tells of first, then the index, then what it does not tell of any more.
+        run: |
+          gh release view modeles --json assets --jq '.assets[].name' | sort > avant.txt
+          ls modeles | sort > apres.txt
+          comm -13 avant.txt apres.txt | grep -v '^index.json$' | while read -r f; do gh release upload modeles "modeles/$f"; done
+          gh release upload modeles modeles/index.json --clobber
+          comm -23 avant.txt apres.txt | while read -r f; do gh release delete-asset modeles "$f" --yes; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modeles
+          path: modeles
+          retention-days: 3
+
+  site:
+    needs: [public, faits, application, table, modeles]
+    if: needs.public.outputs.oui == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v5
+        with:
+          name: modeles
+          path: web/modeles
+      - run: node reader/version.mjs > web/version.json
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web
+
+  publier:
+    needs: site
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.mise.outputs.page_url }}
+    steps:
+      - id: mise
+        uses: actions/deploy-pages@v4
+
+  dire:
+    needs: [modeles, publier]
+    if: always() && needs.modeles.outputs.faits == 'failure'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Un modèle n'a pas pu être fait ; celui d'avant reste. Voir « Faire ceux qui manquent »." && exit 1

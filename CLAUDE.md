@@ -26,6 +26,9 @@ du haut de ses phases jusqu'aux lignes de ses fonctions. La spécification de r�
   et `tests/reader.py` ne doit trouver aucune différence. Le `.wasm` pèse 7,5 Mo dans l'historique à
   chaque version : ne le committer qu'une fois les juges passés. De même le modèle : `web/cxx/model.js`
   et `extract/codemodel.py` changent ensemble, et `tests/model.py` ne doit trouver aucune différence.
+- **Un modèle préparé d'avance est celui de la page** : ce qui décide de la lecture d'un projet est dans `web/settings.js` et
+  `web/cxx/start.js`, que `web/project.js` et `reader/ready.mjs` partagent. Aucun modèle n'entre dans l'historique
+  (`web/modeles/` reste vide).
 - **Ce qui change le résultat est dans l'adresse** (projet, commit, réglages, pile) ; ce qui appartient au
   lecteur (zoom, plein écran, annotations, autres piles) n'y est pas.
 - Les identifiants de pas sont des chemins de clés, jamais des numéros de ligne.
@@ -57,6 +60,9 @@ python3 tests/draw.py /tmp/ocpp.json
 node tests/pile.js /tmp/pile.html
 ```
 
+Quand `web/table.js`, `web/app.js`, `web/project.js` ou une feuille de style a changé, passer aussi les parties concernées avec
+`BROWSER=firefox` et `BROWSER=webkit` (voir `web/README.md`).
+
 `tests/navigation.js` ne sert que si l'ancienne page ou `extract/timetree.py` a changé ; `tests/app.js` et
 `tests/pile.js`, que si `web/` ou le modèle a changé. `tests/pile.js` passe aussi sur ninja et tinyxml2, qui
 ont montré des défauts que Faust cachait. Ses parties (`SCENES=search`, `beside`, `notes`, `draw`, `others`, `0`) et
@@ -82,7 +88,7 @@ flèche est défaite par la flèche opposée et que l'historique du navigateur d
 
 ## Git
 
-Comme dans faust-migration : pas de branche de session ; on travaille sur `main` local, recalé sur
+Pas de branche de session ; on travaille sur `main` local, recalé sur
 `origin/main` avant de commencer et avant chaque commit, et on pousse une suite linéaire.
 
 ```bash
@@ -94,6 +100,6 @@ Jamais de `--force` sur main. Un travail convenu avec Yann part sur main aussit�
 
 ## Les spécifications
 
-Au format markpage, avec les conventions de faust-migration (en-tête YAML, bloc `::: toc+`, pas
+Au format markpage (en-tête YAML, bloc `::: toc+`, pas
 de titre `#` dans le corps, partie formelle selon `AI-AUTHORING.md` de markpage). Vérifier avec
 `npx -y @orlarey/markpage check specification/<note>.md`.

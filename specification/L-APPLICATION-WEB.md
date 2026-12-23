@@ -18,6 +18,8 @@ language: fr
 - **Lire le C++** — clang en WebAssembly, dans la page.
   - **Sans CMake** — ce qui se devine d'après les fichiers.
   - **Les options du projet** — les seules choses qui ne se devinent pas.
+  - **Les branches non compilées** — grises, avec leur condition.
+  - **Les bibliothèques absentes** — des noms sans définition.
   - **Le temps** — montrer d'abord ce qu'on lit.
 - **Les modèles prêts** — un projet déjà lu, pour l'ouvrir aussitôt.
 - **Lire TypeScript et JavaScript** — l'analyse dans la page.
@@ -37,6 +39,7 @@ language: fr
 - **La sûreté** — le texte d'un inconnu, les jetons des voisins.
 - **La mise en ligne** — l'adresse, le dépôt, la publication.
 - **Les juges** — chaque règle a le sien.
+  - **Les navigateurs** — Chromium, Firefox, et le moteur de Safari.
 - **Le plan** — trois étapes, chacune utile seule.
 - **Hors périmètre**
 - **Les décisions à prendre**
@@ -248,9 +251,25 @@ La page dresse donc la liste des macros que le projet teste sans jamais les déf
 
 Avec les 17 options `*_BUILD` de la configuration `regular`, la page retrouve toutes les fonctions de Faust, tous leurs appels et tous les noms. Vingt noms sur 139 043 mènent à une autre déclaration du même type : `tvec`, par exemple, est écrit à la fois dans `tree.hh` et dans `dsp_factory.hh`, et la première lue l'emporte.
 
-Une branche écartée reste visible, puisque la carte montre le texte entier ; ses noms n'ont pas de lien. Il reste à la griser et à dire sa condition : on verra ainsi qu'il y a là quelque chose à cocher.
+## Les branches non compilées
 
-Une bibliothèque absente (LLVM, Qt) laisse des noms sans définition. Ils sont montrés comme les noms non résolus.
+La carte montre le texte entier, donc aussi les branches de `#if` que la compilation n'a pas gardées. Leurs noms n'ont pas de lien. Pour que ce manque se voie, elles sont **grises**, et leur première ligne dit « non compilé ».
+
+::: definition [Branche non compilée]
+Pour une unité $u$ et un fichier $f$ qu'elle lit, soit $S(u, f)$ l'ensemble des suites de lignes que clang a sautées dans $f$, chacune entre deux directives. Une ligne de $f$ est non compilée quand elle est dans une suite de $S(u, f)$ pour **toutes** les unités $u$ qui lisent $f$, et qu'aucun nom n'est résolu entre ces deux directives.
+:::
+
+Une branche que garde une seule unité est donc compilée. La seconde condition sert aux fichiers inclus plusieurs fois dans la même unité, chaque fois avec d'autres macros : clang ne dit ce qu'il a sauté que pour la première fois.
+
+La condition est écrite, jamais évaluée. Pour un `#ifdef`, elle est sur la ligne même. Pour un `#elif` ou un `#else`, la page rappelle les directives qui y mènent, avec leur ligne : « non compilé : #else de #ifndef _WIN32 (l. 37) ». Quand la condition teste une option que l'on peut cocher, son nom est un bouton, qui ouvre les réglages sur cette option.
+
+Dans Faust 06377ae, avec les commandes de CMake, 331 branches ne sont pas compilées, soit 5 841 lignes dans 92 fichiers.
+
+## Les bibliothèques absentes
+
+Une bibliothèque absente (LLVM, Qt) laisse des noms sans définition. Ils sont montrés comme les noms non résolus. Le reste du fichier est lu comme si l'en-tête était là : clang est prié de continuer après un en-tête introuvable, sinon il renonce aux patrons de classes, et avec eux à la plupart des noms qui suivent.
+
+Un fichier lu avec des erreurs montre moins de choses, et parfois d'autres. Quand plusieurs unités lisent le même fichier, celles qui n'ont pas d'erreur passent donc avant les autres. Si toutes en ont, un nom est un lien dès que l'une d'elles le résout.
 
 ## Le temps
 
@@ -272,7 +291,9 @@ Le chargement est mesuré sur un serveur local ; il faut y ajouter la réception
 - **On ne lit les en-têtes du C++ qu'une fois.** Le premier worker précompile ceux que le projet demande, pendant que les autres lisent déjà ; tous s'en servent ensuite. Faust passe ainsi de 3 min 33 s à 2 min 37 s au plus, et l'index est le même. Une unité qui a des erreurs avec eux est relue sans eux : c'est le texte du projet qui compte.
 - **On ne relit que ce qui a changé** depuis la dernière lecture, même quand c'est un autre commit. La règle est dans « Ce qui est gardé ».
 
-Dans l'application entière, sur la même machine, avec un GitHub joué par le juge (la réception n'est donc pas comptée) :
+Sans aucune option, le même Faust est lu en 2 min 46 s dans Chromium, en 3 min 23 s dans Firefox 162, et en 3 min 10 s dans WebKitGTK 2.52, le moteur de Safari construit pour Linux. Aucune unité n'est perdue, et l'index a autant de fonctions et de noms dans les trois.
+
+Dans l'application entière, dans Chromium, sur la même machine, avec un GitHub joué par le juge (la réception n'est donc pas comptée) :
 
 ```tsv
 mesure	Faust, 17 options	ninja
@@ -289,11 +310,20 @@ Le lecteur n'utilise pas la mémoire partagée entre workers : elle demande des 
 
 # Les modèles prêts
 
-Un modèle prêt est un projet déjà lu, publié avec l'application. Il évite l'attente : le modèle entier de Faust s'affiche en une seconde. Il n'est jamais nécessaire. La page sait les ouvrir ; l'action qui les produit reste à écrire.
+Un modèle prêt est un projet déjà lu, publié avec l'application. Il évite l'attente : le modèle entier de Faust s'ouvre en moins d'une seconde, dans les trois navigateurs essayés. Le préparer prend 5 minutes sur quatre cœurs, dont 2 pour le juge des liens, qui n'y trouve aucun écart sur 278 184 noms. Il n'est jamais nécessaire : s'il manque, la page lit le projet.
 
-Le dépôt d'Ariane liste ces projets dans `web/projets.json`, avec leur branche et leurs réglages. Une action GitHub les parcourt chaque nuit. Pour chaque projet dont la branche a bougé, elle lance dans Node le même lecteur que la page, passe le juge des liens, puis publie le modèle. Un modèle qui échoue au juge n'est pas publié, et la version précédente reste.
+Le dépôt d'Ariane liste ces projets dans `web/projets.json`, avec leur branche et leurs réglages. `reader/ready.mjs` les parcourt, chaque nuit et à chaque commit de `main`, dans l'action GitHub qui publie le site. Pour chaque projet dont la branche a bougé, ou quand le lecteur, les règles qui font un modèle ou les réglages ont changé :
 
-Les modèles sont dans le même site : `modeles/index.json` en donne la liste, et `modeles/faust/<commit>.json.gz` le contenu. Celui du compilateur Faust pèse 2,4 Mo. On garde les dix dernières versions de chaque projet, soit 24 Mo pour Faust ; un site GitHub Pages peut en contenir 1 000. Ils sont conservés entre deux nuits dans une *release* du dépôt, et non dans son historique, qui ne grossit donc pas.
+1. il prend le commit avec git, sans rien exécuter du projet ;
+2. il le lit dans Node, avec le lecteur, les commandes devinées et les réglages de la page : le modèle est le même, octet pour octet ;
+3. il passe le juge des liens (`tests/liens.py`) ;
+4. il écrit le modèle, et à côté le texte de la licence du projet, toujours servi comme du texte (`.txt`), jamais comme une page.
+
+Un projet sans licence à sa racine, dont une unité est perdue, dont le point de départ manque, ou qui échoue au juge, n'est pas publié. La version précédente reste, et l'action le signale.
+
+Un exemple de la page vide s'ouvre ainsi à la dernière version déjà lue, dont la date est dite ; un second lien mène à la dernière version de la branche. Ouvrir un modèle prêt ne demande rien à GitHub. Changer ses réglages fait lire le projet dans la page, comme un autre.
+
+Les modèles sont dans le même site : `modeles/index.json` en donne la liste, et `modeles/grame-cncm-faust-<commit>.json.gz` le contenu. Celui du compilateur Faust pèse 2,7 Mo. On garde les dix dernières versions de chaque projet, soit 27 Mo pour Faust ; un site GitHub Pages peut en contenir 1 000. Ils sont conservés entre deux nuits dans une *release* du dépôt, et non dans son historique, qui ne grossit donc pas.
 
 **Un modèle contient le texte du projet.** On ne publie ainsi que des projets publics, dont la licence permet de redistribuer le code. Un projet privé, comme `orlarey/faust`, se lit dans la page, depuis le disque.
 
@@ -578,7 +608,7 @@ La place ne manque pas : Chrome et Safari accordent à un site jusqu'à 60 % d
 
 ## Le même commit
 
-Un commit ne change jamais. Le modèle d'une version est gardé sous une clé qui dit tout ce dont il dépend : le projet, le commit, les réglages et la version du lecteur. Le même projet au même commit se rouvre donc sans rien relire, et sans le réseau.
+Un commit ne change jamais. Le modèle d'une version est gardé sous une clé qui dit tout ce dont il dépend : le projet, le commit, les réglages, la version du lecteur et l'empreinte des règles qui font un modèle. Le même projet au même commit se rouvre donc sans rien relire, et sans le réseau.
 
 Un dossier du disque n'a pas de commit. Sa version est l'empreinte de l'ensemble de ses fichiers.
 
@@ -641,14 +671,14 @@ Deux risques sont propres à cette application. Elle affiche le code de n'import
 
 # La mise en ligne
 
-L'application est publiée par GitHub Pages à chaque commit de `main`, après les juges. Un échec d'un juge arrête la publication. La version et la date sont dans Aide.
+L'application est publiée par GitHub Pages à chaque commit de `main` et chaque nuit, après les juges (`.github/workflows/publier.yml`). L'échec d'un juge arrête la publication. La version et la date sont dans Aide. Tant que le dépôt est privé, l'action ne fait rien, sauf si on la lance à la main ; elle passe alors les juges et prépare les modèles, sans rien publier.
 
 La page autonome, avec un modèle inclus, reste possible : c'est le moyen d'envoyer un projet à quelqu'un sans rien publier.
 
-Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23 décembre 2026** : le dépôt d'Ariane devient public quand l'application est utilisable, c'est-à-dire à la fin de l'étape 1. Jusque-là, il reste privé, et l'application s'essaie sur un serveur local ou par une page autonome. C'est Yann Orlarey qui change la visibilité, après trois vérifications :
+Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23 décembre 2026** : le dépôt d'Ariane devient public quand l'application est utilisable, c'est-à-dire à la fin de l'étape 1. Jusque-là, il reste privé, et l'application s'essaie sur un serveur local ou par une page autonome. C'est Yann Orlarey qui change la visibilité, puis choisit « GitHub Actions » comme source dans les réglages de Pages, après trois vérifications :
 
-- **La licence.** Un fichier `LICENSE` pour Ariane, celle de TypeScript (Apache 2.0) à côté de sa copie, à l'étape 2, et celles des en-têtes fournis avec le lecteur C++ : ceux de la bibliothèque standard sont sous GPL et LGPL, redistribués tels quels avec leurs notices (`web/cxx/PROVENANCE.md`).
-- **Les renvois.** La spécification de référence renvoie six fois à des notes de `orlarey/faust-migration`, qui est privé : un lecteur extérieur n'y trouverait rien. Ce qui est nécessaire est repris dans le texte, le reste est cité sans lien.
+- **La licence.** Un fichier `LICENSE` pour Ariane : **à décider**. Celle de TypeScript (Apache 2.0) ira à côté de sa copie, à l'étape 2. Celles de clang et des en-têtes fournis avec le lecteur C++ sont dans `web/cxx/licences/` : les en-têtes de la bibliothèque standard sont sous GPL et LGPL, redistribués tels quels avec leurs notices (`web/cxx/PROVENANCE.md`). **Fait.**
+- **Les renvois.** La spécification de référence renvoyait à des notes d'un dépôt privé : un lecteur extérieur n'y aurait rien trouvé. Ce qui est nécessaire est repris dans le texte. **Fait.**
 - **L'historique.** Il devient public en entier. Relevé le 23 décembre 2026 : ni jeton, ni mot de passe, ni fichier de source ou modèle de Faust ; une adresse personnelle dans l'auteur d'un commit, la même que dans l'historique public de faustcode et de faustmodular.
 
 # Les juges
@@ -656,6 +686,8 @@ Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23
 ```tsv
 règle	juge
 le lecteur C++	tests/reader.py : sur Faust, ninja et tinyxml2, il donne exactement les faits de l'extraction en Python, avec les mêmes commandes
+les branches non compilées	tests/reader.py et tests/test_reader.py : les mêmes dans les deux lecteurs, dont celles que deux unités gardent chacune à leur tour ; tests/model.py : les mêmes conditions ; tests/pile.js : sur chaque carte lue, ces lignes et elles seules sont grises, et aucune n'a de lien ; tests/app.js settings : le bouton mène à l'option, et l'option cochée les rend au texte
+les bibliothèques absentes	tests/test_reader.py : dans un fichier dont le premier en-tête est introuvable, tous les autres noms ont leur lien ; un en-tête lu d'abord par une unité fautive, puis par une autre sans erreur ; un en-tête qu'aucune ne lit sans erreur. tests/commands.mjs : la réunion des unités est la même dans tous les ordres
 la relecture partielle	tests/test_reader.py, et reader/read.mjs --keep sur un vrai projet : entre deux commits de Faust, l'index fait des réponses gardées et des unités relues est égal, fait pour fait, à celui d'une lecture complète ; de même après une option cochée, un en-tête ajouté qui en cache un autre, un fichier retiré
 les commandes devinées	tests/guessed.py : comparées à celles de CMake sur les mêmes projets, aucune unité oubliée, et moins de 1 % des noms perdus sans aucun réglage
 la lecture dans la page	tests/reader.js : dans Chromium, sous la politique de contenu de l'application, aucune unité perdue et aucune requête ailleurs
@@ -675,10 +707,23 @@ les réglages	tests/app.js settings : ceux d'ariane.json, ceux de la page, une o
 les annotations	tests/notes.js, tests/prints.py, tests/app.js annotate, review et before : voir RELIRE-LE-CODE
 le dépôt privé et les refus	tests/app.js private : un jeton demandé, la limite de GitHub, un fichier coupé
 la table	tests/pile.js, sans aucun nom de Faust, sur quatre modèles : Faust, ninja, tinyxml2, markpage (à l'étape 2)
+les modèles prêts	tests/app.js ready : le modèle de l'outil est celui de la page, octet pour octet ; il s'ouvre sans une requête à GitHub ; absent ou abîmé, le projet est lu. tests/test_ready.py : ce qui est fait n'est pas refait, les derniers sont gardés, un projet qui échoue n'arrête pas les autres
 la rapidité	le modèle prêt de Faust s'affiche en moins de 3 s ; en lisant Faust dans la page, la première carte s'ouvre en moins de 15 s ; markpage est lu en moins de 10 s, réception comprise
 ```
 
 Les juges actuels restent, dont celui des liens en C++.
+
+## Les navigateurs
+
+Les juges de la page (`tests/app.js`, `tests/pile.js`, `tests/reader.js`) se passent dans trois navigateurs, choisis par la variable `BROWSER` : `chromium`, `firefox`, celui que distribue Mozilla, et `webkit`, le moteur de Safari dans sa version pour Linux. L'action de publication ne les passe que dans Chromium.
+
+Le premier passage, le 23 décembre 2026, a trouvé trois défauts que Chromium cachait :
+
+- dans Firefox, un worker qui en crée un autre n'a parfois jamais la main en retour, et la lecture ne finit pas. C'est donc la page qui crée les workers de lecture ; elle les prête à celui du projet ;
+- dans le moteur de Safari, le texte des bandes et des marges se sélectionnait quand on déplaçait une carte : la règle de style y demande un préfixe ;
+- dans ce moteur encore, glisser sur les numéros pour choisir des lignes sélectionnait aussi leur texte.
+
+Deux choses ne sont pas jugées. Safari lui-même : ce qu'Apple ajoute au moteur (ses menus, sa gestion du stockage) ne se voit que sur un Mac. Et, hors de Chromium, le choix d'un dossier dans la fenêtre du système : le juge donne directement les fichiers à la page.
 
 # Le plan
 
@@ -688,12 +733,12 @@ Chaque étape est mise en ligne et sert sans les suivantes. [RELIRE-LE-CODE](REL
 
 - **D'abord le lecteur C++ en WebAssembly**, seul point incertain. C'est fait (23 décembre 2026) : il lit Faust, ninja et tinyxml2 dans la page, et ses juges passent.
 - La page de l'application : la page vide (GitHub, récents, dossier du disque, fichier de modèle), en-tête, aide, zoom et plein écran, marques et liste, liens. **Construite** (23 décembre 2026).
-- Les commandes devinées, la liste des options à cocher, la lecture à mesure, la réserve et la relecture partielle. **Construites.** Reste à griser les branches écartées.
+- Les commandes devinées, la liste des options à cocher, la lecture à mesure, la réserve et la relecture partielle. **Construites**, avec les branches non compilées, grises.
 - Les défauts trouvés par l'essai du 22 décembre. **Corrigés** : trois liens manquants dans ninja ; dans tinyxml2, l'arrêt invisible sur la classe d'un destructeur appelé (`node->~XMLNode()`) ; `tests/pile.js` ne nomme plus rien de Faust et passe sur Faust, ninja et tinyxml2. Chacune de ses parties demande de quelques secondes à deux minutes, avec des parcours au hasard de 250 pas.
 - La politique de contenu, les juges du réseau et du texte hostile. **Faits.**
-- Un modèle prêt pour Faust, et l'action qui le refait : **à faire**.
-- L'essai dans Firefox et Safari : **à faire**. Tout ce qui précède n'a été jugé que dans Chromium.
-- À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne.
+- Un modèle prêt pour Faust, et l'action qui le refait. **Construits.**
+- L'essai dans Firefox et dans le moteur de Safari. **Fait** : trois défauts trouvés et corrigés.
+- À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne. Reste à choisir la licence et à changer la visibilité.
 
 C'est fini quand, sur un ordinateur qui n'a rien d'installé, on ouvre l'adresse, on choisit un dossier C++ du disque ou un dépôt de GitHub, on l'explore, et le lien envoyé à quelqu'un lui montre la même pile.
 

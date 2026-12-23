@@ -49,11 +49,16 @@ or of a compound assignment, the operand of `++` or `--`, or the base of a
 `[]` assigned so. A method called on a field is a use, not a write: the text
 does not say what the method changes.
 
+And the branches of `#if` that no unit kept (`skipped`): for each file, the line of the directive that
+opens the branch and the line of the one that closes it. A branch that one unit keeps and another does not
+is kept; so is one where a name was resolved (a file included several times, each time otherwise).
+
   codeindex.py --compile-commands build/compile_commands.json --root FAUST_ROOT \
                --project compiler/ --out index.json [--jobs 4]
 
-The translation units are parsed in parallel; a function defined in a header
-parsed by several units is kept once.
+The translation units are parsed in parallel. What several units show is kept once, from the first of them that has no error:
+an error hides names, and changes the types of the functions around it. When all of them have errors (a library that is not
+there), a function comes from the first, and a name of a file is kept as soon as one of them resolves it.
 """
 
 import argparse
@@ -68,6 +73,9 @@ from collections import defaultdict
 
 import clang.cindex as ci
 
+# The macros too; and a header that is not there does not stop clang (CXTranslationUnit_KeepGoing): otherwise it gives up the
+# templates, and with them most of the names that follow.
+WHOLE = ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD | 0x200
 LIBCLANG = os.environ.get("ARIANE_LIBCLANG", "/usr/lib/llvm-18/lib/libclang.so.1")
 RESOURCE_INCLUDE = os.environ.get("ARIANE_CLANG_RESOURCE", "/usr/lib/llvm-18/lib/clang/18/include")
 
@@ -716,11 +724,12 @@ def compile_args(entry):
 
 
 def init_worker(root, project):
-    global ROOT, PROJECT, _overridden
+    global ROOT, PROJECT, _overridden, _skipped
     ROOT = root
     PROJECT = project
     ci.Config.set_library_file(LIBCLANG)
     _overridden = overridden_reader()
+    _skipped = skipped_reader()
 
 
 def overridden_reader():
@@ -742,27 +751,57 @@ def overridden_reader():
     return read
 
 
+def skipped_reader():
+    """clang_getSkippedRanges, which the Python bindings do not expose: the branches of `#if` not kept in a file, as
+    [line of the directive that opens the branch, line of the one that closes it]."""
+    from ctypes import POINTER, Structure, c_uint
+
+    class Ranges(Structure):
+        _fields_ = [("count", c_uint), ("ranges", POINTER(ci.SourceRange))]
+    lib = ci.conf.lib
+    lib.clang_getSkippedRanges.argtypes = [ci.TranslationUnit, ci.File]
+    lib.clang_getSkippedRanges.restype = POINTER(Ranges)
+    lib.clang_disposeSourceRangeList.argtypes = [POINTER(Ranges)]
+    lib.clang_disposeSourceRangeList.restype = None
+
+    def read(tu, path):
+        found = lib.clang_getSkippedRanges(tu, tu.get_file(path))
+        ranges = [found.contents.ranges[i] for i in range(found.contents.count)]
+        lines = [[r.start.line, r.end.line] for r in ranges]
+        lib.clang_disposeSourceRangeList(found)
+        return [x for x in lines if x[1] > x[0] + 1]
+    return read
+
+
+def in_both(a, b):
+    """The branches that two units both skip: the innermost directives."""
+    both = {(max(x[0], y[0]), min(x[1], y[1])) for x in a for y in b}
+    return [list(x) for x in sorted(both) if x[1] > x[0] + 1]
+
+
 def parse_unit(entry):
     t0 = time.time()
     index = ci.Index.create()
     path = os.path.join(entry["directory"], entry["file"])
     out = {"functions": {}, "decl_comments": {}, "classes": {}, "variables": {}, "typedefs": {}, "enums": {},
-           "macros": {}, "names": {}}
+           "macros": {}, "names": {}, "skipped": {}}
     try:
-        tu = index.parse(path, args=compile_args(entry), options=ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD)
+        tu = index.parse(path, args=compile_args(entry), options=WHOLE)
     except ci.TranslationUnitLoadError as e:
         return rel(path), out, str(e), time.time() - t0
     out["written"] = defaultdict(set)
     visit(tu.cursor, out)
+    errors = sum(1 for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error)
     # The names of the unit's file and of the files of the project it includes,
-    # those this worker has not taken from another unit already.
+    # those this worker has not taken already from another unit without error.
     files = [os.path.realpath(path)] + sorted({os.path.realpath(i.include.name) for i in tu.get_includes()
                                                if i.include is not None})
     todo = {p for p in files if p.startswith(PROJECT) and p not in _named}
-    _named.update(todo)
+    if not errors:
+        _named.update(todo)
     out["names"] = names_of(tu, todo, out["written"])
+    out["skipped"] = {rel(p): _skipped(tu, p) for p in files if p.startswith(PROJECT)}
     del out["written"]
-    errors = sum(1 for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error)
     return rel(path), out, errors, time.time() - t0
 
 
@@ -787,20 +826,41 @@ def main():
         entries = entries[:args.limit]
 
     functions, decl_comments, classes, variables, units = {}, {}, {}, {}, []
-    typedefs, enums, macros, names = {}, {}, {}, {}
+    typedefs, enums, macros, names, skipped = {}, {}, {}, {}, {}
+    late = []                                                           # what the units with errors show
+
+    def merge(out):
+        for table, part in ((functions, "functions"), (decl_comments, "decl_comments"), (classes, "classes"),
+                            (typedefs, "typedefs"), (enums, "enums"), (macros, "macros")):
+            for key, rec in out[part].items():
+                table.setdefault(key, rec)
+        for usr, d in out["variables"].items():
+            if usr not in variables or var_rank(d) > var_rank(variables[usr]):
+                variables[usr] = d
+
     with multiprocessing.Pool(args.jobs, initializer=init_worker, initargs=(root, project)) as pool:
-        for n, (unit, out, errors, secs) in enumerate(pool.imap_unordered(parse_unit, entries), 1):
+        for n, (unit, out, errors, secs) in enumerate(pool.imap(parse_unit, entries), 1):
             units.append({"file": unit, "errors": errors, "seconds": round(secs, 2)})
-            for table, part in ((functions, "functions"), (decl_comments, "decl_comments"), (classes, "classes"),
-                                (typedefs, "typedefs"), (enums, "enums"), (macros, "macros"), (names, "names")):
-                for key, rec in out[part].items():
-                    table.setdefault(key, rec)          # a file's names: from the first unit that took them
-            for usr, d in out["variables"].items():
-                if usr not in variables or var_rank(d) > var_rank(variables[usr]):
-                    variables[usr] = d
+            for path, ranges in out["skipped"].items():
+                skipped[path] = in_both(skipped[path], ranges) if path in skipped else ranges
+            if errors:
+                late.append(out)
+            else:
+                merge(out)
+                for path, recs in out["names"].items():
+                    if recs:
+                        names.setdefault(path, recs)
             print(f"\r{n}/{len(entries)} units, {len(functions)} functions", end="", file=sys.stderr)
     print(file=sys.stderr)
 
+    unsure = {}                                         # path -> {(line, column): name}, where no unit is without error
+    for out in late:
+        merge(out)
+        for path, recs in out["names"].items():
+            if path not in names:
+                for rec in recs:
+                    unsure.setdefault(path, {}).setdefault((rec[0], rec[1]), rec)
+    names.update((path, list(places.values())) for path, places in unsure.items())
     with_declared(functions, decl_comments)
 
     # The keys of the names (USRs) written once, in a table; a name gives its rank there.
@@ -813,6 +873,12 @@ def main():
                     usrs.append(rec[3])
                 rec[3] = rank[rec[3]]
         names[path].sort(key=lambda r: (r[0], r[1]))
+
+    for path in list(skipped):
+        named = {r[0] for r in names.get(path, [])}
+        skipped[path] = [x for x in skipped[path] if not any(n in named for n in range(x[0] + 1, x[1]))]
+        if not skipped[path]:
+            del skipped[path]
 
     index = {
         "format": "ariane-code/2",
@@ -827,6 +893,7 @@ def main():
         "macros": macros,
         "usrs": usrs,
         "names": names,
+        "skipped": skipped,
     }
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False)

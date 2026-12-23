@@ -6,7 +6,7 @@
 // application, reads the project in Chromium, and says how long it took. It fails when a unit is lost, when
 // the policy is violated, or when anything is asked from elsewhere than the page's own server.
 const fs = require("node:fs"), http = require("node:http"), path = require("node:path");
-const { chromium } = require("playwright");
+const { launch } = require("./browser.js");
 
 const args = process.argv.slice(2);
 const all = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1]] : []));
@@ -39,7 +39,7 @@ const server = http.createServer((q, r) => {
 (async () => {
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const origin = "http://127.0.0.1:" + server.address().port;
-  const browser = await chromium.launch();
+  const browser = await launch();
   const page = await browser.newPage();
   const faults = [];
   page.on("request", (q) => { if (!q.url().startsWith(origin) && !q.url().startsWith("data:")) faults.push("asked from elsewhere: " + q.url()); });

@@ -10,7 +10,7 @@ const IN_SYSTEM = ["sys/", "sys/c++/13/", "sys/x86_64-linux-gnu/", "clang/includ
 export const inSystem = (headers) => (x) => IN_SYSTEM.some((d) => d + x in headers);
 
 // assets    { wasm: WebAssembly.Module, headers: { path: text }, version }, see assets() below
-// spawn     () => a worker of worker.js, as { post(message), listen(f), stop() }
+// spawn     () => a worker of worker.js, as { post(message), listen(f), stop() }; it says { up } when it listens
 // files     Map of path to bytes
 // shas      Map of path to the hash that git gives to the file, for those already known
 // settings  see commands.js; `every`: one unit out of N, for a trial
@@ -104,6 +104,7 @@ export async function read({ assets, spawn, files, shas = new Map(), settings = 
         finish();
       };
       w.listen((m) => {
+        if (m.up) return w.post({ open });
         if (m.failed !== undefined) return died([m.failed, ...(m.errors || [])].join(" | "));
         if (m.precompiled !== undefined) precompiled = m.precompiled;
         else if (!m.ready) { memory = Math.max(memory, m.memory); took(JSON.parse(m.text)); }
@@ -111,7 +112,6 @@ export async function read({ assets, spawn, files, shas = new Map(), settings = 
         give();
         finish();
       }, (e) => died(String((e && e.message) || e)));
-      w.post({ open });
     };
     if (!left) return ok();
     for (let i = 0; i < Math.min(workers, left); i++) start();

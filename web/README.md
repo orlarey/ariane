@@ -15,10 +15,12 @@ gardé, les erreurs) est dans la [spécification](../specification/L-APPLICATION
 | `address.js` | la forme des liens, dans les deux sens |
 | `github.js` | un dépôt public de GitHub : ses versions, son arbre, ses fichiers |
 | `store.js` | ce que le navigateur garde (IndexedDB) : fichiers, morceaux d'index, modèles, piles |
-| `project.js` | un worker par projet : il distribue les unités aux lecteurs et calcule les modèles |
+| `project.js` | un worker par projet : il distribue les unités aux lecteurs et calcule les modèles ; les lecteurs sont créés par la page, qui les lui prête |
+| `settings.js` | les réglages d'un projet, et ce qu'un modèle dit de lui : pour la page et pour `reader/ready.mjs` |
 | `cxx/` | le lecteur C++ et ce qui l'entoure ([`PROVENANCE.md`](cxx/PROVENANCE.md)) |
 | `projets.json` | les réglages connus de quelques projets, et les exemples de la page vide |
-| `modeles/` | les modèles préparés d'avance ; aucun pour l'instant |
+| `modeles/` | les modèles préparés d'avance, par `reader/ready.mjs` ; vide dans le dépôt, remplie quand le site est publié |
+| `version.json` | la version de l'application et l'empreinte des règles qui font un modèle (`reader/version.mjs`), écrites quand le site est publié ; `null` dans le dépôt |
 
 ## Servir la page
 
@@ -141,6 +143,10 @@ déclarée sans corps, à sa ligne), d'une énumération (pour une de ses consta
 d'une variable globale, d'une macro. Une locale ou un paramètre, ou un nom à sa propre définition,
 mène dans la carte elle-même : la lecture va à la ligne de sa déclaration, sans mouvement dans le
 temps.
+
+**Ce qui n'est pas compilé.** Une branche de `#if` que la compilation n'a pas gardée est grise, sans lien, et sa première
+ligne dit « non compilé », avec les directives qui y mènent quand c'est un `#elif` ou un `#else`. Quand la condition teste
+une option du projet, un bouton à côté ouvre les réglages sur cette option.
 
 **Chercher un nom.** `/` (ou « chercher un nom » dans l'en-tête) ouvre la recherche. On tape une
 partie du nom, sans souci des majuscules ; plusieurs mots doivent tous y être. Elle trouve tout nom
@@ -376,6 +382,17 @@ parle alors de la part du code, et non de la part des fonctions.
 
 ## Les juges de la page
 
+Ceux qui demandent un navigateur passent dans Chromium, dans Firefox ou dans WebKitGTK, le moteur de Safari pour Linux :
+
+```bash
+BROWSER=firefox node tests/app.js links zoom
+```
+
+`tests/browser.js` lance celui que nomme `BROWSER` (`chromium` si rien n'est dit). Firefox est celui de Mozilla, dans
+`/usr/bin/firefox`. WebKitGTK demande les paquets `webkit2gtk-driver`, `xvfb` et `openssl` ; `tests/webkit.js` lui donne
+l'interface de Playwright dont les juges se servent. Ce n'est pas Safari : ce qu'Apple y ajoute n'est pas jugé. Hors de
+Chromium, le choix d'un dossier dans la fenêtre du système ne l'est pas non plus.
+
 Le juge des annotations, `tests/notes.js`, passe sans navigateur : les empreintes sur des changements plantés, ce qui
 est à revoir, les lignes citées, toutes les suites d'événements jusqu'à cinq, la réunion de deux copies dans tous les
 ordres, une sauvegarde abîmée au hasard, des fichiers de demandes répondus de plusieurs façons, abîmés, ou pleins de
@@ -390,8 +407,8 @@ que l'intervalle contient la vraie valeur au moins 95 fois sur 100.
 
 Le juge de l'application, `tests/app.js`, joue GitHub et ferme le réseau : toute requête qui irait ailleurs
 qu'au site et au projet demandé est un échec. Il vérifie la page vide, l'adresse et le partage, la lecture à
-mesure, les réglages, le zoom, le disque, les annotations, le tirage au sort, un dépôt privé, et un projet hostile dont les noms et
-les fichiers contiennent des scripts. Sa tête dit ses parties, une par une.
+mesure, les réglages, le zoom, le disque, les annotations, le tirage au sort, un dépôt privé, un modèle préparé d'avance, et un projet
+hostile dont les noms et les fichiers contiennent des scripts. Sa tête dit ses parties, une par une.
 
 Le juge de la table, `tests/pile.js`, fait un parcours au hasard (entrer, avancer, fermer le front par Échap,
 par sa croix ou après le dernier appel, amener une carte au front d'un clic, fermer une autre carte
@@ -420,7 +437,7 @@ R) et vérifie :
   qu'une carte ou une pile glissée sans être remise ne change la largeur d'aucune carte ;
 - que chaque nom de la carte au front est dessiné là où les faits le mettent, tel qu'il est écrit,
   de sa sorte, souligné s'il est affecté, et lien s'il mène quelque part (ou sous un appel au même
-  endroit, ou qui le contient), et qu'aucun autre ne l'est ; qu'un nom suivi depuis le front donne la carte de sa
+  endroit, ou qui le contient), et qu'aucun autre ne l'est ; que les lignes non compilées, et elles seules, sont grises ; qu'un nom suivi depuis le front donne la carte de sa
   définition, posée sur lui, lue à la ligne de la définition (le curseur sur le champ nommé, pour
   un champ), ou, dans la carte elle-même, la lecture à sa ligne ; que les écrivains puis les
   lecteurs d'un champ sont parmi les liens de sa ligne, comme les faits les donnent, et qu'une

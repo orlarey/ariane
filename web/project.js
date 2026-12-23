@@ -3,15 +3,17 @@
 //
 // It is told { open: { paths: [[path, hash or null]], settings, source, project, key, names } }, then
 // { files: [[path, bytes or null]] } when it asks for some, { departs } when the reader chose where to
-// start, { front: { file, line, end } } when a card comes to the front: what it calls is read first.
-// It says { want: [path] }; { count }: how much is read; { choose, among }: where to start is to be chosen,
+// start, { front: { file, line, end } } when a card comes to the front: what it calls is read first,
+// { died: number, why } when a reader could not be made.
+// It says { spawn: number, port }: a reader to make, that will answer by this channel, and { stop: number };
+// { want: [path] }; { count }: how much is read; { choose, among }: where to start is to be chosen,
 // among these names; { model, report, final }; { failed }.
-import { read, assets, spawn, inSystem } from "./cxx/read.js";
+import { read, assets, inSystem } from "./cxx/read.js";
 import { guess } from "./cxx/commands.js";
 import { model } from "./cxx/model.js";
+import { mainsOf, reportOf, resolve } from "./cxx/start.js";
 import * as store from "./store.js";
 
-const MAIN = /^[ \t]*(?:extern[ \t]+"C"[ \t]+)?(?:int|auto|void)\s+(?:\w+\s+)?main\s*\(/m;
 const latin1 = new TextDecoder("latin1");
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const ownName = (s) => /[~\w]+$/.exec(s.replace(/^.*#/, "").replace(/\(.*$/, ""))?.[0] || "";
@@ -33,23 +35,21 @@ function definers(names) {
   return commands.units.map((u) => u.file).filter((f) => here.test(text(f)));
 }
 
-// The keys of the functions that these names mean, among those read so far: a key, a qualified name, that
-// name with its file before it (file#name), or the end of a name.
-function resolve(names) {
-  const out = [], table = run.index.tables.functions;
-  for (const name of names) {
-    if (table.has(name)) { out.push(name); continue; }
-    const cut = name.lastIndexOf("#"), file = cut > 0 ? name.slice(0, cut) : null, q = cut > 0 ? name.slice(cut + 1) : name;
-    for (const [key, [, f]] of table) if ((file === null || f.file === file) && (f.qname === q || f.qname.endsWith("::" + q))) { out.push(key); break; }
-  }
-  return out;
+// The workers that read are made by the page, and not from here: in Firefox, a worker that makes another one is
+// at times never given the hand back.
+const readers = new Map();         // number -> what to do when it cannot be made
+let made = 0;
+function spawn() {
+  const number = ++made, { port1, port2 } = new MessageChannel();
+  postMessage({ spawn: number, port: port2 }, [port2]);
+  return {
+    post: (m) => port1.postMessage(m),
+    listen: (f, fail) => { readers.set(number, fail); port1.onmessage = (e) => f(e.data); port1.onmessageerror = () => fail("message illisible"); },
+    stop: () => { readers.delete(number); port1.close(); postMessage({ stop: number }); },
+  };
 }
 
-const report = () => ({
-  units: commands.units.length, files: [...files.values()].filter(Boolean).length, aside: commands.aside, missing: commands.missing.slice(0, 200), macros: commands.macros.project,
-  lost: run.lost, errors: [...run.index.units.values()].filter((u) => typeof u.errors === "number" && u.errors > 0).map((u) => ({ file: u.file, errors: u.errors, first: u.first_error || "" })),
-  settings: job.settings,
-});
+const report = () => reportOf(commands, files, run, job.settings);
 
 const failed = (e) => postMessage({ failed: String((e && e.message) || e) });
 
@@ -61,7 +61,7 @@ async function show(final) {
 }
 async function compute(final) {
   const t0 = performance.now();
-  if (!entries || entries.length < departs.length) { const found = resolve(departs); entries = found.length ? found : null; }
+  if (!entries || entries.length < departs.length) { const found = resolve(departs, run.index); entries = found.length ? found : null; }
   if (entries) {
     const m = model(run.index.done(), files, { entries, infrastructure: job.settings.infrastructure || [], whole: true, source: job.source });
     postMessage({ model: m, report: report(), final });
@@ -127,7 +127,7 @@ async function open(asked_) {
   if (!commands.units.length) throw new Error("Aucun fichier C ou C++ à lire" + (settings.sources?.length ? " dans " + settings.sources.join(", ") : "") + ". TypeScript et JavaScript ne sont pas encore lus.");
 
   // Where to start: as asked, or the main of the project if it has one, else it is for the reader to say.
-  const mains = commands.units.map((u) => u.file).filter((f) => /\bmain\b/.test(text(f)) && MAIN.test(text(f)));
+  const mains = mainsOf(commands.units, text);
   departs = job.settings.departs?.length ? job.settings.departs : mains.length === 1 ? [mains[0] + "#main"] : [];
   if (!departs.length && mains.length > 1) { asked = true; postMessage({ choose: "mains", among: mains.map((f) => ({ name: f + "#main", q: "main", file: f })) }); }
   const first = [...(departs.length ? departs.filter((d) => d.includes("#")).map((d) => d.slice(0, d.lastIndexOf("#"))) : mains), ...definers([...departs, ...job.names].map(ownName))];
@@ -159,6 +159,7 @@ async function last() {
 
 onmessage = ({ data: m }) => {
   if (m.open) open(m.open).catch(failed);
+  else if (m.died) readers.get(m.died)?.(m.why);
   else if (m.files) { for (const [p, b] of m.files) files.set(p, b || new Uint8Array(0)); given(); }
   else if (m.departs) {
     departs = m.departs;

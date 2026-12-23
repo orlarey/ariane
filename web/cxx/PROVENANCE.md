@@ -14,3 +14,8 @@ Deux fichiers de ce dossier ne sont pas écrits ici. `reader/build.sh` les refai
 Les en-têtes viennent des paquets d'Ubuntu 24.04 (`libstdc++-13-dev`, `libc6-dev`,
 `linux-libc-dev`, `libclang-common-18-dev`). Leur texte est inchangé : chacun garde sa notice. Ils
 ne servent qu'à lire le code d'un projet.
+
+Le dossier `licences/` donne le texte de ces licences : celles de clang et LLVM (`LLVM.txt`) et d'Emscripten
+(`Emscripten.txt`), la notice de chaque paquet d'Ubuntu (l'exception de GCC est dans celle de `libstdc++-13-dev`), et la
+GPL 2, la GPL 3 et la LGPL 2.1 en entier. Chaque en-tête du noyau nomme lui-même la note qui le concerne
+(`GPL-2.0 WITH Linux-syscall-note`).
