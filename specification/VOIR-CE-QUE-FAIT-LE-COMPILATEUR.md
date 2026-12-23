@@ -797,7 +797,7 @@ d'inventer un commentaire. C'est souvent là qu'est un défaut.
 
 Un juge le vérifie mécaniquement. Avant et après la session, les fichiers touchés ont les mêmes
 lexèmes une fois les commentaires retirés, à l'espacement près ; par exemple en comparant les
-sorties de `clang -fpreprocessed -dD -E`, qui retire les commentaires sans développer les
+sorties de `gcc -fpreprocessed -dD -E` (clang 18 n'a pas cette option), qui retire les commentaires sans développer les
 macros. Un commit qui change un lexème n'est pas un commit de commentaires.
 
 ## La relecture
