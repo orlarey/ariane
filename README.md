@@ -266,3 +266,9 @@ node reader/ready.mjs --out web/modeles --links
 `test_codeindex.py` demande libclang ; il est sauté sans lui. Les juges en JavaScript demandent Playwright
 et un navigateur. `navigation.js` juge l'ancienne page : il vérifie que chaque flèche est défaite par la flèche opposée, et que
 l'historique du navigateur défait un saut.
+
+## Licence
+
+Ariane est un logiciel libre, sous licence [AGPL 3 ou suivante](LICENSE) : qui en distribue une version modifiée, ou la met
+en ligne, doit en publier le code source sous la même licence. Les fichiers fournis avec le lecteur C++ gardent la leur
+([PROVENANCE.md](web/cxx/PROVENANCE.md)), et un modèle contient le texte d'un projet, qui garde la sienne.

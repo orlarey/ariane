@@ -566,6 +566,8 @@ async function empty(message = "", text = "") {
     el("section", { id: "disk" }, el("h2", {}, "Ouvrir depuis le disque"),
       el("p", {}, "Choisir un dossier, ou le déposer sur la page. Rien n'est envoyé."),
       el("p", {}, el("button", { type: "button", onclick: () => run(chooseFolder) }, "Choisir un dossier"), " ", el("button", { type: "button", onclick: () => file.click() }, "Ouvrir un fichier de modèle")), folder, file));
+  // The licence and the source, said here too: the help is only there once a project is open.
+  $("empty").append($("helptext").content.querySelector("#licence").cloneNode(true));
   show("empty", true);
   field.focus();
 }

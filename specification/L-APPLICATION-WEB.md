@@ -677,7 +677,7 @@ La page autonome, avec un modèle inclus, reste possible : c'est le moyen d'envo
 
 Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23 décembre 2026** : le dépôt d'Ariane devient public quand l'application est utilisable, c'est-à-dire à la fin de l'étape 1. Jusque-là, il reste privé, et l'application s'essaie sur un serveur local ou par une page autonome. C'est Yann Orlarey qui change la visibilité, puis choisit « GitHub Actions » comme source dans les réglages de Pages, après trois vérifications :
 
-- **La licence.** Un fichier `LICENSE` pour Ariane : **à décider**. Celle de TypeScript (Apache 2.0) ira à côté de sa copie, à l'étape 2. Celles de clang et des en-têtes fournis avec le lecteur C++ sont dans `web/cxx/licences/` : les en-têtes de la bibliothèque standard sont sous GPL et LGPL, redistribués tels quels avec leurs notices (`web/cxx/PROVENANCE.md`). **Fait.**
+- **La licence.** Ariane est sous AGPL 3 ou suivante, comme markpage : le fichier `LICENSE` le dit, et l'aide et la page vide mènent à la licence et au code source. **Fait** (24 décembre 2026). Celle de TypeScript (Apache 2.0) ira à côté de sa copie, à l'étape 2. Celles de clang et des en-têtes fournis avec le lecteur C++ sont dans `web/cxx/licences/` : les en-têtes de la bibliothèque standard sont sous GPL et LGPL, redistribués tels quels avec leurs notices (`web/cxx/PROVENANCE.md`). **Fait.**
 - **Les renvois.** La spécification de référence renvoyait à des notes d'un dépôt privé : un lecteur extérieur n'y aurait rien trouvé. Ce qui est nécessaire est repris dans le texte. **Fait.**
 - **L'historique.** Il devient public en entier. Relevé le 23 décembre 2026 : ni jeton, ni mot de passe, ni fichier de source ou modèle de Faust ; une adresse personnelle dans l'auteur d'un commit, la même que dans l'historique public de faustcode et de faustmodular.
 
@@ -738,7 +738,7 @@ Chaque étape est mise en ligne et sert sans les suivantes. [RELIRE-LE-CODE](REL
 - La politique de contenu, les juges du réseau et du texte hostile. **Faits.**
 - Un modèle prêt pour Faust, et l'action qui le refait. **Construits.**
 - L'essai dans Firefox et dans le moteur de Safari. **Fait** : trois défauts trouvés et corrigés.
-- À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne. Reste à choisir la licence et à changer la visibilité.
+- À la fin : les trois vérifications, le dépôt rendu public, la première mise en ligne. La licence est choisie (AGPL 3 ou suivante) ; reste à changer la visibilité.
 
 C'est fini quand, sur un ordinateur qui n'a rien d'installé, on ouvre l'adresse, on choisit un dossier C++ du disque ou un dépôt de GitHub, on l'explore, et le lien envoyé à quelqu'un lui montre la même pile.
 
@@ -771,7 +771,7 @@ L'exécution et les options, étapes 3 et 6 du plan de la spécification de réf
 
 ```tsv
 question	proposition	pourquoi
-Quelle licence ?	MIT, comme faustcode	la plus simple pour qui veut reprendre le code ; markpage est sous AGPL, qui oblige une version modifiée mise en ligne à publier son code
+Quelle licence ?	AGPL 3 ou suivante, comme markpage (décidé le 24 décembre 2026)	une version modifiée, distribuée ou mise en ligne, doit publier son code ; la première proposition était MIT, comme faustcode
 Quelle adresse ?	orlarey.github.io/ariane	la même que les autres, sans rien à payer. Un domaine à elle isolerait Ariane des jetons de faustcode et de faustmodular ; la politique de contenu réduit ce risque sans le supprimer
 Quels modèles prêts ?	Faust, branche master-dev-efficiency, et ninja comme exemple	la branche est publique ; les autres projets se lisent dans la page
 Quelle langue pour l'interface ?	le français, avec tous les textes dans un seul fichier	l'anglais s'ajoutera sans toucher au code ; les autres applications sont en anglais ou dans les deux langues

@@ -139,6 +139,7 @@ jobs:
           name: modeles
           path: web/modeles
       - run: node reader/version.mjs > web/version.json
+      - run: cp LICENSE web/LICENSE.txt
       - uses: actions/upload-pages-artifact@v4
         with:
           path: web

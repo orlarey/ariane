@@ -40,6 +40,7 @@ header .group button:last-child { border-radius: 0 6px 6px 0; }
 #empty section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 1.1rem 1rem; margin-bottom: 0.9rem; }
 #empty h2 { font-size: 1rem; margin: 0 0 0.45rem; }
 #empty p { margin: 0.35rem 0; font-size: 0.86rem; color: var(--muted); }
+#empty > p { margin: 1.2rem 1.1rem; font-size: 0.8rem; }
 #empty form { display: flex; gap: 0.5rem; }
 #empty input[type="text"], #empty input[type="password"] { flex: 1; min-width: 0; font: inherit; padding: 0.4rem 0.6rem; border: 1px solid #c9c9cf; border-radius: 6px; }
 #empty button, .overlay button { font: inherit; padding: 0.35rem 0.8rem; border: 1px solid #c9c9cf; border-radius: 6px; background: #fff; cursor: pointer; }

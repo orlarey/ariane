@@ -6,6 +6,7 @@ Deux fichiers de ce dossier ne sont pas écrits ici. `reader/build.sh` les refai
 | :--- | :--- | :--- |
 | `reader.wasm.gz`, `reader.js` | clang et LLVM 18.1.8, compilés avec `reader/reader.cpp` | Apache 2.0 avec l'exception de LLVM |
 | | la bibliothèque d'exécution d'Emscripten 7.0.5 | MIT |
+| | `reader/reader.cpp`, écrit pour Ariane | AGPL 3 ou suivante, comme le reste d'Ariane |
 | `headers.json.gz` | 571 en-têtes de libstdc++ 13.3.0 | GPL 3 avec l'exception de la bibliothèque d'exécution de GCC |
 | | 477 en-têtes de la glibc 2.39 | LGPL 2.1 ou suivante |
 | | 66 en-têtes du noyau Linux 6.8 | GPL 2 avec la note sur les appels système |

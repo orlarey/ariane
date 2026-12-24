@@ -1237,12 +1237,16 @@ const PARTS = {
     await p.waitForSelector("#ready li");
     const rows = await p.evaluate(() => [...document.querySelectorAll("#ready li")].map((x) => x.textContent + " " + [...x.querySelectorAll("a")].map((a) => a.getAttribute("href")).join(" ")));
     check(rows[0] === `Un exempleversion du 16 décembre 2026, déjà luedernière version ?repo=some/ready&ref=${short} ?repo=some/ready&ref=trunk` && rows[1] === "Un autresome/small ?repo=some/small&ref=trunk", "the examples, those that are ready first at hand (" + rows.join(" / ") + ")");
+    const licence = () => p.evaluate(() => [...document.querySelectorAll("#licence")].filter((x) => x.getClientRects().length).map((x) => [...x.querySelectorAll("a")].map((a) => a.href).join(" ")).join(" / "));
+    const free = "https://www.gnu.org/licenses/agpl-3.0.html https://github.com/orlarey/ariane";
+    check((await licence()) === free, "the empty page says the licence, with a link to the source");
     await p.click("#ready li:first-child a:first-child");
     await read(p);
     check((await stack(p)).join() === "main" && seen.length === 0, "it opens, and nothing is asked to GitHub (" + seen.map((x) => x.path) + ")");
     check((await p.evaluate(() => window.table.ids().filter((x) => /log_it/.test(x)).length)) === 1, "with its settings");
     await p.keyboard.press("?");
     check((await p.textContent("#version")) === "Ariane, version abcdef0123 du 23 décembre 2026.", "the help says the version of the application");
+    check((await licence()) === free, "and the licence, once");
     await p.keyboard.press("?");
     // The same model as the one the page makes.
     const other = await fresh(), q = await other.newPage(), [plain, at] = await serve({ "/projets.json": projects });
