@@ -44,6 +44,14 @@ const relaxed = (bytes) => {
   try { return JSON.parse(t); } catch (e) { return null; }
 };
 
+// What the settings give to read: inside(path), in one of the folders asked for; put(path), put aside.
+export function scope(settings) {
+  const sources = (settings.sources || []).map((d) => d.replace(/^\.?\/+/, "").replace(/\/*$/, "/")).filter((d) => d !== "/");
+  return { inside: (p) => !NEVER.test(p) && (!sources.length || sources.some((d) => p.startsWith(d))),
+    put: settings.ecarter ? matcher(settings.ecarter) : (p) => ASIDE.test(p.slice(Math.max(0, ...sources.filter((d) => p.startsWith(d)).map((d) => d.length)))) };
+}
+export const isCode = (p) => CODE.test(p) && !TYPES.test(p);
+
 // files: Map of path to bytes, or to null for a file that is there and not received yet. settings: { sources, ecarter }.
 // Returns
 //   code      the files whose code is read
@@ -53,12 +61,10 @@ const relaxed = (bytes) => {
 //   wanted    the files to receive before asking again; when there are none, all the above is right
 //   resolve   (name of a module, path of the file that names it) => a path of `code` or of `types`, or null
 export function plan(files, settings = {}) {
-  const sources = (settings.sources || []).map((d) => d.replace(/^\.?\/+/, "").replace(/\/*$/, "/")).filter((d) => d !== "/");
-  const own = [...files.keys()].filter((p) => !NEVER.test(p) && (!sources.length || sources.some((d) => p.startsWith(d)))).sort(compare);
-  const put = settings.ecarter ? matcher(settings.ecarter) : (p) => ASIDE.test(p.slice(Math.max(0, ...sources.filter((d) => p.startsWith(d)).map((d) => d.length))));
+  const { inside, put } = scope(settings), own = [...files.keys()].filter(inside).sort(compare);
   const wanted = [], there = (p) => { const b = files.get(p); if (b === null) wanted.push(p); return b || null; };
 
-  const candidates = own.filter((p) => CODE.test(p) && !TYPES.test(p)), kept = candidates.filter((p) => !put(p));
+  const candidates = own.filter(isCode), kept = candidates.filter((p) => !put(p));
   const types = own.filter((p) => TYPES.test(p) && !ASIDE.test(p));
   const pages = own.filter((p) => PAGE.test(p) && !put(p));
   const manifests = [...files.keys()].filter((p) => /(^|\/)package\.json$/.test(p) && !NEVER.test(p)).sort(compare);

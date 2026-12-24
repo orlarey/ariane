@@ -43,6 +43,13 @@ export function matcher(patterns) {
   return (path) => !!r && r.test(path);
 }
 
+// What the settings give to read: inside(path), in one of the folders asked for; put(path), put aside.
+export function scope(settings) {
+  const sources = (settings.sources || []).map((d) => d.replace(/^\/|\/$/g, "") + "/").filter((d) => d !== "/");
+  return { inside: (p) => !sources.length || sources.some((d) => p.startsWith(d)),
+    put: settings.aside ? matcher(settings.aside) : (p) => ASIDE.test(p.slice(Math.max(0, ...sources.filter((d) => p.startsWith(d)).map((d) => d.length)))) };
+}
+
 // What a file asks of the others: its includes ([mark, name], the mark `"` or `<`, with a `?` when it only
 // asks whether the header is there), the macros it tests (with how many times), those it defines (with their
 // texts), and those that an include has in place of a name.
@@ -79,9 +86,7 @@ export function scan(text) {
 //   resolve   (file, mark, name): the file of the project that this include leads to, or ""
 //   scans     path -> scan, of the files seen; given back at the next call, they are not read again
 export function guess(files, settings = {}, system = () => false, scans = new Map()) {
-  const sources = (settings.sources || []).map((d) => d.replace(/^\/|\/$/g, "") + "/").filter((d) => d !== "/");
-  const inside = (p) => !sources.length || sources.some((d) => p.startsWith(d));
-  const put = settings.aside ? matcher(settings.aside) : (p) => ASIDE.test(p.slice(Math.max(0, ...sources.filter((d) => p.startsWith(d)).map((d) => d.length))));
+  const { inside, put } = scope(settings);
   const paths = [...files.keys()].filter((p) => SOURCE.test(p) || HEADER.test(p)).sort();
   const known = new Set(paths);
   const byName = new Map();

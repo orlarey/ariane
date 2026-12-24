@@ -1,12 +1,12 @@
 # Ariane
 
-Explorer le code d'un projet C ou C++ sans en lire toutes les lignes. Ariane montre, dans un
+Explorer le code d'un projet C, C++, TypeScript ou JavaScript sans en lire toutes les lignes. Ariane montre, dans un
 navigateur web, la suite des traitements d'un programme : chaque fonction est une carte, chaque appel
 en ouvre une autre, posée sur la première, et tout nom mène à sa définition. Ariane est née pour le
-compilateur Faust ; elle ouvre n'importe quel projet C ou C++ pris sur GitHub ou sur le disque.
+compilateur Faust ; elle ouvre n'importe quel projet de ces langages, pris sur GitHub ou sur le disque.
 
-L'outil web n'utilise pas d'IA, et n'a ni serveur ni étape de construction. Le code est lu par clang,
-dans la page elle-même. Rien n'est envoyé nulle part.
+L'outil web n'utilise pas d'IA, et n'a ni serveur ni étape de construction. Le code est lu par clang
+ou par l'analyseur de TypeScript, dans la page elle-même. Rien n'est envoyé nulle part.
 
 **L'application est en ligne : <https://orlarey.github.io/ariane/>.**
 
@@ -42,7 +42,11 @@ les commandes de compilation d'après les fichiers, sans CMake, et montre en gri
 secondes, sans attendre la fin. L'adresse dit le projet, le commit, les réglages et la pile de cartes :
 la copier, c'est partager ce qu'on regarde. Ce qui a été lu est gardé par le navigateur ; un autre commit
 ne fait relire que ce qui a changé. Le compilateur Faust entier : première carte en 8 s, tout est lu en
-2 min 32 s sur quatre cœurs, rouvert en 0,3 s. Voir [`web/`](web/) pour s'en servir, et la
+2 min 32 s sur quatre cœurs, rouvert en 0,3 s.
+
+Un projet TypeScript ou JavaScript est lu par l'analyseur de TypeScript 6.0.3, copié dans `web/vendor/`, sans installer ses
+bibliothèques. On part d'une de ses pages, ou d'un module qu'aucun autre ne charge ; un module est une carte, où ce qu'il déclare est replié.
+markpage (45 000 lignes) s'ouvre en 4 s, sans compter le réseau. Voir [`web/`](web/) pour s'en servir, et la
 [spécification](specification/L-APPLICATION-WEB.md).
 
 En lisant, on annote : C et un chiffre disent qu'un commentaire n'est pas clair, que le code ne l'est pas, que
@@ -175,12 +179,14 @@ extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
                  codeindex.py indexe le code avec libclang, codemodel.py en tire le modèle (étape 2) ;
                  infrastructure.txt, faust-targets.cmake
 reader/          le lecteur C++ de la page : reader.cpp (les règles), build.sh, headers.py, read.mjs (dans Node) ;
-                 ready.mjs prépare d'avance les modèles de web/projets.json
+                 ready.mjs prépare d'avance les modèles de web/projets.json ; vendor.mjs copie l'analyseur de TypeScript
 web/             l'application : index.html, ariane.css, table.js (la table à cartes), notes.js (les
                  annotations), draw.js (le tirage au sort), app.js et ses modules
-                 (address, github, store, settings, project), projets.json, modeles/ ; README.md
+                 (address, github, store, settings, language, project), projets.json, modeles/ ; README.md
 web/cxx/         le lecteur construit, les en-têtes de Linux, et ce qui les fait lire un projet :
                  commands.js, start.js, read.js, worker.js, unit.js, merge.js, model.js ; PROVENANCE.md, licences/
+web/ts/          le lecteur TypeScript et JavaScript : files.js (ce qui est lu), read.js (les règles), start.js (les départs)
+web/vendor/      l'analyseur de TypeScript et ses descriptions des bibliothèques ; PROVENANCE.md, licences/
 maquettes/       deroule/ : l'ancienne page, le déroulé en rangs et les phases de -time
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
@@ -188,7 +194,9 @@ tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex
                  navigation.js (l'ancienne page) ; pour le lecteur de la page, test_reader.py et
                  commands.mjs (petits projets), reader.py (les mêmes faits que codeindex.py),
                  model.py (le même modèle que codemodel.py), guessed.py (les commandes devinées),
-                 reader.js (dans un navigateur) ; test_ready.py (les modèles préparés d'avance) ;
+                 reader.js (dans un navigateur) ; pour TypeScript, ts.mjs (le petit projet projet-ts/, dont les faits
+                 relus sont dans projet-ts.txt), liens-ts.mjs (les liens), couverture.mjs (la fermeture),
+                 prints-ts.mjs (les empreintes), page-ts.mjs (la page autonome d'un projet) ; test_ready.py (les modèles préparés d'avance) ;
                  browser.js et webkit.js lancent les navigateurs ; ci.sh, ce qu'il faut à l'action GitHub
 .github/         publier.yml : les juges, les modèles préparés d'avance, la publication
 ```
@@ -229,8 +237,8 @@ node tests/app.js reading FAUST grame-cncm/faust master-dev-efficiency
 Les juges qui demandent un navigateur passent dans celui que nomme `BROWSER` : `chromium`, `firefox` ou `webkit` (voir
 [`web/`](web/README.md)).
 
-`tests/pile.js` a de même des parties (`SCENES=search`, `beside`, `notes`, `others` ; `SCENES=0` pour les seuls
-parcours au hasard). À la fin, il dit ce que le projet n'avait pas de quoi juger ; `ALL=1` en fait un échec.
+`tests/pile.js` a de même des parties (`SCENES=search`, `beside`, `notes`, `draw`, `table`, `names`, `keys` ; `others` pour les trois
+dernières ; `SCENES=0` pour les seuls parcours au hasard). À la fin, il dit ce que le projet n'avait pas de quoi juger ; `ALL=1` en fait un échec.
 
 Les empreintes des annotations sont comparées à celles d'un programme écrit à part, sur tous les textes d'un
 modèle, et à ce qu'il en reste quand gcc en a ôté les commentaires :
@@ -260,6 +268,34 @@ python3 tests/guessed.py page.json index.json
 python3 tests/model.py --index index.json --root FAUST
 ```
 
+Le lecteur TypeScript a les siens. Le petit projet, puis, sur un vrai projet : ses liens comparés à ceux du service de langage des
+éditeurs ; la page autonome et ses empreintes, que `tests/pile.js` juge ensuite ; et, pour une application qui s'exécute sans
+construction, la fermeture, d'après les fonctions que Chromium a exécutées :
+
+```bash
+node tests/ts.mjs
+```
+
+```bash
+node tests/liens-ts.mjs PROJET
+```
+
+```bash
+node tests/page-ts.mjs PROJET modele.json page.html
+```
+
+```bash
+node tests/prints-ts.mjs PROJET modele.json page.html
+```
+
+```bash
+node tests/couverture.mjs FAUSTCODE webapp/index.html
+```
+
+```bash
+node reader/vendor.mjs --check
+```
+
 Préparer d'avance les modèles de `web/projets.json`, comme l'action GitHub (avec `--links`, le juge des liens est obligatoire) :
 
 ```bash
@@ -274,4 +310,4 @@ l'historique du navigateur défait un saut.
 
 Ariane est un logiciel libre, sous licence [AGPL 3 ou suivante](LICENSE) : qui en distribue une version modifiée, ou la met
 en ligne, doit en publier le code source sous la même licence. Les fichiers fournis avec le lecteur C++ gardent la leur
-([PROVENANCE.md](web/cxx/PROVENANCE.md)), et un modèle contient le texte d'un projet, qui garde la sienne.
+([PROVENANCE.md](web/cxx/PROVENANCE.md)), l'analyseur de TypeScript aussi ([PROVENANCE.md](web/vendor/PROVENANCE.md)), et un modèle contient le texte d'un projet, qui garde la sienne.

@@ -66,7 +66,7 @@ export function read(ts, libs, files, settings = {}, progress = () => {}) {
   for (const p of pages) if (p.scripts.length > 1) for (const s of p.scripts) if (s.classic) alone.delete(s.name);
   const indicator = ts.getSetExternalModuleIndicator({ module: ts.ModuleKind.ESNext, moduleDetection: ts.ModuleDetectionKind.Auto, jsx: ts.JsxEmit.Preserve });
 
-  const sources = new Map(), folders = new Set(["/"]);
+  const sources = new Map(), folders = new Set(["/"]), missing = new Set();
   for (const f of [...given.keys(), ...Object.keys(libs).map((l) => "/lib/" + l)]) for (let d = f; (d = d.slice(0, d.lastIndexOf("/"))); ) folders.add(d);
   const textAt = (f) => (given.has(f) ? given.get(f).text : f.startsWith("/lib/") ? libs[f.slice(5)] : undefined);
   const host = {
@@ -80,6 +80,7 @@ export function read(ts, libs, files, settings = {}, progress = () => {}) {
     useCaseSensitiveFileNames: () => true, getNewLine: () => "\n", realpath: (f) => f, writeFile() {},
     resolveModuleNameLiterals: (names, from) => names.map((n) => {
       const to = given.has(from) ? what.resolve(n.text, given.get(from).path) : null;
+      if (!to && given.has(from) && given.get(from).read && !/\.(css|scss|less|svg|png|jpe?g|gif|webp|json|html?|txt|md|wasm|woff2?|ttf|otf)$|[?!]/i.test(n.text)) missing.add(/^[./]/.test(n.text) ? n.text : n.text.split("/").slice(0, n.text.startsWith("@") ? 2 : 1).join("/"));
       return { resolvedModule: to ? { resolvedFileName: NAME(to), extension: ts.extensionFromPath(NAME(to)), isExternalLibraryImport: false } : undefined };
     }),
   };
@@ -106,7 +107,7 @@ export function read(ts, libs, files, settings = {}, progress = () => {}) {
   // ---- what is declared --------------------------------------------------------------------------------------------
 
   const index = { format: "ariane-code/2", language: "typescript", columns: "utf16", functions: {}, classes: {}, typedefs: {}, enums: {}, variables: {}, macros: {}, properties: {},
-    usrs: [], names: {}, marks: {}, skipped: {}, pages: [], roots: [], count: { files: own.length, lines: 0, modules: own.length, anonymous: 0, names: 0, links: 0, library: 0, untyped: 0, absent: 0, unknown: 0 } };
+    usrs: [], names: {}, marks: {}, skipped: {}, pages: [], roots: [], missing: [...missing].sort(), errors: [], lost: [], count: { files: own.length, lines: 0, modules: own.length, anonymous: 0, names: 0, links: 0, library: 0, untyped: 0, absent: 0, unknown: 0 } };
   const TABLES = { f: index.functions, c: index.classes, t: index.typedefs, e: index.enums, v: index.variables };
   const entities = new Map();          // a declaration -> { kind, key }; the kinds are those of the names of the index
   const taken = new Set(), usrNumber = new Map();
@@ -743,7 +744,12 @@ export function read(ts, libs, files, settings = {}, progress = () => {}) {
     comments(done, g.span ? g.span[1] : g.text.length);
   }
   const later2 = [];                   // [the text, the class it makes]: what the fields of the class are given, once all are read
-  own.forEach((g, i) => { readFile(g); progress(i + 1, own.length); });
+  own.forEach((g, i) => {
+    // What the parser could not make sense of; a file that the reader itself fails on is lost, and said so.
+    if (g.sf.parseDiagnostics.length && !g.page) index.errors.push({ file: g.path, errors: g.sf.parseDiagnostics.length, first: "l. " + lineOf(g, g.sf.parseDiagnostics[0].start) + ", " + ts.flattenDiagnosticMessageText(g.sf.parseDiagnostics[0].messageText, " ") });
+    try { readFile(g); } catch (e) { index.lost.push({ file: g.path, why: String((e && e.message) || e) }); }
+    progress(i + 1, own.length);
+  });
   for (const [cur, d] of later2) { const { loads } = built(d); if (loads.length) { cur.loads ||= []; for (const k of loads) if (!cur.loads.includes(k)) cur.loads.push(k); } }
   for (const c in index.classes) for (const f of given_fields.get(c) || []) for (const m of [index.functions[c + ".constructor"]]) if (m && !(m.loads ||= []).includes(f)) m.loads.push(f);
 

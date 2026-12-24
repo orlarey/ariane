@@ -1,9 +1,9 @@
 // The address of a page says what it shows: a project, a commit, the settings of the reading when they
 // are not those of the project, and the pile of the front, from its first card to its last.
 //
-//   ?repo=owner/name&ref=commit&src=folder&not=pattern&from=name&def=NAME&at=name&at=name
+//   ?repo=owner/name&ref=commit&src=folder&not=pattern&from=name&def=NAME&lang=typescript&at=name&at=name
 
-const FIELDS = { src: "sources", not: "ecarter", from: "departs", def: "definitions" };
+const FIELDS = { src: "sources", not: "ecarter", from: "departs", def: "definitions", lang: "langage" };
 
 // What stays as it is in the address, for it to be read by a person.
 const plain = (text) => encodeURIComponent(text).replace(/%(2F|3A|40|2C|24|3B)/g, decodeURIComponent);

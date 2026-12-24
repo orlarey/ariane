@@ -39,7 +39,8 @@
     for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
     let done = 0;
     for (const [l, col, e, end, comment] of marks) {
-      const a = starts[l] + col, b = starts[e] + end;
+      // One that ends on a line left out (a folded one, empty here) goes no further than it.
+      const a = starts[l] + col, b = Math.min(starts[e] + end, (starts[e + 1] ?? text.length + 1) - 1);
       if (a < done) continue;
       for (const [t] of text.slice(done, a).matchAll(PLAIN)) yield [t, false];
       yield [text.slice(a, b), !!comment];

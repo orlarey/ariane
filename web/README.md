@@ -1,6 +1,6 @@
 # La page d'Ariane
 
-L'application est une page statique. Vide, elle ouvre un projet C ou C++ ; un projet ouvert se lit et
+L'application est une page statique. Vide, elle ouvre un projet C, C++, TypeScript ou JavaScript ; un projet ouvert se lit et
 se parcourt sur une table à cartes. Ce texte dit comment la page est faite, comment la servir et
 l'essayer, puis ce que fait la table, geste par geste. Le reste (les projets, les liens, ce qui est
 gardé, les erreurs) est dans la [spécification](../specification/L-APPLICATION-WEB.md).
@@ -15,9 +15,12 @@ gardé, les erreurs) est dans la [spécification](../specification/L-APPLICATION
 | `address.js` | la forme des liens, dans les deux sens |
 | `github.js` | un dépôt public de GitHub : ses versions, son arbre, ses fichiers |
 | `store.js` | ce que le navigateur garde (IndexedDB) : fichiers, morceaux d'index, modèles, piles |
-| `project.js` | un worker par projet : il distribue les unités aux lecteurs et calcule les modèles ; les lecteurs sont créés par la page, qui les lui prête |
+| `project.js` | un worker par projet : pour le C++, il distribue les unités aux lecteurs et calcule les modèles ; les lecteurs sont créés par la page, qui les lui prête. Pour TypeScript et JavaScript, il lit tout lui-même |
+| `language.js` | les langages lus, et celui d'un projet : le plus fréquent, ou celui des réglages |
 | `settings.js` | les réglages d'un projet, et ce qu'un modèle dit de lui : pour la page et pour `reader/ready.mjs` |
 | `cxx/` | le lecteur C++ et ce qui l'entoure ([`PROVENANCE.md`](cxx/PROVENANCE.md)) |
+| `ts/` | le lecteur TypeScript et JavaScript : `files.js` (ce qui est lu, les paquets, les pages), `read.js` (les règles), `start.js` (les points de départ) |
+| `vendor/` | l'analyseur de TypeScript et ses descriptions des bibliothèques, copiés par `reader/vendor.mjs` ([`PROVENANCE.md`](vendor/PROVENANCE.md)) |
 | `projets.json` | les réglages connus de quelques projets, et les exemples de la page vide |
 | `modeles/` | les modèles préparés d'avance, par `reader/ready.mjs` ; vide dans le dépôt, remplie quand le site est publié |
 | `version.json` | la version de l'application et l'empreinte des règles qui font un modèle (`reader/version.mjs`), écrites quand le site est publié ; `null` dans le dépôt |
@@ -30,13 +33,17 @@ Elle lit des fichiers à côté d'elle : il lui faut un serveur de fichiers, mê
 python3 -m http.server -d web 8000
 ```
 
-Puis ouvrir `http://localhost:8000/`. Le premier projet télécharge le lecteur (7,5 Mo), gardé ensuite
-par le navigateur.
+Puis ouvrir `http://localhost:8000/`. Le premier projet télécharge son lecteur (7,5 Mo pour le C++, 2 Mo pour
+TypeScript), gardé ensuite par le navigateur.
 
 `extract/codemodel.py --html` fait de la même page un fichier autonome qui s'ouvre sans serveur, avec
 un modèle dedans : la table, sans de quoi ouvrir d'autres projets.
 
 ## La table à cartes
+
+Dans un projet TypeScript ou JavaScript, une carte peut aussi être un module, c'est-à-dire ce qu'un fichier exécute à son
+chargement, ou une page HTML, dont les pas sont les scripts. Ce qu'un module déclare y est replié sur sa première ligne, qui dit
+combien de lignes sont cachées ; son nom mène à sa carte.
 
 Le programme est un graphe ; la page est une table à cartes, comme celle d'un bateau, pour le
 lire et le parcourir. Une carte est une fonction, avec toutes ses lignes, ouverte depuis un appel

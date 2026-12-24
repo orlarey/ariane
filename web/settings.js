@@ -1,7 +1,7 @@
 // The settings of a project, as the page and the tool that makes the models in advance (reader/ready.mjs) both
 // take them: a project is read in the same way wherever it is read.
 
-export const FIELDS = ["sources", "ecarter", "departs", "definitions", "infrastructure"];
+export const FIELDS = ["sources", "ecarter", "departs", "definitions", "infrastructure", "langage"];
 
 // The settings written by someone, checked: lists of short texts, and nothing else.
 export function checked(x, from) {
@@ -15,8 +15,9 @@ export function checked(x, from) {
   return out;
 }
 
-// What the settings are, for what was made with them: a field that is empty is one that is not there.
-export const written = (settings) => FIELDS.map((f) => (settings[f] && settings[f].length ? settings[f] : null));
+// What the settings are, for what was made with them: a field that is empty is one that is not there. The language came
+// last: it is only there when it is said.
+export const written = (settings) => FIELDS.map((f) => (settings[f] && settings[f].length ? settings[f] : null)).filter((x, i) => x || i < 5);
 
 export const day = (date) => new Date(date).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 export const short = (sha) => sha.slice(0, 10);

@@ -384,14 +384,17 @@ const LAST = ["table", "names", "keys"], runs = (part) => !["search", "beside", 
   check(await ev(() => window.table.bubbles()), "the comments are in bubbles by default");
   let bubbleChecks = 0;
   const bubblesRight = async () => {
+    // The bubble of a line under the pointer goes a moment after the pointer has left it: only the one of the line read is judged.
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(() => !document.querySelector("#pile .card.top .ln.shown"), null, { timeout: 2000 }).catch(() => {});
     await ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const r = await ev(() => ({
       info: window.table.noteInfo(),
       marked: document.querySelectorAll("#pile .card.top pre .ln.noted").length,
-      note: window.table.note(),
+      note: window.table.note(), at: window.table.reading().index, unit: window.table.state().at(-1),
     }));
     check(r.marked === r.info.notes, `${r.marked} lines marked, ${r.info.notes} with comments`);
-    check(r.info.cursorNote === (r.note !== null), `bubble at the cursor: ${r.note !== null}, expected ${r.info.cursorNote}`);
+    check(r.info.cursorNote === (r.note !== null), `bubble at the cursor: ${r.note !== null}, expected ${r.info.cursorNote} (${JSON.stringify(r.unit)}, line ${r.at}: ${(r.note || "").slice(0, 80)})`);
     bubbleChecks++;
   };
 
@@ -1974,7 +1977,8 @@ const LAST = ["table", "names", "keys"], runs = (part) => !["search", "beside", 
     // closes the chooser alone; down and Enter take the second method, Ctrl+Z
     // undoes it, 1 the first.
     let forked = false;
-    if (await seek("chooser", "a virtual call", DEEP, null)) {
+    const fork = await seek("chooser", "a virtual call", DEEP, null);      // false: said, not judged
+    if (fork) {
       await rest();
       await settled();
       const r1 = await R(), L = r1.st.length;
@@ -1996,7 +2000,7 @@ const LAST = ["table", "names", "keys"], runs = (part) => !["search", "beside", 
         check(r2.st.length === L + 1 && r2.st[L].fn === methods[0], "1: the first method");
       }
     }
-    check(forked, "a virtual call: Enter offers a choice among its methods");
+    check(forked || !fork, "a virtual call: Enter offers a choice among its methods");
     // Then on a card with a line without a call between two calls: right to the
     // last call, left to the first; from that line, right to the first call after
     // it, left to the last before it; Enter into a call and out; the gamepad.

@@ -6,6 +6,7 @@
 import * as address from "./address.js";
 import * as github from "./github.js";
 import * as store from "./store.js";
+import { LANGUAGES, READ } from "./language.js";
 import { FIELDS, about, checked, day, short, written as settingsWritten } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -239,7 +240,8 @@ async function heard(m) {
     const got = await from.files(m.want, () => { received++; if (mine === turn && (received % 10 === 0 || received === wanted)) wait("Fichiers reçus : " + received + " sur " + wanted, received, wanted); });
     if (mine !== turn) return;
     to.postMessage({ files: got });
-  } else if (m.count) {
+  } else if (m.doing) wait(m.doing);
+  else if (m.count) {
     count = m.count;
     const n = count.read + count.kept;
     wait("Analyse : " + many(n, "fichier") + " sur " + count.units + (count.kept ? ", dont " + count.kept + " déjà connus" : ""), n, count.units);
@@ -284,7 +286,7 @@ $("dialog").addEventListener("keydown", (e) => { e.stopPropagation(); dialogKey(
 document.addEventListener("keydown", (e) => { if (dialog && !e.target.closest("#dialog")) { e.stopImmediatePropagation(); dialogKey(e); } }, true);
 document.addEventListener("pointerdown", (e) => { if (dialog === "settings" && !e.target.closest("#dialog, #settings")) closeDialog(); }, true);
 
-// Where to start: the functions named main, or those that no other calls.
+// Where to start: the functions named main, or those that no other calls; the pages, or the modules that no other loads.
 function choose(why, among, names) {
   show("waiting", false);
   const list = el("ol", { class: "found" }), field = el("input", { type: "text", placeholder: "un nom", "aria-label": "chercher un nom", autocomplete: "off", spellcheck: "false" });
@@ -293,13 +295,17 @@ function choose(why, among, names) {
     const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = among.filter((x) => words.every((w) => (x.q + " " + x.file).toLowerCase().includes(w)));
     list.replaceChildren(...hits.slice(0, 200).map((x) => el("li", { onclick: () => take(x), tabindex: "0" }, el("b", {}, x.q),
-      el("span", { class: "why" }, x.file + (x.line ? ", l. " + x.line : "") + (x.reach > 1 ? " · mène à " + many(x.reach - 1, "fonction") : "")))));
+      el("span", { class: "why" }, [x.file === x.q ? "" : x.file + (x.line ? ", l. " + x.line : ""), x.reach > 1 ? "mène à " + many(x.reach - 1, x.page === undefined ? "fonction" : "texte") : ""].filter(Boolean).join(" · ")))));
     if (hits.length > 200) list.append(el("li", { class: "note" }, "… et " + (hits.length - 200) + " autres : préciser le nom"));
   };
   field.addEventListener("input", fill);
   field.addEventListener("keydown", (e) => { if (e.key === "Enter" && list.firstChild) list.firstChild.click(); });
   list.addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.click(); });
-  const says = why === "mains" ? "Ce projet a plusieurs programmes." : why === "absent" ? "Il n'y a pas de fonction " + (names || []).map((n) => "« " + n.replace(/^.*#/, "") + " »").join(", ") + " dans ce qui a été lu. Voici celles qu'aucune autre n'appelle."
+  const says = why === "mains" ? "Ce projet a plusieurs programmes."
+    : why === "pages" ? "Ce projet a plusieurs pages, ou des modules qu'aucun autre ne charge. Un texte est une fonction, ou ce qu'un fichier exécute à son chargement."
+    : why === "modules" ? "Ce projet n'a pas de page. Voici les modules qu'aucun autre ne charge, d'abord ceux qui mènent au plus grand nombre de textes."
+    : why === "absent" && among.some((x) => x.page !== undefined) ? "Il n'y a pas de " + (names || []).map((n) => "« " + n + " »").join(", ") + " dans ce qui a été lu. Voici les pages, et les modules qu'aucun autre ne charge."
+    : why === "absent" ? "Il n'y a pas de fonction " + (names || []).map((n) => "« " + n.replace(/^.*#/, "") + " »").join(", ") + " dans ce qui a été lu. Voici celles qu'aucune autre n'appelle."
     : "Ce projet n'a pas de fonction main. Voici celles qu'aucune autre n'appelle, d'abord celles qui mènent au plus grand nombre.";
   openDialog("choose", el("h2", {}, "Par où commencer ?"), el("p", { class: "note" }, says), among.length > 8 ? field : null, among.length ? list : el("p", {}, "Aucune fonction n'a été lue."));
   if (among.length > 8) field.focus();
@@ -320,6 +326,8 @@ function openSettings(name) {
   const r = report || {}, now = settings, inside = [];
   const lines = (list) => (list || []).join("\n"), area = (name, says, rows) => { const t = el("textarea", { rows: String(rows), spellcheck: "false", "aria-label": name }); t.value = lines(now[name]); inside.push([name, t]); return [el("h3", {}, says), t]; };
   const files = (title, list) => (list && list.length ? el("details", {}, el("summary", {}, title), el("ul", { class: "files" }, ...list.map((t) => el("li", {}, t)))) : null);
+  const ts = r.language === "typescript", language = el("select", { "aria-label": "langage lu" }, ...Object.entries(LANGUAGES).filter(([x]) => r.counts && (r.counts[x] || x === r.language)).map(([x, name]) => el("option", { value: x }, name + ", " + many(r.counts[x], "fichier"))));
+  if (r.language) language.value = r.language;
   const macros = r.macros || [], ticked = new Set(now.definitions || []), boxes = [];
   const others = [...ticked].filter((d) => !macros.some((m) => m.name === d));
   const free = el("input", { type: "text", "aria-label": "autres définitions", placeholder: "autres : NOM ou NOM=valeur, séparées par des espaces", spellcheck: "false" });
@@ -330,22 +338,26 @@ function openSettings(name) {
     const defs = new Set([...boxes.filter((b) => b.checked).map((b) => b.value), ...free.value.split(/\s+/).filter(Boolean)]);
     next.definitions = [...ticked].filter((d) => defs.has(d)).concat([...defs].filter((d) => !ticked.has(d)));      // those there already keep their order
     if (!next.definitions.length && !(own.definitions || []).length) delete next.definitions;
+    // Another language: where to start is another matter.
+    if (r.counts && language.value !== r.language) { next.langage = [language.value]; delete next.departs; }
     closeDialog();
     again(next);
   };
   openDialog("settings", el("h2", {}, "Réglages de " + source.name),
-    el("p", { class: "note" }, r.units === undefined ? "Ce modèle a été calculé d'avance." : many(r.units, "fichier analysé", "fichiers analysés") + ", avec leurs en-têtes."),
+    el("p", { class: "note" }, r.units === undefined ? "Ce modèle a été calculé d'avance." : many(r.units, "fichier analysé", "fichiers analysés") + (ts ? "." : ", avec leurs en-têtes.")),
+    r.counts ? el("p", { class: "note" }, "Langage lu : ", language) : null,
     source.licence ? el("p", { class: "note" }, "Ce modèle a été préparé d'avance. Il contient le texte du projet, sous ", el("a", { href: "modeles/" + source.licence, target: "_blank", rel: "noopener" }, "sa licence"), ".") : null,
     files(many((r.lost || []).length, "fichier non lu", "fichiers non lus"), (r.lost || []).map((x) => x.file + " : " + x.why)),
     files(many((r.errors || []).length, "fichier lu avec des erreurs", "fichiers lus avec des erreurs"), (r.errors || []).map((x) => x.file + " : " + many(x.errors, "erreur") + (x.first ? ", la première : " + x.first : ""))),
-    files(many((r.missing || []).length, "en-tête introuvable", "en-têtes introuvables") + " (bibliothèques absentes)", r.missing),
+    ts ? files(many((r.missing || []).length, "module absent", "modules absents") + " (bibliothèques, ou fichiers écartés)", r.missing) : files(many((r.missing || []).length, "en-tête introuvable", "en-têtes introuvables") + " (bibliothèques absentes)", r.missing),
+    files(many((r.unknown || []).length, "chargement dont l'adresse", "chargements dont l'adresse") + " n'est connue qu'à l'exécution", r.unknown),
     files(many((r.aside || []).length, "fichier écarté", "fichiers écartés") + (now.ecarter ? "" : " (tests, exemples, bibliothèques copiées)"), r.aside),
     r.units === undefined ? null : [
-      el("h3", {}, "Options du projet"),
-      el("p", { class: "note" }, "Les noms que le code teste sans les définir, les plus testés d'abord. Cocher une option fait relire les fichiers qui en dépendent."),
-      macros.length ? el("div", { class: "choices" }, ...macros.map((m) => { const b = el("input", { type: "checkbox", value: m.name }); b.checked = ticked.has(m.name); boxes.push(b); return el("label", {}, b, el("span", {}, m.name)); })) : null, free,
+      ts ? null : el("h3", {}, "Options du projet"),
+      ts ? null : el("p", { class: "note" }, "Les noms que le code teste sans les définir, les plus testés d'abord. Cocher une option fait relire les fichiers qui en dépendent."),
+      macros.length ? el("div", { class: "choices" }, ...macros.map((m) => { const b = el("input", { type: "checkbox", value: m.name }); b.checked = ticked.has(m.name); boxes.push(b); return el("label", {}, b, el("span", {}, m.name)); })) : null, ts ? null : free,
       area("sources", "Dossiers lus (un par ligne ; vide : tout le projet)", 2), area("ecarter", "Fichiers écartés (un motif par ligne ; vide : les tests, les exemples, les bibliothèques copiées)", 2),
-      area("departs", "Points de départ (un nom de fonction par ligne ; vide : main)", 2),
+      area("departs", ts ? "Points de départ (une page, un module ou une fonction par ligne ; vide : la page, si elle est seule)" : "Points de départ (un nom de fonction par ligne ; vide : main)", 2),
       el("p", { class: "buttons" }, el("button", { type: "button", class: "main", onclick: apply }, "Relire"), el("button", { type: "button", onclick: closeDialog }, "Fermer"))].flat(2));
   const box = name && boxes.find((b) => b.value === name);
   if (box) { box.scrollIntoView({ block: "center" }); box.focus(); box.parentElement.classList.add("asked"); }
@@ -419,8 +431,6 @@ async function openGitHub(l) {
 }
 
 // ---- a folder of the disk, a file of model ------------------------------------------------------------------------
-// What is read of a project: the C and C++ files and the headers, whatever their names say, and its settings.
-const READ = /\.(c|cc|cpp|cxx|c\+\+|m|mm|h|hh|hpp|hxx|h\+\+|inl|inc|ipp|tpp|tcc|def|ih)$|(^|\/)ariane\.json$/i;
 const NOT_WALKED = /^(\.git|node_modules|\.svn|\.hg)$/;
 
 async function* walk(handle, path = "") {
@@ -450,7 +460,7 @@ async function openFolder(name, entries, handle = null) {
     paths.push([p, await sha1(whole)]);
   }
   if (!now()) return;
-  if (!paths.length) throw new Error("Ce dossier n'a aucun fichier C ou C++. TypeScript et JavaScript ne sont pas encore lus.");
+  if (!paths.length) throw new Error("Ce dossier n'a aucun fichier C, C++, TypeScript ou JavaScript.");
   const project = "disque:" + name, version = "disque " + short(await sha1(enc.encode(paths.map((x) => x.join("\0")).join("\n"))));
   if (!now()) return;
   source = { project, name, version, date: new Date().toISOString(), paths, list: async () => {}, files: async (list, one) => list.map((p) => { one(); return [p, bytes.get(p) || null]; }) };
@@ -559,7 +569,7 @@ async function empty(message = "", text = "") {
   }
   $("empty").replaceChildren(
     el("section", {}, el("h2", {}, "Ouvrir un dépôt GitHub"), form,
-      el("p", { id: "message", role: "alert", class: message ? "failed" : "" }, message || "Ariane lit le C et le C++. Elle prend les fichiers, les analyse dans ce navigateur, et n'envoie rien ailleurs."),
+      el("p", { id: "message", role: "alert", class: message ? "failed" : "" }, message || "Ariane lit le C, le C++, TypeScript et JavaScript. Elle prend les fichiers, les analyse dans ce navigateur, et n'envoie rien ailleurs."),
       el("details", {}, el("summary", {}, "Un dépôt privé"), el("p", {}, "Il faut un jeton GitHub limité à ce dépôt, avec le seul droit « Contents : read ». Il reste dans ce navigateur."), token)),
     list.length ? el("section", { id: "recents" }, el("h2", {}, "Récents"), el("ul", {}, ...list.map(row))) : "",
     examples.length ? el("section", { id: "ready" }, el("h2", {}, "Exemples"), el("ul", {}, ...examples.map(example))) : "",

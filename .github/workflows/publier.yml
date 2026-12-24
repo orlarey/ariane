@@ -46,6 +46,9 @@ jobs:
       - run: node tests/commands.mjs
       - run: node tests/notes.js
       - run: node tests/draw.js
+      - run: node reader/vendor.mjs --check
+      - run: tests/ci.sh browser
+      - run: tests/ci.sh typescript
 
   application:
     needs: public
@@ -55,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parties: ["scenario links settings", "progress", "zoom hostile disk private ready", "annotate review", "answers draw before"]
+        parties: ["scenario links settings", "progress", "zoom hostile disk private ready typescript", "annotate review", "answers draw before"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v7
@@ -72,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        projet: [ninja, tinyxml2]
+        projet: [ninja, tinyxml2, markpage]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v7

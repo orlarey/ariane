@@ -105,6 +105,8 @@ fs.mkdirSync(WORK, { recursive: true });
 let index = json(path.join(OUT, "index.json"), []), failures = 0;
 for (const p of json(option("--projects", path.join(WEB, "projets.json")))) {
   if (option("--only") && option("--only") !== p.repo) continue;
+  // The page reads TypeScript in a few seconds, and nothing is made in advance.
+  if (p.settings?.langage?.[0] === "typescript") { console.error(p.repo + ": read by the page"); continue; }
   console.error(p.repo + ", " + p.ref);
   const at = fs.mkdtempSync(path.join(WORK, "p-")), folder = path.join(at, "files");
   try {

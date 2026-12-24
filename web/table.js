@@ -259,7 +259,8 @@
       case 1: d = V[t].x ? { u: unitOf("variable globale", t), line: V[t].l }        // ariane-model/2: the class of its type
         : V[t].k === undefined ? null : { u: classUnit(V[t].k), line: C[V[t].k].l }; break;
       case 2: d = { u: classUnit(t), line: C[t].l }; break;
-      case 3: d = { u: t, line: F[t].l }; break;
+      // A module is entered at its first line of code: its text may begin with a comment.
+      case 3: d = { u: t, line: F[t].l + (F[t].m ? Math.max(0, split(t).lines.findIndex((ln) => ln.code && !ln.folded)) : 0) }; break;
       case 4: d = { u: classUnit(G[t].k), line: G[t].l }; break;
       case 5: d = { u: unitOf("typedef", t), line: T[t].l }; break;
       case 6: d = { u: unitOf("énumération", t), line: E[t].l }; break;

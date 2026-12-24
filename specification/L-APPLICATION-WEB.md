@@ -3,7 +3,7 @@ title: Ariane, application web
 subtitle: spécification v0, pour discussion, d'une adresse qu'on ouvre dans un navigateur pour explorer un projet C++, TypeScript ou JavaScript, pris sur GitHub ou sur le disque
 author: Yann Orlarey
 organization: EMERAUDE (GRAME/INRIA/INSA)
-date: 23 décembre 2026
+date: 24 décembre 2026
 document-style: note-a4
 language: fr
 ---
@@ -27,7 +27,7 @@ language: fr
   - **Les pas** — ce qu'un texte lance.
   - **Les points de départ** — une application web n'a pas de main.
   - **Ce qu'on ne sait pas résoudre** — montré comme tel.
-  - **Ce que cela donne** — mesuré sur trois applications.
+  - **Ce que cela donne** — mesuré sur quatre applications.
 - **Le modèle** — ce qui change dans le format.
 - **L'interface** — la table à cartes, et ce qui l'entoure.
 - **Les liens** — l'adresse suffit à retrouver la page.
@@ -126,7 +126,7 @@ Récents
 :   les projets déjà ouverts, avec la version vue. Un clic rouvre la table où on l'avait laissée ; un autre lien mène à la dernière version de la branche.
 
 Exemples
-:   quelques projets dont Ariane connaît les réglages, d'abord le compilateur Faust. Ce sont des liens comme les autres, vers un dépôt et une branche. Quand un modèle prêt existe, ils s'ouvrent sans attendre.
+:   quelques projets dont Ariane connaît les réglages : le compilateur Faust, markpage, faustcode, faustmodular et Ariane elle-même. Ce sont des liens comme les autres, vers un dépôt et une branche. Quand un modèle prêt existe, ils s'ouvrent sans attendre.
 
 GitHub
 :   un champ reçoit `propriétaire/dépôt`, ou l'adresse d'une page du dépôt, avec ou sans branche, commit ou dossier. La lecture demande à `api.github.com` le commit de la branche et la liste des fichiers, soit deux requêtes, puis les fichiers un à un à `raw.githubusercontent.com`, comme le fait `StoreReader` de faustmodular. Un dépôt privé demande un jeton limité à la lecture de ce dépôt.
@@ -150,7 +150,9 @@ else
 end
 ```
 
-Pendant la lecture, la page dit où elle en est : fichiers reçus, puis analyse. À la fin, l'en-tête dit combien de fichiers ont été lus et combien ont été écartés ; un clic en donne la liste et la raison.
+Pendant la lecture, la page dit où elle en est : fichiers reçus, puis analyse. **Réglages** dit ensuite combien de fichiers ont été analysés, et donne la liste de ceux qui sont écartés, faits par un outil, absents ou lus avec des erreurs. L'en-tête signale ceux qui n'ont pas pu être lus.
+
+Un projet est lu dans un seul langage : le C++ (et le C), ou TypeScript et JavaScript ensemble. C'est celui qui a le plus de fichiers, une fois écartés ceux qu'on ne lit pas. **Réglages** dit combien chacun en a, et permet de lire l'autre. Ariane elle-même a 25 fichiers JavaScript et un fichier C++ : elle est lue comme du JavaScript.
 
 ## Les réglages d'un projet
 
@@ -161,7 +163,8 @@ Un fichier `ariane.json`, à la racine du projet, est facultatif :
   "sources": ["src/", "packages/"],
   "ecarter": ["vendor/", "*.min.js"],
   "departs": ["src/main.ts"],
-  "infrastructure": ["src/util/"]
+  "infrastructure": ["src/util/"],
+  "langage": ["typescript"]
 }
 ```
 
@@ -169,13 +172,16 @@ Un fichier `ariane.json`, à la racine du projet, est facultatif :
 : Les dossiers lus. Par défaut, tout le projet.
 
 `ecarter`
-: Ce qu'on n'y lit pas. Par défaut : `node_modules/`, `vendor/`, `dist/`, `build/`, `*.min.js`, `*.d.ts`, et les tests (`*.test.*`, `*.spec.*`, `tests/`).
+: Ce qu'on n'y lit pas. Par défaut, en TypeScript et en JavaScript : les bibliothèques copiées (`vendor/`, `third_party/`), ce qui est construit (`dist/`, `build/`, `out/`, `coverage/`, `*.min.js`), les tests (`tests/`, `e2e/`, `bench/`, `*.test.*`, `*.spec.*`) et les exemples (`examples/`). `node_modules/` n'est jamais lu. Un fichier `*.d.ts` ne sert qu'à trouver les types. Un fichier fait par un outil est écarté quel que soit son nom : il finit par `sourceMappingURL`, ou il a une ligne de code de plus de 5 000 caractères.
 
 `departs`
 : Les points de départ, s'ils ne sont pas ceux de la règle ci-dessous.
 
 `definitions`
 : Pour le C++, les options de compilation du projet, par exemple `OCPP_BUILD`.
+
+`langage`
+: `c++` ou `typescript`, quand ce n'est pas celui qui a le plus de fichiers.
 
 `infrastructure`
 : Les chemins dont les fonctions ne sont pas des pas. Leur nom reste un lien.
@@ -312,7 +318,7 @@ Le lecteur n'utilise pas la mémoire partagée entre workers : elle demande des 
 
 Un modèle prêt est un projet déjà lu, publié avec l'application. Il évite l'attente : le modèle entier de Faust s'ouvre en moins d'une seconde, dans les trois navigateurs essayés. Le préparer prend 5 minutes sur quatre cœurs, dont 2 pour le juge des liens, qui n'y trouve aucun écart sur 278 184 noms. Il n'est jamais nécessaire : s'il manque, la page lit le projet.
 
-Le dépôt d'Ariane liste ces projets dans `web/projets.json`, avec leur branche et leurs réglages. `reader/ready.mjs` les parcourt, chaque nuit et à chaque commit de `main`, dans l'action GitHub qui publie le site. Pour chaque projet dont la branche a bougé, ou quand le lecteur, les règles qui font un modèle ou les réglages ont changé :
+Le dépôt d'Ariane liste ces projets dans `web/projets.json`, avec leur branche et leurs réglages. Seuls ceux du C++ sont préparés : un projet TypeScript est lu par la page en quelques secondes. `reader/ready.mjs` les parcourt, chaque nuit et à chaque commit de `main`, dans l'action GitHub qui publie le site. Pour chaque projet dont la branche a bougé, ou quand le lecteur, les règles qui font un modèle ou les réglages ont changé :
 
 1. il prend le commit avec git, sans rien exécuter du projet ;
 2. il le lit dans Node, avec le lecteur, les commandes devinées et les réglages de la page : le modèle est le même, octet pour octet ;
@@ -329,13 +335,13 @@ Les modèles sont dans le même site : `modeles/index.json` en donne la liste, e
 
 # Lire TypeScript et JavaScript
 
-L'analyseur est celui de TypeScript, version 6.0.3, écrit en JavaScript et copié dans `web/vendor/`. Il résout les noms des deux langages, avec les types quand ils sont écrits et ceux qu'il déduit. Il pèse 1,6 Mo compressé, et ses descriptions des bibliothèques standard 0,4 Mo. La page ne les charge que si le projet en a besoin, dans un *worker*, pour rester utilisable pendant l'analyse. La version 7 est un programme natif, distribué par système : elle ne s'exécute pas dans une page.
+L'analyseur est celui de TypeScript, version 6.0.3, écrit en JavaScript et copié dans `web/vendor/`. Il résout les noms des deux langages, avec les types quand ils sont écrits et ceux qu'il déduit. Il pèse 1,6 Mo compressé, et ses descriptions des bibliothèques standard 0,4 Mo. La page ne les charge que si le projet en a besoin, dans un *worker*, pour rester utilisable pendant l'analyse. `node reader/vendor.mjs --check` vérifie que la copie est celle du paquet publié. La version 7 est un programme natif, distribué par système : elle ne s'exécute pas dans une page.
 
-Le projet est lu sans ses bibliothèques installées : `node_modules` n'est pas dans le dépôt. Les paquets du projet lui-même (le champ `workspaces` de `package.json`) sont reliés à leurs sources, d'après le nom que donne leur `package.json`.
+Le projet est lu sans ses bibliothèques installées : `node_modules` n'est pas dans le dépôt. Les paquets du projet lui-même sont reliés à leurs sources, d'après le nom que donne leur `package.json`.
 
 ## Les entités
 
-Les entités de la spécification de référence restent les mêmes. Une seule s'ajoute, le module :
+Les entités de la spécification de référence restent les mêmes. Trois s'ajoutent, le module, la page et la propriété :
 
 ```adt
 Entite ::= Fonction(f)       (* un corps et un nom *)
@@ -344,7 +350,9 @@ Entite ::= Fonction(f)       (* un corps et un nom *)
          | Typedef(t)        (* type *)
          | Globale(v)        (* variable du module *)
          | Module(m)         (* un fichier, ou un script de page *)
+         | Page(h)           (* une page HTML *)
          | Champ(c, x)
+         | Propriete(o, x)   (* écrite dans un objet *)
          | Methode(c, g)     (* sans corps : interface, abstraite *)
          | Constante(t, k)
          | Locale(f, v)
@@ -353,19 +361,25 @@ Entite ::= Fonction(f)       (* un corps et un nom *)
 Elles se lisent ainsi dans TypeScript et JavaScript :
 
 Une fonction
-:   est une déclaration `function`, une méthode, un constructeur, un accesseur, ou la fonction donnée comme valeur à une variable, à une propriété ou à un champ de classe. Son nom est celui de la variable, de la propriété ou du champ.
+:   est une déclaration `function`, une méthode, un constructeur, un accesseur, ou la fonction donnée comme valeur à une variable, à une propriété ou à un champ de classe. Son nom est celui de la variable, de la propriété ou du champ. Ce qui n'a pas de nom à soi porte son mot-clé : `constructor`, `default`, `class`.
 
 Une fonction anonyme
-:   n'a pas de carte. `bouton.addEventListener("click", () => { … })` fait partie du texte qui l'écrit, et ses pas sont des pas de ce texte. Leur condition dit à quoi la fonction a été passée : « passée à `addEventListener` ». Il y en a beaucoup : 981 dans markpage, pour 1 808 fonctions nommées.
+:   n'a pas de carte. `bouton.addEventListener("click", () => { … })` fait partie du texte qui l'écrit, et ses pas sont des pas de ce texte. Leur condition dit à quoi la fonction a été passée : « passée à `addEventListener` ». Il y en a beaucoup : 1 216 dans markpage, pour 2 004 fonctions nommées.
 
 Un module
-:   est un fichier, ou un `<script>` écrit dans une page HTML. Son texte est ce qu'il exécute à son chargement. Les fonctions et les classes qu'il déclare y sont repliées sur leur première ligne.
+:   est un fichier, ou un `<script>` écrit dans une page HTML. Son texte est ce qu'il exécute à son chargement. Les fonctions et les classes qu'il déclare y sont repliées sur leur première ligne ; une ligne d'où le module lance quelque chose reste visible. Le commentaire en tête du fichier est celui de la carte, et n'est pas répété dans le texte.
+
+Une page
+:   est un fichier HTML. Ses pas sont ses scripts, dans l'ordre où le navigateur les exécute. Le code écrit dans un attribut, comme `onclick="…"`, n'est pas lu.
 
 Un nom importé
-:   désigne ce qui est exporté, et non la ligne `import`. On passe à travers les réexportations.
+:   désigne ce qui est exporté, et non la ligne `import`. On passe à travers les réexportations. Le nom du fichier, dans un `import` ou un `src`, mène au module.
 
 Une propriété
-:   d'un objet mène au champ de l'interface ou du type quand l'analyseur le trouve, sinon à la ligne de l'objet qui l'écrit.
+:   d'un objet mène au champ de l'interface ou du type quand l'analyseur le trouve, sinon à la ligne de l'objet qui l'écrit. Une propriété dont la valeur nomme une fonction, comme dans `{ fermer }`, est cette fonction.
+
+Un script ordinaire
+:   partage ses noms avec les autres scripts de ses pages. Un module, ou un script seul sur sa page, garde les siens. Deux pages qui ne se rencontrent pas ne mélangent donc pas leurs noms.
 
 La règle (Lien) ne change pas : tout nom résolu en une entité du projet est un lien vers sa définition, et aucun autre nom n'en est un.
 
@@ -417,7 +431,7 @@ n ∈ noms(T); \mathsf{appelé}(n); \mathsf{résout}(n) = Methode(c, g); \mathsf
 pas(T, f)
 ```
 
-Une fonction passée ou écrite comme valeur sera peut-être appelée ; le pas ne dit pas quand. C'est la règle déjà suivie pour le C++. Un module chargé par `import(…)` rend ses exports à celui qui le charge : quand l'analyseur ne sait pas lesquels sont utilisés, tous sont des pas de ce texte.
+Une fonction passée ou écrite comme valeur sera peut-être appelée ; le pas ne dit pas quand. C'est la règle déjà suivie pour le C++. Un module chargé par `import(…)` rend ses exports à celui qui le charge : quand l'analyseur ne sait pas lesquels sont utilisés, tous sont atteints, sans être des pas. En faire des pas aurait montré comme lancé ici ce qui ne l'est peut-être nulle part. Il en est de même des fonctions que `new C()` donne aux champs de C.
 
 Les deux dernières règles donnent plusieurs cibles. La page les montre comme un choix, ainsi qu'elle le fait pour un appel virtuel, et ne choisit pas à la place du lecteur.
 
@@ -425,19 +439,19 @@ Import calculé
 :   `` import(`./views/${nom}.js`) `` : les parties écrites du nom suffisent à dire quels fichiers du projet conviennent. Ce sont les candidats. Une partie après `?` est ignorée. Sans aucune partie écrite, il n'y a pas de candidat, et la page le dit.
 
 Méthode redéfinie
-:   une classe redéfinit les méthodes de celle qu'elle étend et des interfaces qu'elle déclare ; un objet littéral, celles du type que l'analyseur lui attend.
+:   une classe redéfinit les méthodes de celle qu'elle étend et des interfaces qu'elle déclare ; un objet littéral, celles du type que l'analyseur lui attend. Une redéfinition ne devient candidate que si son module est atteint : ce qui n'est jamais chargé ne peut pas être appelé.
 
 Un `import` ordinaire, qui apporte des noms, n'est pas un pas : ses noms sont des liens. Le module importé est quand même exécuté, et donc atteint.
 
 ## Les points de départ
 
-Une application web n'a pas de `main`. Elle part des scripts de ses pages, puis répond à ce que fait l'utilisateur. Ces réponses sont des fonctions passées à `addEventListener` ou à une autre fonction. Nommées, la règle (Appel) les atteint ; anonymes, elles font partie du texte qui les écrit. Il reste à trouver les premiers textes.
+Une application web n'a pas de `main`. Elle part des scripts de ses pages, puis répond à ce que fait l'utilisateur. Ces réponses sont des fonctions passées à `addEventListener` ou à une autre fonction. Nommées, la règle (Appel) les atteint ; anonymes, elles font partie du texte qui les écrit. Il reste à trouver les premiers textes : ce sont les pages.
 
 ::: definition [Points de départ]
-Les **points de départ** d'un projet sont, dans l'ordre : ceux de ses réglages, s'il en a ; sinon les scripts de ses pages HTML, écrits dans la page ou nommés par `src` ; sinon les modules qu'aucun autre module du projet n'importe. Pour le C++, c'est la fonction `main`, ou celles que nomment les réglages.
+Les **points de départ** d'un projet sont, dans l'ordre : ceux de ses réglages, s'il en a ; sinon ses pages HTML qui ont un script ; sinon les modules qu'aucun autre module du projet n'importe. Pour le C++, c'est la fonction `main`, ou celles que nomment les réglages.
 :::
 
-La dernière règle sert aux bibliothèques et aux programmes en ligne de commande. Elle donne peu de modules : 9 dans markpage, 5 dans faustmodular, 7 dans faustcode. Un seul point de départ ouvre sa carte aussitôt. Plusieurs forment une liste, où l'on choisit.
+La dernière règle sert aux bibliothèques et aux programmes en ligne de commande. Un seul point de départ ouvre sa carte aussitôt. Plusieurs forment une liste, où l'on choisit : les pages d'abord, puis les modules qu'aucun autre ne charge, avec le nombre de textes où chacun mène. markpage a ainsi 9 pages et 12 modules de cette sorte, faustmodular 2 et 13, faustcode 2 et 6. Le point choisi est écrit dans l'adresse.
 
 La **tranche** est, comme aujourd'hui, l'ensemble des fonctions atteintes depuis les points de départ en suivant les pas. Le modèle contient aussi les fonctions non atteintes, et la page peut en donner la liste : ce sont du code mort, ou des appels que l'analyse ne voit pas.
 
@@ -447,27 +461,30 @@ JavaScript n'écrit pas ses types. Un membre d'un objet dont l'analyseur ne conn
 
 La page ne propose pas de définition d'après le seul nom : `ouvrir` peut désigner dix méthodes. La recherche (/) les donne toutes, et le lecteur choisit.
 
+C'est aussi la limite de la tranche. Une méthode appelée seulement sur un objet sans type n'est pas atteinte, ni ce qu'elle appelle. Un objet posé sur `window` par un module et repris par un autre est dans ce cas. Le juge de la fermeture compte ces fonctions quand elles s'exécutent : 10 sur 545 dans faustcode, aucune dans Ariane.
+
 ## Ce que cela donne
 
-Un essai du 23 décembre 2026 applique ces règles à trois applications, bibliothèques copiées écartées, sans rien installer :
+Le lecteur construit a été mesuré le 24 décembre 2026 sur quatre applications, bibliothèques copiées écartées, sans rien installer :
 
 ```tsv
-mesure	markpage e26034a	faustmodular aae1cce	faustcode 0a74c0c
-langage	TypeScript	TypeScript	JavaScript
-fichiers et lignes	124 et 40 826	100 et 21 937	59 et 20 670
-fonctions nommées	1 808	1 413	989
-dont avec un commentaire de trois mots ou plus	985 (54 %)	671 (47 %)	537 (54 %)
-dont atteintes depuis les pages	1 736 (96 %)	1 328 (94 %)	870 (88 %)
-noms écrits	58 893	51 442	37 031
-dont liens dans le projet	46 480	40 663	27 439
-dont noms de bibliothèques connues	10 669	9 873	5 574
-dont non résolus	1 744 (3 %)	906 (2 %)	4 018 (11 %)
-temps de lecture dans Chromium	3,1 s	3,1 s	2,7 s
+mesure	markpage e26034a	faustmodular aae1cce	faustcode 0a74c0c	Ariane
+langage	TypeScript	TypeScript	JavaScript	JavaScript
+fichiers et lignes	142 et 44 688	121 et 24 982	60 et 20 872	26 et 8 564
+fonctions nommées	2 004	1 523	1 008	1 006
+dont avec un commentaire de trois mots ou plus	1 028 (51 %)	705 (46 %)	549 (54 %)	316 (31 %)
+dont atteintes depuis les pages	1 856 (93 %)	1 371 (90 %)	872 (87 %)	965 (96 %)
+noms écrits	68 729	57 002	37 791	40 507
+dont liens dans le projet	53 217	44 876	27 784	28 485
+dont noms de bibliothèques connues	12 745	10 460	5 885	4 143
+dont sans définition connue	2 767 (4 %)	1 666 (3 %)	4 122 (11 %)	7 879 (19 %)
+de l'adresse à la première carte, dans Chromium	4,0 s	4,0 s	3,2 s	3,5 s
+rouvert	0,2 s	0,2 s	0,2 s	0,2 s
 ```
 
-Le temps ne compte pas les 0,3 s de chargement de l'analyseur, ni la réception des fichiers depuis GitHub, qui n'a pas été mesurée. Il a été pris avant les dernières corrections de l'essai, qui ne changent pas l'ordre de grandeur.
+Le temps comprend le chargement de l'analyseur et la réception des fichiers, donnés par le juge sur la même machine. Le temps du réseau s'y ajoute, et n'a pas été mesuré. Presque tous les noms sans définition sont des membres d'objets sans type : 4 025 sur 4 122 dans faustcode, 7 700 sur 7 879 dans Ariane, dont le code n'écrit aucun type.
 
-Les règles viennent de cet essai. Sans les imports calculés, les fonctions écrites comme valeurs et les paquets du projet, on n'atteignait que 1 247 fonctions de markpage, et moins de la moitié de celles de faustcode. Dans faustcode, presque tous les noms non résolus (3 916 sur 4 018) sont des membres d'objets sans type.
+Les règles viennent d'un essai du 23 décembre. Sans les imports calculés, les fonctions écrites comme valeurs et les paquets du projet, on n'atteignait que 1 247 fonctions de markpage, et moins de la moitié de celles de faustcode.
 
 # Le modèle
 
@@ -475,16 +492,19 @@ Le format devient `ariane-model/4`. La page lit encore `ariane-model/3`. S'ajout
 
 ```tsv
 champ	ce qu'il dit
-langage	c++ ou typescript
+langage	typescript ; absent pour le C++
 projet et version	le dépôt, la branche, le commit et sa date, ou le nom du dossier
 departs	la liste des points de départ, au lieu d'un seul
-modules	les fichiers et les scripts de page, avec leur texte replié
-ecartes	les fichiers non lus, et pourquoi
+modules et pages	des textes comme ceux des fonctions, avec les lignes à replier
+propriétés	celles des objets : leur nom, le texte qui les écrit, leur ligne
+marques	où sont les commentaires et les textes littéraux de chaque fichier, que le JavaScript ne permet pas de reconnaître sans l'analyseur
 ```
+
+Les fichiers non lus, et pourquoi, sont dans le rapport de lecture, gardé à côté du modèle.
 
 Les empreintes d'une fonction, celle de son corps et celle de ses commentaires, n'y sont pas : la page les calcule depuis les textes du modèle ([RELIRE-LE-CODE](RELIRE-LE-CODE.md)).
 
-L'**identifiant** d'une entité ne contient jamais de numéro de ligne. En C++, c'est l'USR de clang, comme aujourd'hui. En TypeScript, c'est le chemin du fichier et le nom qualifié : `src/main.ts#ouvrir.fermer` pour la fonction `fermer` écrite dans `ouvrir`. Deux entités de même nom dans le même texte sont distinguées par leur rang.
+L'**identifiant** d'une entité ne contient jamais de numéro de ligne. En C++, c'est l'USR de clang, comme aujourd'hui. En TypeScript, c'est le chemin du fichier et le nom qualifié : `src/main.ts#ouvrir.fermer` pour la fonction `fermer` écrite dans `ouvrir`. Deux entités de même nom dans le même texte sont distinguées par leur rang (`~2`). Un module a le chemin de son fichier ; un script écrit dans une page, `index.html#script`.
 
 # L'interface
 
@@ -503,7 +523,7 @@ Marquer
 :   C et un chiffre annotent la carte au front, avec une note si l'on veut ; L ouvre la liste, N mène à la suivante. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) décrit ces annotations. Elles étendent les marques « il manque un commentaire » de l'ancienne page.
 
 La carte d'un module
-:   a le même aspect qu'une carte de fonction. Une ligne repliée porte le nom de ce qu'elle déclare, qui est un lien.
+:   a le même aspect qu'une carte de fonction. Une ligne repliée porte le nom de ce qu'elle déclare, qui est un lien, et dit combien de lignes elle cache. Un tirage au sort de fonctions prend aussi les modules qui lancent quelque chose à leur chargement ; il ne compte que leurs lignes visibles.
 
 L'ancienne page (le déroulé en rangs, et les phases de `-time`) va dans `maquettes/deroule/`, avec ses juges. Elle servira de nouveau à l'étape de l'exécution.
 
@@ -515,7 +535,7 @@ L'adresse de la page dit ce qui est ouvert :
 lien = adresse, [ "?", projet, [ "&ref=", version ], { reglage }, { "&at=", entite } ];
 projet = "repo=", proprietaire, "/", depot;
 version = commit | branche | etiquette;
-reglage = "&src=", dossier | "&not=", motif | "&from=", entite | "&def=", definition;
+reglage = "&src=", dossier | "&not=", motif | "&from=", entite | "&def=", definition | "&lang=", langage;
 entite = nom | identifiant;
 ```
 
@@ -525,6 +545,7 @@ Par exemple :
 ?repo=grame-cncm/faust&ref=06377aec30&at=compileOCPP
 ?repo=grame-cncm/faust&ref=06377aec30&at=generateCode&at=compileOCPP
 ?repo=ninja-build/ninja&ref=v1.12.1&def=USE_PPOLL
+?repo=orlarey/markpage&ref=e26034a&at=src/share-url.ts%23encodeShareContent
 ```
 
 Le premier ouvre le plus court chemin de `main` à `compileOCPP` ; le deuxième, deux cartes seulement.
@@ -533,7 +554,7 @@ La version
 :   Un lien écrit à la main peut l'omettre (la branche par défaut), ou nommer une branche ou une étiquette. À l'ouverture, la page la remplace dans l'adresse par le commit, réduit à ses dix premiers caractères ; GitHub accepte cette forme. Un lien copié montre donc la même chose dans un an.
 
 Les réglages
-:   Ils changent le résultat de l'analyse, et sont dans l'adresse quand ils ne sont pas ceux du projet : son `ariane.json` à ce commit, ou ceux qu'Ariane fournit pour lui. `src`, `not`, `from` et `def` sont les champs `sources`, `ecarter`, `departs` et `definitions`. Chacun, s'il est présent, remplace le champ entier ; vide, il l'annule. Le champ `infrastructure` ne change que la présentation, et n'y est pas.
+:   Ils changent le résultat de l'analyse, et sont dans l'adresse quand ils ne sont pas ceux du projet : son `ariane.json` à ce commit, ou ceux qu'Ariane fournit pour lui. `src`, `not`, `from`, `def` et `lang` sont les champs `sources`, `ecarter`, `departs`, `definitions` et `langage`. Chacun, s'il est présent, remplace le champ entier ; vide, il l'annule. Le champ `infrastructure` ne change que la présentation, et n'y est pas.
 
 La pile
 :   Les `at` successifs sont les cartes de la pile de devant, de la première à la dernière. Une entité y est écrite par son nom qualifié s'il n'en désigne qu'une ; sinon par son fichier et son nom, `src/a.cpp#main` ; sinon par son identifiant. Dans une adresse, `#` s'écrit `%23`. `from` nomme de même les points de départ.
@@ -658,7 +679,7 @@ Pour Faust, les réponses entières pèsent 38 Mo compressés, les morceaux 4,5 
 
 Il n'y a pas de commit de départ à choisir. Une unité est cherchée par ses empreintes, et non par sa parenté : revenir à une version ancienne, changer de branche, ou lire sur le disque ce qu'on a déjà lu sur GitHub réutilise tout ce qui est commun. Comme GitHub donne le condensé de chaque fichier avec la liste des fichiers, la page sait ce qui a changé avant de rien télécharger.
 
-TypeScript n'a pas besoin de tout cela : les projets mesurés se relisent en trois secondes.
+TypeScript n'a pas besoin de tout cela : les projets mesurés se relisent en quatre secondes.
 
 # La sûreté
 
@@ -677,7 +698,7 @@ La page autonome, avec un modèle inclus, reste possible : c'est le moyen d'envo
 
 Avec un compte gratuit, GitHub Pages demande un dépôt public. **Décidé le 23 décembre 2026** : le dépôt d'Ariane devient public quand l'application est utilisable, c'est-à-dire à la fin de l'étape 1. **Fait le 24 décembre 2026**, par Yann Orlarey, qui a aussi choisi « GitHub Actions » comme source dans les réglages de Pages, après trois vérifications :
 
-- **La licence.** Ariane est sous AGPL 3 ou suivante, comme markpage : le fichier `LICENSE` le dit, et l'aide et la page vide mènent à la licence et au code source. **Fait** (24 décembre 2026). Celle de TypeScript (Apache 2.0) ira à côté de sa copie, à l'étape 2. Celles de clang et des en-têtes fournis avec le lecteur C++ sont dans `web/cxx/licences/` : les en-têtes de la bibliothèque standard sont sous GPL et LGPL, redistribués tels quels avec leurs notices (`web/cxx/PROVENANCE.md`). **Fait.**
+- **La licence.** Ariane est sous AGPL 3 ou suivante, comme markpage : le fichier `LICENSE` le dit, et l'aide et la page vide mènent à la licence et au code source. **Fait** (24 décembre 2026). Celle de TypeScript (Apache 2.0) est à côté de sa copie, dans `web/vendor/licences/`. Celles de clang et des en-têtes fournis avec le lecteur C++ sont dans `web/cxx/licences/` : les en-têtes de la bibliothèque standard sont sous GPL et LGPL, redistribués tels quels avec leurs notices (`web/cxx/PROVENANCE.md`). **Fait.**
 - **Les renvois.** La spécification de référence renvoyait à des notes d'un dépôt privé : un lecteur extérieur n'y aurait rien trouvé. Ce qui est nécessaire est repris dans le texte. **Fait.**
 - **L'historique.** Il devient public en entier. Relevé le 23 décembre 2026 : ni jeton, ni mot de passe, ni fichier de source ou modèle de Faust ; une adresse personnelle dans l'auteur d'un commit, la même que dans l'historique public de faustcode et de faustmodular.
 
@@ -691,9 +712,10 @@ les bibliothèques absentes	tests/test_reader.py : dans un fichier dont le premi
 la relecture partielle	tests/test_reader.py, et reader/read.mjs --keep sur un vrai projet : entre deux commits de Faust, l'index fait des réponses gardées et des unités relues est égal, fait pour fait, à celui d'une lecture complète ; de même après une option cochée, un en-tête ajouté qui en cache un autre, un fichier retiré
 les commandes devinées	tests/guessed.py : comparées à celles de CMake sur les mêmes projets, aucune unité oubliée, et moins de 1 % des noms perdus sans aucun réglage
 la lecture dans la page	tests/reader.js : dans Chromium, sous la politique de contenu de l'application, aucune unité perdue et aucune requête ailleurs
-les liens de TypeScript	pour chaque identificateur de chaque fichier, le service de langage de TypeScript (celui des éditeurs, « aller à la définition ») donne la même définition que le modèle ; l'écart est nul
-les entités et les pas	un petit projet dont tous les faits sont connus : chaque règle y a un cas, et chaque cas ambigu ses candidats
-la fermeture	faustcode est exécuté dans Chromium avec la mesure de couverture ; toute fonction exécutée du projet est dans la tranche, et chaque exception est comptée et expliquée
+les liens de TypeScript	tests/liens-ts.mjs : pour chaque identificateur de chaque fichier, le service de langage de TypeScript (celui des éditeurs, « aller à la définition ») donne la même définition que l'index ; l'écart est nul sur les quatre applications, soit 204 029 identificateurs. Les différences admises (un relais, une bibliothèque absente, une étiquette de boucle…) sont décrites en tête du juge, et comptées
+les entités et les pas	tests/ts.mjs : un petit projet (tests/projet-ts) dont tous les faits, relus un par un, sont dans tests/projet-ts.txt ; chaque règle y a un cas, et chaque cas ambigu ses candidats
+la fermeture	tests/couverture.mjs : faustcode, puis Ariane, s'exécutent dans Chromium, utilisés au hasard, et le moteur dit quelles fonctions ont tourné. Dans faustcode, 545 en 200 gestes : 510 sont dans la tranche, 25 ne sont appelées que par une bibliothèque écartée (vérifié en la lisant aussi), 10 le sont sur un objet sans type. Dans Ariane, de 415 à 467 selon le passage, toutes dans la tranche. Les workers ne sont pas mesurés
+le choix du langage et des départs	tests/app.js typescript : les pages d'abord ; le modèle est celui de l'outil ; un projet de deux langages ; le même depuis le disque ; un projet hostile
 une seule lecture	tests/app.js disk : les mêmes fichiers, lus depuis GitHub et depuis le disque, donnent le même modèle
 le scénario	tests/app.js scenario : l'adresse nue montre la page vide ; une branche devient un commit dans l'adresse ; Ouvrir laisse la table en place ; la page rechargée est la même, le stockage gardé ou effacé
 les liens partagés	tests/app.js links : pour chaque entité, et pour des piles tirées au hasard, le lien fabriqué puis ouvert dans un navigateur neuf donne la même pile
@@ -704,11 +726,11 @@ le texte hostile	tests/app.js hostile : un projet dont les noms, les commentaire
 le modèle calculé dans la page	tests/model.py : pour chaque fonction de Faust, ninja et tinyxml2, le même texte, les mêmes pas et les mêmes noms que codemodel.py
 la lecture à mesure	tests/app.js progress : qui se promène pendant la lecture garde sa table ; la première carte vient tôt
 les réglages	tests/app.js settings : ceux d'ariane.json, ceux de la page, une option qui ne fait relire que ce qu'elle touche
-les annotations	tests/notes.js, tests/prints.py, tests/app.js annotate, review et before : voir RELIRE-LE-CODE
+les annotations	tests/notes.js, tests/prints.py, tests/app.js annotate, review et before : voir RELIRE-LE-CODE ; tests/prints-ts.mjs : en TypeScript, les lexèmes sont ceux de l'analyseur, et les empreintes de la page en découlent, sur les quatre applications
 le dépôt privé et les refus	tests/app.js private : un jeton demandé, la limite de GitHub, un fichier coupé
-la table	tests/pile.js, sans aucun nom de Faust, sur quatre modèles : Faust, ninja, tinyxml2, markpage (à l'étape 2)
+la table	tests/pile.js, sans aucun nom de Faust, sur trois modèles de C++ (Faust, ninja, tinyxml2) et trois de TypeScript et JavaScript (markpage, faustmodular, faustcode). Sur Ariane, seulement la recherche et les cartes voisines : une de ses fonctions a plus de 3 000 lignes, et le parcours de toutes ses touches ne finit pas
 les modèles prêts	tests/app.js ready : le modèle de l'outil est celui de la page, octet pour octet ; il s'ouvre sans une requête à GitHub ; absent ou abîmé, le projet est lu. tests/test_ready.py : ce qui est fait n'est pas refait, les derniers sont gardés, un projet qui échoue n'arrête pas les autres
-la rapidité	le modèle prêt de Faust s'affiche en moins de 3 s ; en lisant Faust dans la page, la première carte s'ouvre en moins de 15 s ; markpage est lu en moins de 10 s, réception comprise
+la rapidité	le modèle prêt de Faust s'affiche en moins de 3 s ; en lisant Faust dans la page, la première carte s'ouvre en moins de 15 s ; markpage est lu en moins de 10 s, réception comprise (4,0 s, sans le réseau)
 ```
 
 Les juges actuels restent, dont celui des liens en C++.
@@ -744,10 +766,10 @@ C'est fini quand, sur un ordinateur qui n'a rien d'installé, on ouvre l'adresse
 
 ## Étape 2 — TypeScript et JavaScript
 
-- L'analyse dans un worker, avec les règles de cette spécification.
-- Les juges des liens et de la fermeture.
+- L'analyse dans un worker, avec les règles de cette spécification. **Construite** (24 décembre 2026).
+- Les juges des liens et de la fermeture. **Faits.** Celui de la fermeture a d'abord trouvé 35 fonctions exécutées hors de la tranche, toutes expliquées depuis ; celui de la table, un module qui s'ouvrait sur une ligne masquée, et celui des empreintes, un texte replié mal coupé. Les deux sont corrigés.
 
-C'est fini quand markpage, faustcode, faustmodular et Ariane elle-même s'ouvrent par leur nom, et que les juges passent sur les quatre.
+C'est fini quand markpage, faustcode, faustmodular et Ariane elle-même s'ouvrent par leur nom, et que les juges passent sur les quatre. Les juges passent, sauf pour la table sur Ariane, jugée en partie. L'ouverture par leur nom, depuis GitHub, reste à essayer sur le site publié.
 
 ## Étape 3 — Depuis ma dernière visite
 
@@ -762,10 +784,10 @@ L'exécution et les options, étapes 3 et 6 du plan de la spécification de réf
 
 - **Modifier le code.** Ariane lit ; un éditeur écrit.
 - **Les autres langages** (Rust, Python, Faust). Le modèle n'en exclut aucun, mais chacun demande un analyseur qui résout les noms et tient dans la page. Un analyseur de syntaxe seul ne suffit pas : il faudrait deviner.
-- **Les fichiers `.vue` et `.svelte`**, le CSS, et le HTML hors de ses scripts.
+- **Les fichiers `.vue` et `.svelte`**, le CSS, et le HTML hors de ses scripts, attributs `onclick` compris.
 - **Le travail à plusieurs** : partager ses annotations passe par une sauvegarde.
 - **Le téléphone** : la page s'y ouvre, mais la table demande un clavier et de la place.
-- **Les très gros projets.** Rien n'a été mesuré au-delà de Faust (272 unités C++) et de markpage (124 fichiers TypeScript).
+- **Les très gros projets.** Rien n'a été mesuré au-delà de Faust (272 unités C++) et de markpage (142 fichiers TypeScript).
 
 # Les décisions à prendre
 

@@ -99,6 +99,7 @@ L'**empreinte du corps** h(f) est le condensé des lexèmes du texte de f, comme
 - Le nom de f est ôté pour qu'un simple renommage laisse h inchangé.
 - Un commentaire réécrit au milieu du corps change c. C'est nécessaire : une remarque peut porter sur lui.
 - La fin d'une directive (`#if`, `#define`) est un lexème : la déplacer change le sens du texte.
+- En TypeScript et en JavaScript, un texte seul ne dit pas toujours où commence un commentaire ou une expression régulière. Les lexèmes sont donc ceux de l'analyseur, dont le modèle garde les marques. Les lignes repliées d'un module n'y sont pas : elles sont le texte d'une autre carte.
 
 Les deux empreintes se calculent dans la page, depuis les textes du modèle : un modèle déjà gardé, ou préparé d'avance, n'a pas à les contenir. Chacune a 53 bits. Sur les 8 002 corps différents de Faust, la probabilité que deux aient la même par accident est de l'ordre de 4·10⁻⁹. Les calculer pour toutes les entités de Faust (9 336 textes) prend 0,4 s ; la page ne le fait que pour les cartes annotées, sauf quand une entité a disparu.
 
@@ -353,7 +354,7 @@ On ne choisit pas au hasard quand on choisit soi-même : on va vers ce qu'on con
 ## La population
 
 ::: definition [Population]
-La **population** d'une page est l'ensemble des fonctions atteintes depuis ses points de départ, hors infrastructure, dans la version ouverte, avec ses réglages.
+La **population** d'une page est l'ensemble des fonctions atteintes depuis ses points de départ, hors infrastructure, dans la version ouverte, avec ses réglages. En TypeScript et en JavaScript, un module qui lance quelque chose à son chargement en fait partie, avec ses seules lignes visibles.
 :::
 
 Pour Faust depuis `main`, ce sont 4 494 fonctions et 77 506 lignes de code. En partant de `compileOCPP`, 3 100 fonctions et 46 729 lignes. Une ligne de code porte autre chose que des blancs et du commentaire. Un tirage n'est possible que quand tout le projet est lu : avant, la population n'est pas connue.

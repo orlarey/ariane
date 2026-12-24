@@ -26,8 +26,12 @@ du haut de ses phases jusqu'aux lignes de ses fonctions. La spécification de r�
   et `tests/reader.py` ne doit trouver aucune différence. Le `.wasm` pèse 7,5 Mo dans l'historique à
   chaque version : ne le committer qu'une fois les juges passés. De même le modèle : `web/cxx/model.js`
   et `extract/codemodel.py` changent ensemble, et `tests/model.py` ne doit trouver aucune différence.
-- **Un modèle préparé d'avance est celui de la page** : ce qui décide de la lecture d'un projet est dans `web/settings.js` et
-  `web/cxx/start.js`, que `web/project.js` et `reader/ready.mjs` partagent. Aucun modèle n'entre dans l'historique
+- **Le lecteur TypeScript et JavaScript** (`web/ts/`) donne un index de la même forme, que `web/cxx/model.js` lit aussi. Une règle qui
+  change y change les faits du petit projet : `node tests/ts.mjs --write`, puis relire la différence dans `tests/projet-ts.txt`.
+  `tests/liens-ts.mjs` doit donner un écart nul, et `tests/couverture.mjs` aucune fonction hors du modèle. L'analyseur
+  (`web/vendor/`) n'est pas modifié : `node reader/vendor.mjs` le copie, `--check` le vérifie. Il pèse 2 Mo dans l'historique à chaque version.
+- **Un modèle préparé d'avance est celui de la page** : ce qui décide de la lecture d'un projet est dans `web/settings.js`, `web/language.js`,
+  `web/cxx/start.js` et `web/ts/start.js`, que `web/project.js` et `reader/ready.mjs` partagent. Aucun modèle n'entre dans l'historique
   (`web/modeles/` reste vide).
 - **Ce qui change le résultat est dans l'adresse** (projet, commit, réglages, pile) ; ce qui appartient au
   lecteur (zoom, plein écran, annotations, autres piles) n'y est pas.
@@ -58,14 +62,20 @@ python3 extract/codemodel.py --index <index.json> --root <faust> --entry compile
 python3 tests/prints.py /tmp/ocpp.json
 python3 tests/draw.py /tmp/ocpp.json
 node tests/pile.js /tmp/pile.html
+node tests/ts.mjs
+node tests/page-ts.mjs <markpage> /tmp/markpage.json /tmp/markpage.html
+node tests/pile.js /tmp/markpage.html
 ```
+
+Quand `web/ts/` a changé, sur markpage, faustcode, faustmodular et Ariane : `tests/liens-ts.mjs`, `tests/prints-ts.mjs`, et
+`tests/couverture.mjs` sur faustcode (`webapp/index.html`) et sur Ariane (`web/index.html --give "#file=<modele.json>"`).
 
 Quand `web/table.js`, `web/app.js`, `web/project.js` ou une feuille de style a changé, passer aussi les parties concernées avec
 `BROWSER=firefox` et `BROWSER=webkit` (voir `web/README.md`).
 
 `tests/navigation.js` ne sert que si l'ancienne page ou `extract/timetree.py` a changé ; `tests/app.js` et
-`tests/pile.js`, que si `web/` ou le modèle a changé. `tests/pile.js` passe aussi sur ninja et tinyxml2, qui
-ont montré des défauts que Faust cachait. Ses parties (`SCENES=search`, `beside`, `notes`, `draw`, `others`, `0`) et
+`tests/pile.js`, que si `web/` ou le modèle a changé. `tests/pile.js` passe aussi sur ninja, tinyxml2 et markpage, qui
+ont montré des défauts que Faust cachait. Ses parties (`SCENES=search`, `beside`, `notes`, `draw`, `table`, `names`, `keys`, `0`) et
 celles de `tests/app.js` se lancent en même temps, trois ou quatre à la fois ; mais `progress` occupe tous les
 cœurs : pas deux à la fois.
 

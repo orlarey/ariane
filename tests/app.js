@@ -1,7 +1,7 @@
 // Judge of the application (web/), in Chromium, against the specification L-APPLICATION-WEB.md.
 //
 //   node tests/app.js [PART...]                all the parts, or those named
-//   node tests/app.js reading FOLDER repo ref  the reading of a real project, timed
+//   node tests/app.js reading FOLDER repo ref [&from=…]  the reading of a real project, timed
 //
 // GitHub is played by this file: the network is closed, every request is noted, and any that goes
 // elsewhere than to the site, to api.github.com and to raw.githubusercontent.com is a failure.
@@ -16,6 +16,8 @@
 //   zoom       at 50, 100 and 200 %, a card follows the pointer and a link opens where it is clicked; the
 //              keys; full screen
 //   hostile    a project whose files, names, comments and settings hold HTML and scripts: shown as written
+//   typescript a project of pages and modules: where to start, the model of the tool, its settings; a project of two
+//              languages; the same from the disk; one that holds HTML and scripts
 //   disk       the same files from GitHub and from the disk: the same model; a model in a file
 //   annotate   C and a digit: two keys, and nothing moves; a French keyboard; notes, lines, the bar; kept, and
 //              no request
@@ -133,6 +135,12 @@ const HOSTILE = {
   "src/main.cpp": `// ${EVIL} is a comment, with enough words\nint evil();\nstruct T { int f; /* ${EVIL} */ };\nconst char* text = "${EVIL}";\n#define M "${EVIL}"\nint main() {\n  T t; t.f = 1;  // ${EVIL}\n  const char* s = "${EVIL}"; (void)s; (void)text; (void)M;\n  return evil() + t.f;\n}\n`,
   "ariane.json": JSON.stringify({ definitions: [EVIL.replace(/\s/g, "")], infrastructure: [EVIL] }),
 };
+const HOSTILE_WEB = {
+  ["src/" + EVIL.replace(/\//g, "") + ".ts"]: `// ${EVIL}\nexport function evil() { return 0; }\n`,
+  "index.html": `<!-- ${EVIL} -->\n<script>\n// ${EVIL.replace(/\//g, "")}\nconst x = "${EVIL.replace(/\//g, "").replace(/"/g, "")}";\n</script>\n<script type="module" src="src/main.js"></script>\n`,
+  "src/main.js": `// ${EVIL} is a comment, with enough words\nimport { evil } from ${JSON.stringify("./" + EVIL.replace(/\//g, "") + ".ts")};\nimport ${JSON.stringify("./" + EVIL + ".js")};\nconst text = \`${EVIL}\`, o = { ${JSON.stringify(EVIL)}: evil, f: (x = "${EVIL}") => evil() };\nclass T { ${JSON.stringify(EVIL)}() { return evil(); } }\no.f(text); new T()[${JSON.stringify(EVIL)}](); o[${JSON.stringify(EVIL)}]();\nimport(location.hash + "${EVIL}");\n`,
+  "ariane.json": JSON.stringify({ infrastructure: [EVIL] }),
+};
 const SHA = (c) => c.repeat(40).slice(0, 40);
 const REPOS = {
   "some/small": repository(SMALL, SHA("12ab34"), ["trunk", "v1.0", "a/branch"], { later: repository(NEXT, SHA("34cd56"), ["next"]) }),
@@ -143,7 +151,10 @@ const REPOS = {
   "some/many": repository(MANY, SHA("4d616e79004d616e7900"), ["trunk"], { later: repository({ ...MANY, "src/main.cpp": MANY["src/main.cpp"].replace("f0(1)", "f0(2)") }, SHA("4d616e7901"), ["next"]) }),
   "some/broken": repository({ ...SMALL, "ariane.json": JSON.stringify({ sources: "src" }) }, SHA("bad0ba"), ["trunk"]),
   "some/hostile": repository(HOSTILE, SHA("6e6f70"), ["trunk"]),
-  "some/scripts": repository({ "a.py": "print(1)", "b.ts": "let x = 1;" }, SHA("abcd12"), ["trunk"]),
+  "some/scripts": repository({ "a.py": "print(1)", "b.txt": "let x = 1;" }, SHA("abcd12"), ["trunk"]),
+  "some/web": repository(Object.fromEntries(inFolder(path.join(__dirname, "projet-ts")).map((f) => [f, fs.readFileSync(path.join(__dirname, "projet-ts", f))])), SHA("7e57ab"), ["trunk"]),
+  "some/mixed": repository({ ...SMALL, "web/a.js": 'import { two } from "./b.js";\n// The start.\nfunction start() { return two(); }\nstart();\n', "web/b.js": "export const two = () => 2;\n" }, SHA("3a3a3a"), ["trunk"]),
+  "some/hostile-web": repository(HOSTILE_WEB, SHA("6e6f71"), ["trunk"]),
   "some/private": repository(SMALL, SHA("feed12"), ["trunk"], { token: "secret-token" }),
   "some/limited": repository(SMALL, SHA("1111aa"), ["trunk"], { limited: true }),
   "some/cut": repository(SMALL, SHA("2222bb"), ["trunk"], { cuts: 2 }),
@@ -216,7 +227,27 @@ const chooseFolder = (p, dir) => (BROWSER === "chromium" ? p.setInputFiles("#fol
 }, [path.basename(dir), inFolder(dir).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")])]));
 // What the browser keeps, erased, as Safari does after a while.
 const erase = (p) => p.evaluate(async () => { localStorage.clear(); for (const d of await indexedDB.databases()) await new Promise((ok) => { const r = indexedDB.deleteDatabase(d.name); r.onsuccess = r.onerror = r.onblocked = ok; }); });
-const model = (p) => p.evaluate(async () => { const s = await import("./store.js"); let m = null; await s.each("models", (k, r) => { m = r; }); return m && s.unpack(m.gz); });
+// The model kept, once it is: the page shows it a little before.
+const model = (p) => p.evaluate(async () => {
+  const s = await import("./store.js");
+  let m = null;
+  for (let i = 0; i < 100 && !m; i++) { await s.each("models", (k, r) => { m = r; }); if (!m) await new Promise((ok) => setTimeout(ok, 100)); }
+  return m && s.unpack(m.gz);
+});
+// The model that the tool makes of a project of TypeScript, in Node (page-ts.mjs).
+async function inTool(repo, settings) {
+  const files = new Map([...REPOS[repo].files].map(([p, f]) => [p, new Uint8Array(f.b)])), at = (f) => import(path.join(WEB, f));
+  const [{ default: ts }, { read }, { model: make }, start, { libs }] = [await at("vendor/typescript.js"), await at("ts/read.js"), await at("cxx/model.js"), await at("ts/start.js"), await import(path.join(__dirname, "projet.mjs"))];
+  const { index } = read(ts, libs, files, settings);
+  return JSON.parse(JSON.stringify(make(index, files, { entries: start.resolve(settings.departs, index), infrastructure: [], whole: true, source: {} })));
+}
+// The first place where two models are not the same, for the one who reads the failure.
+const differs = (a, b, at = "") => {
+  if (JSON.stringify(a) === JSON.stringify(b)) return "";
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return " " + at + ": " + JSON.stringify(a)?.slice(0, 80) + " / " + JSON.stringify(b)?.slice(0, 80);
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differs(a[k], b[k], at + "/" + k); if (d) return d; }
+  return "";
+};
 const random = (seed) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 
 const PARTS = {
@@ -563,6 +594,87 @@ const PARTS = {
     }
   },
 
+  async typescript({ check, fresh, open, read, rest, stack, seen, url }) {
+    // A project of two pages: they are offered, with what no other module loads; the model is the one of the tool.
+    const ctx = await fresh(), p = await open("?repo=some/web", ctx);
+    await p.waitForSelector('#dialog[data-name="choose"] li', { timeout: 60000 });
+    const among = await p.evaluate(() => [...document.querySelectorAll("#dialog li b")].map((b) => b.textContent));
+    check(among[0] === "index.html" && among[1] === "other.html" && among.length === 2 && (await p.textContent("#dialog")).includes("plusieurs pages"), "where to start: the pages (" + among + ")");
+    check(!seen.some((x) => /vendor|\.test\./.test(x.path)), "what is set aside is not asked for");
+    await p.click("#dialog li");
+    await read(p);
+    await rest(p);
+    check(p.url().endsWith("&from=index.html&at=index.html") && (await stack(p)).join() === "index.html", "the page that was chosen, in the address (" + p.url() + ")");
+    const made = await model(p), tool = await inTool("some/web", { departs: ["index.html"] });
+    const plain = ({ source: { language, functions, modules, pages, lines }, ...m }) => ({ ...m, said: { language, functions, modules, pages, lines } });
+    check(!differs(plain(made), plain(tool)) && made.source.language === "typescript", "the model is the one that the tool makes" + differs(plain(made), plain(tool)));
+    // From the page to a function, by the keys; the link opens the same pile elsewhere.
+    for (const name of ["/src/main.ts", "openView", "report"]) { await p.click(`#pile .card.top a:has-text(${JSON.stringify(name)})`); await rest(p); }
+    const pile = await stack(p);
+    check(pile.length > 2 && pile[0] === "index.html" && /report$/.test(pile.at(-1)), "a way into the project (" + pile + ")");
+    const q = await open(p.url().slice(url.length));
+    await read(q);
+    await rest(q);
+    check((await stack(q)).join() === pile.join() && q.url() === p.url(), "the pile of the link, in a new browser (" + (await stack(q)) + ")");
+    // Again: without the network, nor the parser.
+    const n = seen.length, asked = [];
+    p.on("request", (r) => asked.push(r.url()));
+    await p.reload();
+    await p.waitForFunction(() => window.table);
+    check(seen.length === n && !asked.some((u) => /typescript/.test(u)), "loaded again: kept (" + asked.filter((u) => /typescript/.test(u)) + ")");
+    // The settings of this language, and what was not read.
+    await p.click("#settings");
+    const says = await p.textContent("#dialog");
+    check(/fichiers analysés/.test(says) && /fichiers? écartés?/.test(says) && !/Options du projet|en-têtes/.test(says), "the settings: what was read, set aside, and nothing of C++ (" + says.slice(0, 300) + ")");
+    check((await p.inputValue('#dialog [aria-label="departs"]')) === "index.html" && (await p.inputValue("#dialog select")) === "typescript", "the start and the language are there");
+    await p.fill('#dialog [aria-label="departs"]', "src/main.ts\nno/where.ts");
+    await p.click("#dialog button.main");
+    await read(p);
+    await rest(p);
+    check((await p.evaluate(() => window.table.nameOf(0))) !== "" && p.url().includes("&from=src/main.ts&from=no/where.ts"), "another start (" + p.url() + ")");
+    const nowhere = await open("?repo=some/web&from=no/where.ts");
+    await nowhere.waitForSelector('#dialog[data-name="choose"] li', { timeout: 60000 });
+    check((await nowhere.textContent("#dialog")).includes("« no/where.ts »"), "a start that is not there is said");
+    // Two languages: the one that has more files, unless the settings say it.
+    const m = await open("?repo=some/mixed");
+    await read(m);
+    await rest(m);
+    check((await stack(m)).join() === "main" && (await m.evaluate(() => window.table.model().language === "c++")), "a project of two languages is read in the first (" + (await stack(m)) + ", " + (await m.evaluate(() => window.table.model().language)) + ")");
+    await m.click("#settings");
+    check((await m.evaluate(() => [...document.querySelectorAll("#dialog select option")].map((o) => o.textContent).join())) === "C et C++, 4 fichiers,TypeScript et JavaScript, 2 fichiers".replace("4", String(Object.keys(SMALL).filter((f) => /\.(cpp|hh)$/.test(f)).length)), "the settings say how many files each has (" + (await m.evaluate(() => [...document.querySelectorAll("#dialog select option")].map((o) => o.textContent).join())) + ")");
+    await m.selectOption("#dialog select", "typescript");
+    await m.click("#dialog button.main");
+    await read(m);
+    await rest(m);
+    check((await stack(m)).join() === "web/a.js" && m.url().includes("&lang=typescript"), "the other one, when it is asked for (" + (await stack(m)) + ", " + m.url() + ")");
+    const bad = await open("?repo=some/mixed&lang=cobol");
+    await bad.waitForSelector("#message.failed");
+    check((await bad.textContent("#message")).includes("« cobol »"), "a language that is not read: said");
+    // A folder of the disk.
+    const d = await open("");
+    await d.waitForSelector("#repo");
+    await chooseFolder(d, path.join(__dirname, "projet-ts"));
+    await d.waitForSelector('#dialog[data-name="choose"] li', { timeout: 60000 });
+    await d.click("#dialog li");
+    await read(d);
+    check(!differs(plain(await model(d)), plain(made)), "the same files from the disk: the same model");
+    // A project that holds HTML everywhere.
+    const h = await open("?repo=some/hostile-web"), count = () => h.evaluate(() => [document.querySelectorAll("img, iframe, object").length, document.scripts.length].join());
+    await read(h);
+    const before = await count(), names = await h.evaluate(() => window.table.findable().length);
+    check(names >= 6, "its texts are there (" + names + ")");
+    for (let i = 0; i < names; i++) await h.evaluate((i) => window.table.goTo(i), i);
+    await h.keyboard.press("b");
+    await h.keyboard.press("/");
+    await h.keyboard.type("img");
+    await rest(h);
+    check((await h.textContent("body")).includes(EVIL.replace(/\//g, "") + ".ts"), "its names are shown as written");
+    await h.keyboard.press("Escape");
+    await h.click("#settings");
+    check((await h.textContent("#dialog")).includes("onerror"), "and what it lacks, in the settings");
+    await h.keyboard.press("Escape");
+    check((await count()) === before && before === "0,5" && !(await h.evaluate(() => window.hacked)), "no element made of it, nothing run (" + (await count()) + ")");
+  },
   async disk({ check, fresh, open, read, stack, url }) {
     const p = await open("?repo=some/small");
     await read(p);
@@ -716,7 +828,7 @@ const PARTS = {
       check(ok, "a card of " + name);
     };
     const digit = async (q, ...d) => { for (const x of d) { await q.keyboard.press("c"); await q.keyboard.press("Digit" + x); } };
-    const line = async (q, i) => { const r = await q.locator("#pile .card.top .ln .no").nth(i).boundingBox(); await q.mouse.click(r.x + 10, r.y + 5); };
+    const line = async (q, i) => { let r = null; for (let k = 0; k < 20 && !r; k++) { r = await q.locator("#pile .card.top .ln .no").nth(i).boundingBox(); if (!r) await q.waitForTimeout(100); } await q.mouse.click(r.x + 10, r.y + 5); };
     await show(p, "run"); await digit(p, 1, 2, 3, 4);                                              // its comment will change, and nothing else
     await show(p, "helper"); await digit(p, 1, 2, 3, 5);                                           // its body
     await show(p, "Square::area"); await digit(p, 1, 2, 3, 4);                                     // its spaces
@@ -756,7 +868,7 @@ const PARTS = {
     check(walk.join() === [...order.slice(1), order[0]].join(), "N goes from one to the next, in the order of the list (" + walk + ")");
     for (let i = 0; i < 2; i++) await q.keyboard.press("Shift+N");
     check((await stack(q)).at(-1) === order.at(-1), "Shift N goes back, round to the last");
-    await q.waitForTimeout(900);
+    await q.waitForSelector("#said:not([hidden])", { timeout: 5000 }).catch(() => {});
     check((await q.isVisible("#said")) && /désaccord/.test(await q.textContent("#said")), "what it says is shown beside it");
     if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/n.png" });
     // At the line quoted, where it is now.
@@ -1292,11 +1404,11 @@ const PARTS = {
   const [server, url] = await serve(), browser = await launch();
   const args = process.argv.slice(2);
   if (args[0] === "reading") {
-    const [, dir, repo, ref] = args, sha = blob(Buffer.from(repo + ref));
+    const [, dir, repo, ref, more = ""] = args, sha = blob(Buffer.from(repo + ref));
     REPOS[repo] = { sha, refs: [ref], files: new Map(inFolder(dir).map((p) => { const b = fs.readFileSync(path.join(dir, p)); return [p, { b, sha: blob(b) }]; })) };
     await part("reading", browser, url, async ({ check, open, read, stack }) => {
       const t0 = Date.now(), since = () => (Date.now() - t0) / 1000;
-      const p = await open("?repo=" + repo + "&ref=" + ref);
+      const p = await open("?repo=" + repo + "&ref=" + ref + more);
       await p.waitForFunction(() => window.table, null, { timeout: 60000 });
       const first = since();
       await read(p, 600000);
@@ -1308,7 +1420,7 @@ const PARTS = {
       const again = (Date.now() - t1) / 1000;
       check(first < 15, "the first card in less than 15 s (" + first + ")");
       check(again < 3, "read already: shown in less than 3 s (" + again + ")");
-      console.log(`${repo}: first card ${first.toFixed(1)} s, all ${last.toFixed(1)} s, opened again ${again.toFixed(1)} s; ${m.functions} functions, ${m.classes} classes; ${await stack(p)}`);
+      console.log(`${repo}: first card ${first.toFixed(1)} s, all ${last.toFixed(1)} s, opened again ${again.toFixed(1)} s; ${m.functions} functions, ${m.classes} classes, in ${m.language}; ${await stack(p)}`);
     });
   } else {
     const names = args.length ? args : Object.keys(PARTS), jobs = names.slice();

@@ -1,17 +1,22 @@
-// The worker of a project: it finds the commands of its files, has its units read, and makes its model,
-// again and again as the reading goes on. The page gives it the files and shows the models.
+// The worker of a project: it has its files read, and makes its model. The page gives it the files and shows the models.
+// For C and C++, it finds the commands of the files, has the units read by other workers, and makes the model again and
+// again as the reading goes on. For TypeScript and JavaScript, it reads the whole itself, and makes the model once.
 //
 // It is told { open: { paths: [[path, hash or null]], settings, source, project, key, names } }, then
 // { files: [[path, bytes or null]] } when it asks for some, { departs } when the reader chose where to
 // start, { front: { file, line, end } } when a card comes to the front: what it calls is read first,
 // { died: number, why } when a reader could not be made.
 // It says { spawn: number, port }: a reader to make, that will answer by this channel, and { stop: number };
-// { want: [path] }; { count }: how much is read; { choose, among }: where to start is to be chosen,
+// { want: [path] }; { doing }: what it does, in words; { count }: how much is read; { choose, among }: where to start is to be chosen,
 // among these names; { model, report, final }; { failed }.
 import { read, assets, inSystem } from "./cxx/read.js";
 import { guess } from "./cxx/commands.js";
 import { model } from "./cxx/model.js";
 import { mainsOf, reportOf, resolve } from "./cxx/start.js";
+import { plan } from "./ts/files.js";
+import { read as readTs } from "./ts/read.js";
+import * as tsStart from "./ts/start.js";
+import { counts, languageOf } from "./language.js";
 import * as store from "./store.js";
 
 const latin1 = new TextDecoder("latin1");
@@ -22,6 +27,8 @@ let job = null;                    // what was asked: { settings, source, projec
 const files = new Map(), shas = new Map();
 let given = null;                  // called when the files asked for are there
 let commands = null, run = null, departs = [], entries = null, asked = false;
+// What the language gives of what is read so far: { index(), resolve(names), report(), roots() }.
+let reading = null;
 let shown = 0, cost = 0, busy = false;
 
 const text = (path) => latin1.decode(files.get(path) || new Uint8Array(0));
@@ -49,8 +56,6 @@ function spawn() {
   };
 }
 
-const report = () => reportOf(commands, files, run, job.settings);
-
 const failed = (e) => postMessage({ failed: String((e && e.message) || e) });
 
 // The model of what is read, sent to the page.
@@ -61,10 +66,10 @@ async function show(final) {
 }
 async function compute(final) {
   const t0 = performance.now();
-  if (!entries || entries.length < departs.length) { const found = resolve(departs, run.index); entries = found.length ? found : null; }
+  if (!entries || entries.length < departs.length) { const found = reading.resolve(departs); entries = found.length ? found : null; }
   if (entries) {
-    const m = model(run.index.done(), files, { entries, infrastructure: job.settings.infrastructure || [], whole: true, source: job.source });
-    postMessage({ model: m, report: report(), final });
+    const m = model(reading.index(), files, { entries, infrastructure: job.settings.infrastructure || [], whole: true, source: job.source });
+    postMessage({ model: m, report: reading.report(), final });
     shown = performance.now();
     cost = shown - t0;
     if (final) await keep(m);
@@ -73,7 +78,7 @@ async function compute(final) {
 
 // The model kept for the next time, the last five of the project; what no unit uses any more is let go.
 async function keep(m) {
-  await store.put("models", [[job.key, { gz: await store.pack(m), report: report(), project: job.project, at: Date.now() }]]);
+  await store.put("models", [[job.key, { gz: await store.pack(m), report: reading.report(), project: job.project, at: Date.now() }]]);
   const mine = [], old = [];
   await store.each("models", (k, r) => { if (r.project === job.project) mine.push([r.at, k]); });
   await store.remove("models", mine.sort((a, b) => b[0] - a[0]).slice(5).map(([, k]) => k));
@@ -114,6 +119,37 @@ const kept = {
 async function open(asked_) {
   job = asked_;
   for (const [p, sha] of job.paths) { files.set(p, null); if (sha) shas.set(p, sha); }
+  await (languageOf([...files.keys()], job.settings) === "typescript" ? openTs() : openCxx());
+}
+// The files asked for, once the page has given them.
+async function received(list) {
+  postMessage({ want: list });
+  await new Promise((ok) => { given = ok; });
+}
+const nothing = (what) => new Error("Aucun fichier " + what + " à lire" + (job.settings.sources?.length ? " dans " + job.settings.sources.join(", ") : "") + ".");
+
+// ---- TypeScript and JavaScript ------------------------------------------------------------------------------------
+async function openTs() {
+  const { settings } = job, paths = [...files.keys()];
+  let what = plan(files, settings);
+  for (; what.wanted.length; what = plan(files, settings)) await received(what.wanted);
+  if (!what.code.length && !what.pages.length) throw nothing("TypeScript ou JavaScript");
+  postMessage({ doing: "Chargement de l'analyseur de TypeScript…" });
+  const [{ default: ts }, libs] = await Promise.all([import("./vendor/typescript.js"),
+    fetch(new URL("vendor/typescript-libs.json.gz", import.meta.url)).then((r) => { if (!r.ok) throw new Error("L'analyseur de TypeScript n'est pas là (" + r.status + ")."); return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json(); })]);
+  postMessage({ count: { read: 0, kept: 0, units: what.code.length } });
+  let said = performance.now();
+  const { index } = readTs(ts, libs, files, settings, (n, units) => { if (performance.now() - said > 100) { said = performance.now(); postMessage({ count: { read: n, kept: 0, units } }); } });
+  const starts = tsStart.starts(index), report = tsStart.reportOf(index, what, paths, settings);
+  reading = { index: () => index, resolve: (names) => tsStart.resolve(names, index), report: () => report, roots: () => starts };
+  departs = settings.departs?.length ? settings.departs : tsStart.onlyStart(index);
+  if (!departs.length) { asked = true; postMessage({ choose: index.pages.length ? "pages" : "modules", among: starts, report }); }
+  finished = true;
+  if (departs.length) await last();
+}
+
+// ---- C and C++ ---------------------------------------------------------------------------------------------------------
+async function openCxx() {
   const loading = assets(), settings = { ...job.settings, aside: job.settings.ecarter };
   loading.catch(() => {});
   // The files, received as they are found to be needed.
@@ -121,10 +157,10 @@ async function open(asked_) {
   for (;;) {
     commands = guess(files, settings, system, scans);
     if (!commands.wanted.length) break;
-    postMessage({ want: commands.wanted });
-    await new Promise((ok) => { given = ok; });
+    await received(commands.wanted);
   }
-  if (!commands.units.length) throw new Error("Aucun fichier C ou C++ à lire" + (settings.sources?.length ? " dans " + settings.sources.join(", ") : "") + ". TypeScript et JavaScript ne sont pas encore lus.");
+  if (!commands.units.length) throw nothing(counts([...files.keys()], {}).typescript || job.settings.langage ? "C ou C++" : "C, C++, TypeScript ou JavaScript");
+  reading = { index: () => run.index.done(), resolve: (names) => resolve(names, run.index), report: () => reportOf(commands, files, run, job.settings), roots };
 
   // Where to start: as asked, or the main of the project if it has one, else it is for the reader to say.
   const mains = mainsOf(commands.units, text);
@@ -144,7 +180,7 @@ async function open(asked_) {
   if (departs.length && run.count.kept) show(false);
   await run.done;
   while (busy) await new Promise((ok) => setTimeout(ok, 20));
-  if (!departs.length && !asked) { asked = true; postMessage({ choose: "roots", among: roots().slice(0, 2000), report: report() }); }
+  if (!departs.length && !asked) { asked = true; postMessage({ choose: "roots", among: roots().slice(0, 2000), report: reading.report() }); }
   finished = true;
   if (departs.length) await last();
 }
@@ -152,7 +188,7 @@ let finished = false;
 async function last() {
   await show(true);
   if (!entries) {
-    postMessage({ choose: "absent", names: departs, among: roots().slice(0, 2000), report: report() });
+    postMessage({ choose: "absent", names: departs, among: reading.roots().slice(0, 2000), report: reading.report() });
     departs = [];
   }
 }
