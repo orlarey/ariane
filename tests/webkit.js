@@ -236,7 +236,7 @@ class Page {
     }
     throw new Error("no window for a page of " + size.width + " x " + size.height);
   }
-  async close() { await this.flush(); await this.ask("DELETE", "/window"); this.ctx.list = this.ctx.list.filter((p) => p !== this); }
+  async close() { await this.flush(); await this.ask("DELETE", "/window"); this.ctx.now = null; this.ctx.list = this.ctx.list.filter((p) => p !== this); }
 }
 // The address of a page is asked for without waiting: it is read before each command that may use it.
 Page.prototype.url = function () { return this.address; };
@@ -279,7 +279,7 @@ class Context {
     return p;
   }
   async newPage() {
-    const handle = this.first || (await this.ask("POST", "/window/new", { type: "window" })).handle;
+    const handle = this.first || (await this.ask("POST", "/window/new", { type: "window" }, this.list[0])).handle;      // asked from a window that is open
     this.first = null;
     return this.enter(handle);
   }

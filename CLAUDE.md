@@ -57,10 +57,12 @@ python3 extract/codemodel.py --index <index.json> --root <faust> --page maquette
 node tests/navigation.js /tmp/ariane-code.html
 node tests/notes.js
 node tests/draw.js
+node tests/since.js
 node tests/app.js
 python3 extract/codemodel.py --index <index.json> --root <faust> --entry compileOCPP --out /tmp/ocpp.json --html /tmp/pile.html
 python3 tests/prints.py /tmp/ocpp.json
 python3 tests/draw.py /tmp/ocpp.json
+python3 tests/since.py /tmp/ocpp.json
 node tests/pile.js /tmp/pile.html
 node tests/ts.mjs
 node tests/page-ts.mjs <markpage> /tmp/markpage.json /tmp/markpage.html
@@ -82,7 +84,8 @@ cœurs : pas deux à la fois.
 Les empreintes des annotations (`web/notes.js`) sont gardées dans le navigateur du lecteur : changer leur
 calcul rend toutes ses annotations « à revoir ». Ne le faire que pour un défaut, dans `tests/prints.py` aussi. De même pour le tirage (`web/draw.js`,
 `tests/draw.py`) : ce qui est condensé, l'ordre et la ligne qui rejoue un tirage ne changent pas, sinon une graine
-déjà notée ne donne plus les mêmes fonctions.
+déjà notée ne donne plus les mêmes fonctions. La version vue (`web/since.js`) n'est gardée que par ses empreintes : si leur
+calcul change, tout y paraît changé.
 
 Quand `reader/`, `web/cxx/` ou `extract/codeindex.py` a changé, les juges du lecteur en plus
 (`tests/reader.py`, `tests/reader.js`, `tests/guessed.py`, voir le README), sur ninja et tinyxml2 en

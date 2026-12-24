@@ -520,7 +520,7 @@ Le plein écran
 :   un bouton, ou la touche F. Le navigateur se réserve Échap pour en sortir ; Retour arrière ferme donc aussi la carte au front, en plein écran comme ailleurs.
 
 Marquer
-:   C et un chiffre annotent la carte au front, avec une note si l'on veut ; L ouvre la liste, N mène à la suivante. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) décrit ces annotations. Elles étendent les marques « il manque un commentaire » de l'ancienne page.
+:   C et un chiffre annotent la carte au front, avec une note si l'on veut ; L ouvre la liste, N mène à la suivante, quand il ne suit pas les changements. [RELIRE-LE-CODE](RELIRE-LE-CODE.md) décrit ces annotations. Elles étendent les marques « il manque un commentaire » de l'ancienne page.
 
 La carte d'un module
 :   a le même aspect qu'une carte de fonction. Une ligne repliée porte le nom de ce qu'elle déclare, qui est un lien, et dit combien de lignes elle cache. Un tirage au sort de fonctions prend aussi les modules qui lancent quelque chose à leur chargement ; il ne compte que leurs lignes visibles.
@@ -586,28 +586,90 @@ end
 
 Le code change plus vite qu'on ne le lit. L'application retient la version qu'on a marquée comme vue, et montre ce qui a changé depuis.
 
-Soient $V_1$ la version vue et $V_2$ la version ouverte. Pour une fonction f, h(f) est l'empreinte de son corps et c(f) celle de ses commentaires, définies dans [RELIRE-LE-CODE](RELIRE-LE-CODE.md). Une fonction est comparée à celle qui a le même identifiant.
+## La version vue
+
+La première version d'un projet lue en entier dans ce navigateur est prise comme version vue : avant elle, il n'y a pas de dernière visite. Ensuite, seul **Tout marquer comme vu** la remplace par la version ouverte. Ouvrir une version ne suffit donc jamais à faire oublier ce qu'on n'a pas lu.
+
+Il y a une version vue par projet et par réglages. Partir d'une autre fonction, ou cocher une option, change ce qui est atteint : comparer ces deux lectures dirait nouvelles des fonctions qui ne le sont pas.
+
+On n'en garde que les empreintes, avec le nom et la place de chaque entité, et non le texte. Le texte de la version vue s'ouvre par un lien, dans un autre onglet, à la même fonction.
+
+## La même entité
+
+Soient $V_1$ la version vue et $V_2$ la version ouverte. On compare les entités qui ont une carte et que les points de départ atteignent. Pour une entité f, h(f) est l'empreinte de son corps et c(f) celle de ses commentaires, définies dans [RELIRE-LE-CODE](RELIRE-LE-CODE.md).
+
+::: definition [La même entité]
+Une entité de $V_1$ et une de $V_2$ sont **la même** si elles ont le même identifiant. Celles qui restent sont ensuite rapprochées, à sorte égale (fonction, classe, macro…), en trois passes : même nom, même fichier et même corps ; puis même corps ; puis même nom et même fichier. Une passe ne rapproche deux entités que si chacune est seule de son côté, parmi celles qui restent, à avoir ce que la passe demande. On recommence tant qu'une passe a rapproché quelque chose.
+:::
+
+La deuxième passe retrouve ce qui a été renommé ou déplacé. La troisième retrouve une fonction dont les paramètres ont changé : clang met leurs types dans l'identifiant. Il y met aussi la position d'une macro ou d'une classe locale, et c'est la première passe qui les retrouve. Entre les versions de Faust du 16 et du 23 décembre 2026, sans ces passes, 20 fonctions, 90 macros et 4 classes présentes des deux côtés seraient dites à la fois nouvelles et retirées.
+
+## Les états
 
 ```math
-\text{état}(f) =
+\text{état}(g) =
 \begin{cases}
-  \text{nouvelle} & \text{si } f \notin V_1 \\
-  \text{retirée} & \text{si } f \notin V_2 \\
-  \text{changée} & \text{si } h_1(f) \neq h_2(f) \\
-  \text{recommentée} & \text{si } h_1(f) = h_2(f) \text{ et } c_1(f) \neq c_2(f) \\
+  \text{nouvelle} & \text{si g n'a pas de même entité dans } V_1 \\
+  \text{changée} & \text{si } h(f) \neq h(g) \\
+  \text{recommentée} & \text{si } h(f) = h(g) \text{ et } c(f) \neq c(g) \\
+  \text{renommée, ou déplacée} & \text{si } h(f) = h(g),\ c(f) = c(g), \text{ et son nom ou son fichier diffère} \\
   \text{inchangée} & \text{sinon}
 \end{cases}
 ```
 
-::: definition [Renommée ou déplacée]
-Une fonction retirée f et une fonction nouvelle g sont la même, **renommée ou déplacée**, si h(f) = h(g) et si aucune autre fonction retirée ou nouvelle n'a cette empreinte.
-:::
+où f est la même entité que g dans $V_1$. Une entité de $V_1$ qui n'a pas de même entité dans $V_2$ est **retirée**.
 
-Une fonction changée dont le commentaire est resté le même est aussi signalée **à revoir** : son commentaire décrit peut-être l'ancien code. C'est l'état prévu par la spécification de référence.
+À revoir
+:   Une entité changée, qui a un commentaire, et dont le commentaire est resté le même, est aussi signalée « commentaire à revoir » : il décrit peut-être l'ancien code. C'est l'état prévu par la spécification de référence.
 
-À l'ouverture d'une version plus récente, la page dit « 34 fonctions ont changé depuis le 12 décembre ». N et Maj+N mènent à la suivante et à la précédente, dans l'ordre du déroulé. L'état est écrit dans le titre de la carte. **Tout marquer comme vu** remplace $V_1$ par $V_2$.
+Nouvelle, retirée
+:   La page n'a que le code atteint. « Nouvelle » veut dire nouvelle, ou atteinte depuis peu ; « retirée », retirée, ou plus atteinte. Le panneau le dit.
 
-Pour cela, il suffit de garder les empreintes de la version vue, pas son texte. Montrer l'ancien texte à côté du nouveau viendra plus tard : le lien vers la comparaison de GitHub suffit au début.
+Renommée, déplacée
+:   Il n'y a rien à relire dans son texte : elle n'est pas comptée dans les changements. Ce qui l'appelle par son nouveau nom, si.
+
+Le module (en TypeScript et en JavaScript)
+:   montre le commentaire de ce qu'il déclare. Changer ce commentaire rend donc « recommentés » la fonction et son module. Sur les commits d'Ariane essayés, aucun module n'est signalé pour cela seul.
+
+Une limite
+:   L'empreinte ne parle que du texte. Une fonction inchangée peut se comporter autrement parce qu'une autre, qu'elle appelle, a changé.
+
+## Ce que montre la page
+
+À l'ouverture d'une version plus récente, l'en-tête dit « 34 changements depuis le 12 décembre », qui est le jour où l'autre a été marquée comme vue. Ce nombre compte les fonctions nouvelles, changées et recommentées ; c'est ce qu'il y a à lire. Dans une fenêtre étroite, la date n'est que dans le panneau.
+
+N et Maj+N
+:   mènent à la suivante et à la précédente, dans l'ordre du déroulé, par le plus court chemin depuis le départ. L'en-tête dit alors « Changement 3 sur 34 ». N ne suit qu'une liste à la fois : le tirage en cours s'il y en a un ; sinon, des changements et des annotations, la liste où l'on a choisi en dernier. À l'ouverture, ce sont les changements, sauf si des réponses attendent d'être relues. **Suspendre**, choisir une annotation dans sa liste ou déposer un fichier de réponses rend N aux annotations ; **Reprendre**, ou choisir un changement dans le panneau, le ramène.
+
+La carte
+:   porte son état dans sa bande : « nouvelle », « changée », « changée · commentaire à revoir », « recommentée », « renommée », « déplacée ».
+
+Le panneau (D)
+:   nomme les deux versions, avec un lien vers leur comparaison sur GitHub, et donne ce qu'il y a à lire dans l'ordre où N le suit, chaque ligne avec son état. Elle mène à la carte, et à la même fonction dans la version vue. Ce qui est retiré, et ce qui n'a changé que de nom ou de fichier, est replié à la suite. Les déclarations (classes, types, variables, macros) sont à part, repliées : un fichier engendré peut en changer des centaines d'un coup.
+
+Tout marquer comme vu
+:   remplace la version vue par la version ouverte. Le panneau offre aussitôt d'annuler.
+
+Une version plus ancienne que la version vue n'est pas comparée : « depuis » n'aurait pas de sens. Le panneau le dit, et offre de la prendre comme version vue. C'est ainsi qu'on compare avec une version de son choix : l'ouvrir, la marquer comme vue, rouvrir la récente.
+
+Quand Ariane elle-même a changé entre les deux lectures, le panneau le dit aussi : une différence peut venir de son lecteur.
+
+Montrer l'ancien texte à côté du nouveau, ou marquer les lignes changées, viendra plus tard.
+
+## Ce qu'il reste à relire
+
+Mesuré le 24 décembre 2026, d'une version à l'autre :
+
+```tsv
+projet	écart	à lire	dont changées (commentaire à revoir)	nouvelles	recommentées	retirées	déclarations
+Faust, depuis main	sept jours, du 16 au 23 décembre	237 fonctions sur 4 718	122 (49)	113	2	6	186
+Ariane, depuis sa page	un commit, le premier de l'étape 2	59 fonctions et modules	46 (19)	13	0	0	15
+Ariane, depuis sa page	un commit, le second de l'étape 2	173 fonctions et modules	24 (6)	149	0	2	7
+```
+
+Après sept jours de travail sur Faust, il y a donc à relire une fonction sur vingt. Dans le second commit d'Ariane, la page s'est mise à appeler le lecteur de TypeScript, écrit au commit d'avant : ses fonctions sont nouvelles parce qu'elles sont atteintes.
+
+Le modèle prêt de Faust s'ouvre, comparaison comprise, en 0,7 s. Les empreintes se calculent par petits morceaux : la page n'est jamais tenue plus d'un dixième de seconde. La version vue pèse 0,9 Mo pour les 6 636 entités de Faust.
 
 # Ce qui est gardé
 
@@ -618,14 +680,14 @@ quoi	où	combien de temps
 les projets récents, leurs réglages, leur dernière table	localStorage	jusqu'à effacement
 le zoom	localStorage	le même pour tous les projets
 les annotations	IndexedDB, dans une base à part	jusqu'à effacement du projet, et dans la sauvegarde que le lecteur fait
-les empreintes de la version vue	IndexedDB	jusqu'à la suivante
+les empreintes de la version vue, par réglages	IndexedDB, avec les annotations	jusqu'à la suivante, ou jusqu'à effacement du projet ; elles ne sont pas dans la sauvegarde
 les dossiers du disque retenus (Chrome, Edge)	IndexedDB	jusqu'à effacement ; le navigateur redemande l'accès
 les modèles déjà calculés, par version	IndexedDB	les cinq dernières versions de chaque projet
 les réponses du lecteur C++, par morceaux	IndexedDB	tant qu'une unité gardée s'en sert
 un jeton de lecture pour un dépôt privé	localStorage	jusqu'à effacement
 ```
 
-La place ne manque pas : Chrome et Safari accordent à un site jusqu'à 60 % du disque, Firefox 10 % ou 10 Go. Mais ces données peuvent disparaître. Safari les efface après sept jours d'utilisation du navigateur sans visite du site. La page demande donc qu'elles soient conservées (`navigator.storage.persist()`), sans que ce soit garanti. Rien de ce qui est ici n'est nécessaire : ce qui manque est recalculé, sauf les annotations, qu'on peut sauvegarder.
+La place ne manque pas : Chrome et Safari accordent à un site jusqu'à 60 % du disque, Firefox 10 % ou 10 Go. Mais ces données peuvent disparaître. Safari les efface après sept jours d'utilisation du navigateur sans visite du site. La page demande donc qu'elles soient conservées (`navigator.storage.persist()`), sans que ce soit garanti. Rien de ce qui est ici n'est nécessaire : ce qui manque est recalculé, sauf les annotations, qu'on peut sauvegarder, et le choix de la version vue, qu'on refait en ouvrant cette version.
 
 ## Le même commit
 
@@ -720,7 +782,7 @@ une seule lecture	tests/app.js disk : les mêmes fichiers, lus depuis GitHub et 
 le scénario	tests/app.js scenario : l'adresse nue montre la page vide ; une branche devient un commit dans l'adresse ; Ouvrir laisse la table en place ; la page rechargée est la même, le stockage gardé ou effacé
 les liens partagés	tests/app.js links : pour chaque entité, et pour des piles tirées au hasard, le lien fabriqué puis ouvert dans un navigateur neuf donne la même pile
 le zoom	tests/app.js zoom : à 50, 100 et 200 %, une carte se déplace sous la souris et un lien s'ouvre là où l'on clique
-la comparaison	on plante des changements connus entre deux versions (ajout, retrait, renommage, corps, commentaire, espaces) ; la page montre exactement ceux-là
+la comparaison	tests/app.js since : un changement de chaque sorte est planté entre deux versions (ajout, retrait, renommage, déplacement, paramètre, corps, commentaire, espaces) ; la page montre exactement ceux-là, depuis GitHub et depuis le disque, en C++ et en TypeScript. tests/since.js : les règles une par une, et la définition vérifiée sur 4 000 paires de versions tirées au hasard. tests/since.py : 400 changements plantés dans le modèle de Faust, trois fois ; entre deux vraies versions, la même comparaison écrite à part en Python donne les mêmes états, et les textes concordent
 le réseau	tests/app.js, toutes les parties : les requêtes sont relevées ; aucune ne va ailleurs qu'au site et au projet demandé
 le texte hostile	tests/app.js hostile : un projet dont les noms, les commentaires et les fichiers contiennent du HTML et du JavaScript ; rien ne s'exécute, et aucun élément n'est créé
 le modèle calculé dans la page	tests/model.py : pour chaque fonction de Faust, ninja et tinyxml2, le même texte, les mêmes pas et les mêmes noms que codemodel.py
@@ -773,8 +835,8 @@ C'est fini quand markpage, faustcode, faustmodular et Ariane elle-même s'ouvren
 
 ## Étape 3 — Depuis ma dernière visite
 
-- La version vue, les états, N et Maj+N ; les empreintes existent déjà.
-- Le juge de la comparaison.
+- La version vue, les états, N et Maj+N, le panneau. **Construits** (24 décembre 2026).
+- Le juge de la comparaison. **Fait**, avec une seconde écriture de la définition en Python.
 
 C'est fini quand, après une nuit de travail sur Faust, on ouvre Ariane et on ne lit que ce qui a changé.
 

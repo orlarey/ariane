@@ -103,6 +103,8 @@ function failed(message) {
 // ---- the model on the table --------------------------------------------------------------------------------
 const hooks = () => ({ option: (name) => ((report && report.macros) || []).some((m) => m.name === name), settle: (name) => openSettings(name),
   key: source.project, changed, whole: () => finished, say,
+  seen: source.modelOnly ? null : { settings: JSON.stringify(settingsWritten(settings)), date: source.date, reader: JSON.stringify(JSON.parse(key).slice(0, 3)) },
+  compare: (commit) => (source.repo ? "https://github.com/" + source.repo + "/compare/" + encodeURIComponent(commit) + "..." + short(source.sha) : null),
   at: (commit, name) => (source.repo ? address.write({ repo: source.repo, ref: commit, settings: address.differing(settings, own), at: name ? [name] : [] }) : null) });
 const tableName = () => source.project + "@" + source.version;
 

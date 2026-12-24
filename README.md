@@ -181,7 +181,7 @@ extract/         l'extraction : timetree.py lit faust -time (étape 1) ;
 reader/          le lecteur C++ de la page : reader.cpp (les règles), build.sh, headers.py, read.mjs (dans Node) ;
                  ready.mjs prépare d'avance les modèles de web/projets.json ; vendor.mjs copie l'analyseur de TypeScript
 web/             l'application : index.html, ariane.css, table.js (la table à cartes), notes.js (les
-                 annotations), draw.js (le tirage au sort), app.js et ses modules
+                 annotations), draw.js (le tirage au sort), since.js (ce qui a changé), app.js et ses modules
                  (address, github, store, settings, language, project), projets.json, modeles/ ; README.md
 web/cxx/         le lecteur construit, les en-têtes de Linux, et ce qui les fait lire un projet :
                  commands.js, start.js, read.js, worker.js, unit.js, merge.js, model.js ; PROVENANCE.md, licences/
@@ -190,7 +190,7 @@ web/vendor/      l'analyseur de TypeScript et ses descriptions des bibliothèque
 maquettes/       deroule/ : l'ancienne page, le déroulé en rangs et les phases de -time
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
-                 liens.py (la systématicité des liens) ; notes.js et prints.py (les annotations) ; draw.js et draw.py (le tirage au sort) ; app.js (l'application), pile.js (la table),
+                 liens.py (la systématicité des liens) ; notes.js et prints.py (les annotations) ; draw.js et draw.py (le tirage au sort) ; since.js et since.py (la comparaison de deux versions) ; app.js (l'application), pile.js (la table),
                  navigation.js (l'ancienne page) ; pour le lecteur de la page, test_reader.py et
                  commands.mjs (petits projets), reader.py (les mêmes faits que codeindex.py),
                  model.py (le même modèle que codemodel.py), guessed.py (les commandes devinées),
@@ -213,6 +213,14 @@ node tests/notes.js
 
 ```bash
 node tests/draw.js
+```
+
+```bash
+node tests/since.js
+```
+
+```bash
+python3 tests/since.py ariane-code.json
 ```
 
 ```bash

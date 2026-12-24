@@ -10,6 +10,7 @@ gardé, les erreurs) est dans la [spécification](../specification/L-APPLICATION
 | `index.html`, `ariane.css` | la page : l'en-tête, la page vide, la table, les boîtes de dialogue, l'aide |
 | `table.js` | la table à cartes ; elle ne connaît que le modèle qu'on lui donne |
 | `notes.js` | les annotations : leurs empreintes, leurs états, ce qui est à revoir, la réunion de deux copies, où elles sont gardées |
+| `since.js` | ce qui a changé depuis la version vue : quelles entités sont les mêmes, l'état de chacune, ce qui est gardé d'une version |
 | `draw.js` | le tirage au sort : ce que donne une graine, ce qui compte pour un bilan, les intervalles exacts, le temps, la ligne qui rejoue un tirage |
 | `app.js` | l'application : ouvrir, lire à mesure, les réglages, l'adresse, ce qui est gardé |
 | `address.js` | la forme des liens, dans les deux sens |
@@ -387,6 +388,23 @@ fait lire les mêmes fonctions.
 On peut aussi tirer des **lignes**, et lire la fonction de chacune : les longues sortent plus souvent, et le bilan
 parle alors de la part du code, et non de la part des fonctions.
 
+## Depuis ma dernière visite
+
+La première version d'un projet lue en entier dans ce navigateur est prise comme **version vue**. Quand on en ouvre une
+plus récente, l'en-tête dit combien de fonctions sont nouvelles, changées ou recommentées, et la bande de chaque
+carte dit son état. « Commentaire à revoir » veut dire que le code a changé et que son commentaire est resté le même.
+
+N mène au changement suivant, Maj+N au précédent, dans l'ordre du déroulé. D ouvre la liste : ce qu'il y a à lire, ce
+qui est retiré, ce qui n'a changé que de nom ou de fichier, et les déclarations. « L'ancienne » ouvre la même fonction dans la
+version vue, dans un autre onglet. « Suspendre » rend N aux annotations ; choisir une annotation dans sa liste aussi.
+
+« Tout marquer comme vu » prend la version ouverte comme version vue ; on peut l'annuler aussitôt. Pour comparer avec
+une version de son choix : l'ouvrir, la marquer comme vue, puis rouvrir la récente. Il y a une version vue par projet et par
+réglages. Seules ses empreintes sont gardées, et elles ne sont pas dans la sauvegarde des annotations.
+
+Une fonction qui a reçu un autre nom, un autre fichier ou un autre paramètre est retrouvée, si rien d'autre ne peut lui
+être confondu. Sinon elle est dite retirée, et l'autre nouvelle.
+
 ## Les juges de la page
 
 Ceux qui demandent un navigateur passent dans Chromium, dans Firefox ou dans WebKitGTK, le moteur de Safari pour Linux :
@@ -412,9 +430,13 @@ fonction ne resserre jamais un intervalle ; le temps ; la ligne qui rejoue ; une
 refait à part, en Python, les tirages, le compte des lignes de code et les bornes, en nombres exacts, et calcule
 que l'intervalle contient la vraie valeur au moins 95 fois sur 100.
 
+Le juge de la comparaison, `tests/since.js`, passe sans navigateur aussi : chaque règle, puis la définition vérifiée sur
+des versions tirées au hasard. `tests/since.py` plante des changements connus dans un vrai modèle ; entre deux modèles
+du même projet, il refait la comparaison à part et vérifie qu'elle concorde avec les textes.
+
 Le juge de l'application, `tests/app.js`, joue GitHub et ferme le réseau : toute requête qui irait ailleurs
 qu'au site et au projet demandé est un échec. Il vérifie la page vide, l'adresse et le partage, la lecture à
-mesure, les réglages, le zoom, le disque, les annotations, le tirage au sort, un dépôt privé, un modèle préparé d'avance, et un projet
+mesure, les réglages, le zoom, le disque, les annotations, ce qui a changé depuis la version vue, le tirage au sort, un dépôt privé, un modèle préparé d'avance, et un projet
 hostile dont les noms et les fichiers contiennent des scripts. Sa tête dit ses parties, une par une.
 
 Le juge de la table, `tests/pile.js`, fait un parcours au hasard (entrer, avancer, fermer le front par Échap,

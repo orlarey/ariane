@@ -24,6 +24,7 @@ header h1 a { color: inherit; text-decoration: none; }
 header .space { flex: 1; }
 header button, header a.button { font: inherit; padding: 0.15rem 0.55rem; border: 1px solid #c9c9cf; border-radius: 6px; background: #fff; color: #33333a;
                                  cursor: pointer; text-decoration: none; white-space: nowrap; }
+@media (max-width: 1400px) { #since .when { display: none; } }
 header button:hover, header a.button:hover { background: #f1f1f5; }
 header button:focus-visible, header a.button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 header button:disabled { color: #a5a5ad; cursor: default; background: #fff; }
@@ -122,6 +123,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows:
 .card .title .chip { border: 1px solid currentColor; border-radius: 9px; padding: 0 calc(0.45rem * var(--z)); font-size: calc(0.72rem * var(--z)); background: #fff; }
 .k1 { color: var(--k1); } .k2 { color: var(--k2); } .k3 { color: var(--k3); } .k4 { color: var(--k4); } .k5 { color: var(--k5); }
 .card .title .chip.drawn { color: #7a4b00; background: #fff8e8; }
+.card .title .chip.since { color: #0b6b6b; background: #eaf6f6; }
 .card .title .chip.again { color: var(--again); background: #fff3dc; }
 .again { color: var(--again); }
 .card .title .walked { flex: none; color: #2e7d32; font-size: calc(0.72rem * var(--z)); }
@@ -316,7 +318,7 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 .overlay td { padding: 0.1rem 0.9rem 0.1rem 0; vertical-align: top; }
 .overlay kbd { white-space: nowrap; font: 0.78rem ui-monospace, Menlo, Consolas, monospace; background: #f1f1f5; border: 1px solid #d4d4db; border-radius: 4px; padding: 0 0.3rem; }
 /* the list of the annotations */
-#panel[data-name="notes"], #panel[data-name="draws"] { width: 50rem; }
+#panel[data-name="notes"], #panel[data-name="draws"], #panel[data-name="since"] { width: 50rem; }
 #panel:not([data-name="help"]) ol { list-style: none; padding: 0; margin: 0.2rem 0 0.4rem; }
 #panel:not([data-name="help"]) li .name { font-weight: 600; overflow-wrap: anywhere; }
 #panel:not([data-name="help"]) li .why { font-family: inherit; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
@@ -326,6 +328,11 @@ header .switch[aria-pressed="false"] { background: #f1f1f5; border-color: #c9c9c
 #panel[data-name="notes"] summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; margin-top: 0.6rem; }
 /* the draws, and their balances */
 #panel[data-name="draws"] summary { cursor: pointer; font-size: 0.9rem; margin-top: 0.4rem; }
+#panel[data-name="since"] summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; margin-top: 0.6rem; }
+#panel[data-name="since"] p { margin: 0.2rem 0; }
+#panel[data-name="since"] li .state { font-size: 0.8rem; color: #0b6b6b; }
+#panel[data-name="since"] li .state.again { color: var(--again); }
+#panel[data-name="since"] li a { margin-left: 0.6rem; white-space: nowrap; }
 #panel[data-name="draws"] h3 { font-size: 0.95rem; margin: 0.7rem 0 0.2rem; }
 #panel[data-name="draws"] p { margin: 0.2rem 0; }
 #panel[data-name="draws"] input[type="number"] { font: inherit; width: 5rem; padding: 0.15rem 0.3rem; }

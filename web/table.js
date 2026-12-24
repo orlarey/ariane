@@ -80,7 +80,8 @@
 // disagreement; understood, not understood), with a note if text is typed between; V
 // chooses lines first; L opens the list, N goes to the next. T draws functions at random,
 // to be read one after the other: N then goes through them, and the panel says what was
-// found. The rules are in notes.js and draw.js, which must be loaded before this file. F shows the page in full screen, where the browser
+// found. D says what has changed since the version marked as seen, which N goes through too. The
+// rules are in notes.js, draw.js and since.js, which must be loaded before this file. F shows the page in full screen, where the browser
 // keeps Escape for itself: Backspace closes a card too. Ctrl (or Cmd) and + - 0, or a
 // pinch, make the table larger or smaller, not the header. The question mark opens
 // the help.
@@ -92,7 +93,9 @@
 // which leaves the page empty. hooks: changed(), called when the table was drawn; key, the
 // project under which the annotations are kept; whole(), whether all of it has been read;
 // say(text), which tells the reader something; at(commit, name), the address of this project at
-// another commit, or null. A standalone page has its model in the page
+// another commit, or null; seen, what the version seen depends on ({ settings, date,
+// reader }, see since.js), or null; compare(commit), the address where GitHub compares that commit
+// with the one open, or null. A standalone page has its model in the page
 // (#embedded, filled by extract/page.py).
 "use strict";
 (function () {
@@ -2329,7 +2332,7 @@
       "step left": () => step(-1), "step right": () => step(1), "beside up": () => turn(-1), "beside down": () => turn(1),
       open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
-      full: fullScreen, help: openHelp, note: openBar, pick: beginPick, notes: openNotes, draws: openDraws, "next note": () => nextNote(1), "previous note": () => nextNote(-1), bubbles: toggleBubbles, tidy, find: () => openSearch(),
+      full: fullScreen, help: openHelp, note: openBar, pick: beginPick, notes: openNotes, draws: openDraws, since: openSince, "next note": () => nextNote(1), "previous note": () => nextNote(-1), bubbles: toggleBubbles, tidy, find: () => openSearch(),
     };
     moves[name]();
   }
@@ -2355,7 +2358,7 @@
     else if (root.requestFullscreen) root.requestFullscreen().catch(() => nudge());
     else nudge();
   }
-  const KEYS = { Backspace: "close", f: "full", F: "full", "?": "help", c: "note", C: "note", v: "pick", V: "pick", l: "notes", L: "notes", t: "draws", T: "draws", n: "next note", N: "next note", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
+  const KEYS = { Backspace: "close", f: "full", F: "full", "?": "help", c: "note", C: "note", v: "pick", V: "pick", l: "notes", L: "notes", t: "draws", T: "draws", d: "since", D: "since", n: "next note", N: "next note", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
                  " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy", "/": "find" };
   // Shift, or the left trigger held: from call to call, to the card beside, all the links of the line.
   const withShift = (name) => ({ open: "data", left: "step left", right: "step right", up: "beside up", down: "beside down", "next note": "previous note" }[name] || name);
@@ -2370,9 +2373,9 @@
     }
     if (panel) {
       if (e.key !== "Escape" && e.target.closest && e.target.closest("input, textarea, select")) return;        // it is typed
-      if (/^n$/i.test(e.key) && panel === "draws" && followed && !e.ctrlKey && !e.metaKey) { e.preventDefault(); closePanel(); command(e.shiftKey ? "previous note" : "next note"); }
+      if (/^n$/i.test(e.key) && (panel === "draws" ? followed : panel === "since" && following()) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); closePanel(); command(e.shiftKey ? "previous note" : "next note"); }
       else if (e.key === "Escape" || (KEYS[e.key] === panel && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); closePanel(); }
-      else if (["notes", "draws", "help"].includes(KEYS[e.key]) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); command(KEYS[e.key]); }        // from one to the other
+      else if (["notes", "draws", "since", "help"].includes(KEYS[e.key]) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); command(KEYS[e.key]); }        // from one to the other
       else if (panel !== "help" && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); selectNote(e.key === "ArrowUp" ? -1 : 1); }
       else if (panel !== "help" && e.key === "Enter" && !e.target.closest("button, summary, a")) { e.preventDefault(); goNote(); }
       return;
@@ -2559,13 +2562,14 @@
   const reread = () => (writing = writing.then(readNotes).catch(() => complain("Les annotations gardées par ce navigateur ne se lisent pas.")));
   writing = Notes.store.adopt(project).catch(() => {});
   reread();
-  over.signal.addEventListener("abort", Notes.store.listen((p) => { if (p === project) reread(); }));
+  over.signal.addEventListener("abort", Notes.store.listen((p) => { if (p === project) { reread(); readSeen(); } }));
 
   // -- on the cards
   // The band says the verdict and the remarks; the margin has a stroke beside the lines annotated; what quoted
   // lines that are no longer there is shown at the head. Nothing else of the card is drawn again.
   function chips(u) {
-    const box = el("span", { class: "said-of" }), said = saidOf(u), drawn = drawnAs(u);
+    const box = el("span", { class: "said-of" }), said = saidOf(u), drawn = drawnAs(u), change = since && since.of.get(u);
+    if (change) box.append(el("span", { class: "chip since" + (change.review ? " again" : ""), title: changeSays(change) }, stateSays(change) + (change.review ? " · commentaire à revoir" : "")));
     if (drawn) box.append(el("span", { class: "chip drawn", title: "tirée au sort : numéro " + (drawn.i + 1) + " sur " + followed.list.length }, "tirage " + (drawn.i + 1) + " · " + drawn.r.state));
     for (const says of ["compris", "pas compris", "commentaire", "code", "désaccord"]) {
       const list = said.filter((x) => x.v.says === says), back = list.filter((x) => x.v.state === "répondue"), again = list.filter((x) => x.review || back.includes(x));
@@ -2826,27 +2830,31 @@
   // To the card of an annotation, by the shortest way, at its lines; the card at the front stays, if it is that one.
   let tour = { uids: [], at: null };
   const tourOf = () => groups().slice(0, 3).flatMap(([, list]) => list);
-  function visit(x) {
-    tour = { uids: tourOf().map((y) => y.v.uid), at: x.v.uid };
-    if (x.u === null) { nudge(); return false; }
-    if (top().fn !== x.u) openWay({ cards: wayTo({ u: x.u, key: null, l: U(x.u).l }).cards, read: x.at === null ? null : readAt({ u: x.u, line: U(x.u).l + x.at }) });
-    if (x.at !== null) { reading = { p: cur(), i: x.at }; markCursor(); }
-    // What it says, beside it, once the card is in its place.
+  // Something shown beside a place of the card at the front, once the card is where it goes: find(its element), show(the box of the place).
+  function sayThere(find, show) {
     hideTip();
     const say = () => {
       const c = cards.get(top().id);
       if (!c) return;
       if (c.el.getAnimations().some((a) => a.playState === "running")) { led = setTimeout(say, 60); return; }
-      const at = [...c.el.querySelectorAll(".chip, .quoted > div, .ln.told")].reverse().find((y) => y.notes && y.notes.some((z) => z.v === x.v));
-      if (at) showTip([x], at.getBoundingClientRect());
+      const at = find(c.el);
+      if (at) show(at.getBoundingClientRect());
     };
     led = setTimeout(say, 30);
+  }
+  function visit(x) {
+    tour = { uids: tourOf().map((y) => y.v.uid), at: x.v.uid };
+    if (x.u === null) { nudge(); return false; }
+    if (top().fn !== x.u) openWay({ cards: wayTo({ u: x.u, key: null, l: U(x.u).l }).cards, read: x.at === null ? null : readAt({ u: x.u, line: U(x.u).l + x.at }) });
+    if (x.at !== null) { reading = { p: cur(), i: x.at }; markCursor(); }
+    sayThere((card) => [...card.querySelectorAll(".chip, .quoted > div, .ln.told")].reverse().find((y) => y.notes && y.notes.some((z) => z.v === x.v)), (box) => showTip([x], box));
     return true;
   }
   // N: the next of the list as it was when one went to the last one, since what was done there may have taken it
   // elsewhere, or out of the list; at the end, round to the other.
   function nextNote(d) {
     if (followed) return nextDrawn(d);
+    if (following()) return nextChange(d);
     const now = tourOf(), from = tour.uids.indexOf(tour.at), rest = from < 0 ? [] : d > 0 ? tour.uids.slice(from + 1) : tour.uids.slice(0, from).reverse();
     if (!now.length) { nudge(); return false; }
     const next = rest.map((uid) => now.find((x) => x.v.uid === uid)).find(Boolean);
@@ -2910,8 +2918,8 @@
       if (!read.length) throw new Error("Rien à lire dans ce texte : ni demande « A-… », ni sauvegarde d'Ariane.");
       await writing;                      // those that the browser keeps are held
       const r = Notes.take(held, read), some = (list) => { const l = [...new Set(list)]; return l.slice(0, 20).join(", ") + (l.length > 20 ? " et " + (l.length - 20) + " autres" : ""); };
-      if (r.notes.length) { keep(r.notes); tour.at = null; }              // N begins again, at the first of them
-      openNotes([r.notes.length ? many(r.notes.length, "réponse à relire", "réponses à relire") + (followed ? " : un tirage est en cours, et N le suit ; la liste mène à chacune." : " : N mène de l'une à l'autre.") : "Aucune réponse nouvelle.",
+      if (r.notes.length) { keep(r.notes); tour.at = null; suspend(true); }              // N begins again, at the first of them
+      openNotes([r.notes.length ? many(r.notes.length, "réponse à relire", "réponses à relire") + (followed ? " : un tirage est en cours, et N le suit ; la liste mène à chacune." : " : N mène de l'une à l'autre" + (since && since.read.length ? " ; D reprend les changements." : ".")) : "Aucune réponse nouvelle.",
         r.again.length && many(r.again.length, "réponse déjà lue", "réponses déjà lues") + ".", r.none.length && "Sans réponse : " + some(r.none) + ".",
         ...r.wrong.slice(0, 20).map(([name, what]) => "Réponse illisible, " + name + " : « " + what + " »."), r.wrong.length > 20 && "Et " + (r.wrong.length - 20) + " autres réponses illisibles.",
         r.older.length && "Donnée avant la réouverture, donc laissée de côté : " + some(r.older) + ".", r.closed.length && "N'attend plus de réponse : " + some(r.closed) + ".",
@@ -2937,7 +2945,7 @@
       if (href) { const a = el("a", { href }, "ouvrir " + v.answer.commit.slice(0, 10)); a.addEventListener("click", (e) => e.stopPropagation()); li.append(a); }
       if (v.lines && x.at === null) li.append(el("code", {}, v.lines.text.join("\n")));
       if (u === null && !isOver(x) && whole()) li.append(el("button", { type: "button", onclick: (e) => { e.stopPropagation(); act(x, "fermer"); openNotes(); } }, "Fermer"));
-      li.go = () => { closePanel(); visit(x); };
+      li.go = () => { closePanel(); suspend(true); visit(x); };
       li.addEventListener("click", () => { if (u === null) nudge(); else li.go(); });
       return li;
     };
@@ -3179,6 +3187,202 @@
       ...(draws.length > 1 || (draws.length && !x) ? allBalances() : []));
     $("panel").scrollTop = message ? 0 : at;
   }
+  // ---- since the version seen --------------------------------------------------------------------------------
+  // What has changed since the version that the reader has marked as seen: which entities are the same, and the state of
+  // each, are in since.js. Here: the first version read whole is the one seen, until the reader marks another; the band
+  // of a card says its state, the header how many functions have changed; N goes from one to the next, unless a draw
+  // is followed; D opens the panel, which lists them all and marks the version open as seen.
+  const Since = window.ArianeSince, complete = whole(), PLACE = "ariane.since:" + project;
+  const about = hooks.seen ? { uid: Since.uidOf(project, hooks.seen.settings), project, commit: version, date: hooks.seen.date || "", reader: hooks.seen.reader } : null;
+  let seen = null;                   // what is kept of the version seen
+  // What the comparison gives: { same: it is the version open, older: the version open is older, of: Map of a unit to
+  // { u, state, was, review }, read: the functions to be read, moved: those that only have another name or place,
+  // data: the declarations, in the order of the walk; gone, goneData: what was taken away }; null before it is known.
+  let since = null;
+  let place = {};                    // { of: the two versions, at: the identifier of the last one that N has shown, off: suspended }
+  try { place = JSON.parse(localStorage.getItem(PLACE)) || {}; } catch (e) { /* from the first one */ }
+  function keepPlace(more) {
+    place = { ...place, ...more };
+    try { localStorage.setItem(PLACE, JSON.stringify(place)); } catch (e) { /* as long as the page */ }
+  }
+
+  // Every entity that has a card and is reached, with its fingerprints; computed by short pieces, the page stays alive.
+  // null when the table was closed meanwhile.
+  let entities = null;
+  async function readEntities() {
+    if (entities) return entities;
+    const out = [];
+    let from = clock();
+    for (let u = 0; u < ids.length; u++) {
+      const rec = U(u);
+      if (!rec || !rec.x || rec.o || unitById.get(ids[u]) !== u) continue;
+      out.push({ id: ids[u], q: rec.q, sort: sortOf(u), file: (M.files && M.files[rec.f]) || "", line: rec.l, ...printOf(u) });
+      if (clock() - from > 10) { await new Promise((ok) => setTimeout(ok, 0)); if (over.signal.aborted) return null; from = clock(); }
+    }
+    return (entities = out);
+  }
+
+  // The version seen, as the browser keeps it, and what has changed since; called again when another tab has marked one.
+  // When the project was forgotten from there, nothing is kept again before it is opened again.
+  let asked = 0, forgotten = false;
+  async function readSeen() {
+    if (!about || !complete || forgotten) return;
+    const mine = ++asked, late = () => mine !== asked || over.signal.aborted;
+    let r = await Notes.store.seen(about.uid);
+    if (late() || (r && seen && r.at === seen.at)) return;
+    if (!r && seen) {
+      forgotten = true;
+      seen = since = null;
+      dressAll();
+      tendSince();
+      if (panel === "since") closePanel();
+      return;
+    }
+    if (!r) {
+      const all = await readEntities();
+      if (!all || late()) return;
+      r = await Notes.store.see(Since.record(about, all), true);
+      if (late()) return;
+    }
+    await compareTo(r, late);
+  }
+  async function compareTo(r, late = () => over.signal.aborted) {
+    const same = r.commit === version, older = !same && !!r.date && !!about.date && Date.parse(about.date) < Date.parse(r.date);
+    let states = new Map(), gone = [];
+    if (!same && !older) {
+      const all = await readEntities();
+      if (!all || late()) return;
+      ({ states, gone } = Since.compare(Since.unitsOf(r), all));
+    }
+    await writing;                     // the annotations that the browser keeps are held
+    if (late()) return;
+    seen = r;
+    const file = (x) => (M.files && M.files[U(x.u).f]) || "", list = [...states].map(([id, s]) => ({ u: unitById.get(id), ...s }));
+    list.sort((a, b) => { const x = rankOf(a.u), y = rankOf(b.u); return x !== y ? (x < y ? -1 : 1) : file(a) !== file(b) ? (file(a) < file(b) ? -1 : 1) : U(a.u).l - U(b.u).l; });
+    const isFunction = (f) => f.sort === "fonction", mine = list.filter((x) => !isData(x.u));
+    since = { same, older, of: new Map(list.map((x) => [x.u, x])), read: mine.filter((x) => Since.isRead(x.state)), moved: mine.filter((x) => !Since.isRead(x.state)), data: list.filter((x) => isData(x.u)),
+      gone: gone.filter(isFunction), goneData: gone.filter((f) => !isFunction(f)) };
+    // N begins with the changes, unless answers wait to be read again.
+    const of = r.commit + " " + r.at + " " + version;
+    if (place.of !== of) keepPlace({ of, at: null, off: tour.at !== null || placed.some((x) => x.u !== null && x.v.state === "répondue") });
+    dressAll();
+    tendSince();
+    if (panel === "since") openSince();
+  }
+  // N follows the list where the reader has last chosen something: the changes when there are some to read, unless they
+  // are suspended, which choosing an annotation in its list does too.
+  const following = () => !followed && !!since && since.read.length > 0 && !place.off;
+  const placeNow = () => (since && place.at ? since.read.findIndex((x) => ids[x.u] === place.at) : -1);
+
+  // In words. A module and a type are masculine in French.
+  const isMale = (u) => /^(module|type|typedef)$/.test(said(u));
+  const stateSays = (x) => (!isMale(x.u) ? x.state : x.state === "nouvelle" ? "nouveau" : x.state.replace(/ée$/, "é"));
+  const sinceDay = () => { const d = new Date(seen.at); return d.toLocaleDateString("fr-FR", d.getFullYear() === new Date().getFullYear() ? { day: "numeric", month: "long" } : DAY); };
+  function changeSays({ u, state, was, review }) {
+    const it = isMale(u) ? "Il" : "Elle";
+    return state === "nouvelle" ? it + " n'était pas dans la version vue le " + sinceDay() + " : " + (isMale(u) ? "nouveau, ou atteint" : "nouvelle, ou atteinte") + " depuis."
+      : state === "changée" ? "Son texte a changé depuis le " + sinceDay() + "." + (review ? " Son commentaire est resté le même : il décrit peut-être l'ancien code." : "")
+      : state === "recommentée" ? "Son commentaire a changé depuis le " + sinceDay() + ", pas son code."
+      : state === "renommée" ? it + " s'appelait " + was.q + " ; son texte n'a pas changé."
+      : it + " était dans " + was.file + " ; son texte n'a pas changé.";
+  }
+
+  // The header: how many functions have changed, or where N is among them; when there are none, what else there is.
+  // Since when is left out in a narrow window (ariane.css): the panel says it.
+  function tendSince() {
+    const b = $("since");
+    if (!b) return;
+    const { read = [], data = [], gone = [], goneData = [] } = since || {}, lost = gone.length + goneData.length, at = placeNow();
+    b.hidden = !(read.length || data.length || lost);
+    if (b.hidden) return;
+    if (read.length && at >= 0 && !place.off) b.textContent = "Changement " + (at + 1) + " sur " + read.length.toLocaleString("fr-FR");
+    else b.replaceChildren(read.length ? many(read.length, "changement") : data.length ? many(data.length, "déclaration changée", "déclarations changées") : many(lost, "entité retirée", "entités retirées"),
+      el("span", { class: "when" }, " depuis le " + sinceDay()));
+  }
+  if ($("since")) $("since").addEventListener("click", (e) => { e.currentTarget.blur(); openSince(); }, listening);
+
+  // To a function or a declaration that has changed, by the shortest way; what has changed is said beside its state.
+  function visitChange(x) {
+    if (top().fn !== x.u) openWay({ cards: wayTo({ u: x.u, key: null, l: U(x.u).l }).cards, read: null });
+    if (since.read.includes(x)) keepPlace({ at: ids[x.u] });
+    tendSince();
+    sayThere((card) => card.querySelector(".chip.since"), (box) => sayTip([el("p", {}, changeSays(x))], box));
+    return true;
+  }
+  // N: after the last one that N has shown, or after the card at the front; at the end, round to the other.
+  function nextChange(d) {
+    const { read } = since, last = placeNow(), from = last >= 0 ? last : read.findIndex((x) => x.u === top().fn), i = from < 0 ? (d > 0 ? 0 : read.length - 1) : from + d;
+    if (!read[i]) nudge();
+    return visitChange(read[i] || read[d > 0 ? 0 : read.length - 1]);
+  }
+
+  // The version open becomes the one seen; the one before comes back, if it was by mistake.
+  async function markSeen(before) {
+    const all = before ? null : await readEntities(), was = seen;
+    if (!before && !all) return;
+    const r = await Notes.store.see(before || Since.record(about, all)).catch(() => null);
+    if (!r) { openSince("Le navigateur refuse de garder la version vue."); return; }
+    asked++;
+    await compareTo(r);
+    const undo = el("button", { type: "button" }, "Annuler");
+    undo.addEventListener("click", () => markSeen(was));
+    openSince(before ? "La version vue est de nouveau " + r.commit + "." : was ? [["Cette version est marquée comme vue. ", undo]] : "Cette version est marquée comme vue.");
+  }
+
+  function openSince(message) {
+    const at = panel === "since" ? $("panel").scrollTop : 0, open = panel === "since" ? [...$("panel").querySelectorAll("details")].map((d) => d.open) : [];
+    const button = (text, go, look = "") => { const b = el("button", { type: "button", class: look }, text); b.addEventListener("click", go); return b; };
+    const link = (href, text, title) => { const a = el("a", { href, title, target: "_blank", rel: "noopener" }, text); a.addEventListener("click", (e) => e.stopPropagation()); return a; };
+    const before = (id) => { const href = hooks.at && hooks.at(seen.commit, id); return href ? link(href, "l'ancienne", "la même, dans la version vue, dans un autre onglet") : null; };
+    const row = (x) => {
+      const { u, was, review } = x, li = el("li", { class: ids[u] === place.at ? "selected" : "" }, el("b", { class: "state" + (review ? " again" : "") }, stateSays(x)), " ", el("span", { class: "name" }, U(u).q),
+        el("span", { class: "why" }, (isData(u) ? said(u) + " · " : "") + (M.files ? M.files[U(u).f] : "") + ", l. " + U(u).l + (review ? " · commentaire à revoir" : "")
+          + (was && was.q !== U(u).q ? " · s'appelait " + was.q : was && was.file !== M.files[U(u).f] ? " · était dans " + was.file : ""), was && before(was.id)));
+      li.go = () => { closePanel(); if (since.read.includes(x)) suspend(false); visitChange(x); };
+      li.addEventListener("click", li.go);
+      return li;
+    };
+    const goneRow = (f) => el("li", { class: "gone" }, el("span", { class: "name" }, f.q), el("span", { class: "why" }, (f.sort === "fonction" ? "" : f.sort + " · ") + f.file + ", l. " + f.line, before(f.id)));
+    const folded = (title, list, one) => (list.length ? el("details", {}, el("summary", {}, title + " (" + list.length.toLocaleString("fr-FR") + ")"), el("ol", {}, ...list.map(one))) : null);
+    const mark = (look) => button("Tout marquer comme vu", () => markSeen(), look), told = [];
+    if (!about) told.push(el("p", {}, "Il n'y a de version vue que pour un projet ouvert depuis GitHub ou depuis le disque."));
+    else if (!complete || !since) told.push(el("p", {}, complete ? "Comparaison en cours…" : "On ne peut comparer que quand tout le projet est lu."));
+    else {
+      const { read, moved, data, gone, goneData } = since, dated = (commit, date) => commit + (hooks.at && hooks.at(commit, null) && date ? " (" + dayOf(date) + ")" : ""), compared = hooks.compare && hooks.compare(seen.commit);
+      told.push(el("p", {}, "Version vue : " + dated(seen.commit, seen.date) + ", marquée le " + dayOf(seen.at) + "."));
+      if (since.same) told.push(el("p", {}, "C'est la version ouverte : il n'y a rien à comparer."),
+        el("p", { class: "note" }, "Ce qui changera sera montré ici. Pour comparer avec une version plus ancienne : l'ouvrir, la marquer comme vue, puis rouvrir celle-ci."));
+      else {
+        told.push(el("p", {}, "Version ouverte : " + dated(version, about.date) + ". ", compared ? link(compared, "Les comparer sur GitHub", "la page de GitHub, dans un autre onglet") : null));
+        if (since.older) told.push(el("p", {}, "La version ouverte est plus ancienne que la version vue : elle n'est pas comparée. La marquer comme vue la prendra comme point de comparaison."), el("p", { class: "buttons" }, button("Marquer celle-ci comme vue", () => markSeen())));
+        else {
+          const count = (state) => read.filter((x) => x.state === state).length, review = read.filter((x) => x.review).length;
+          const parts = [[count("changée"), "changée", "changées"], [count("nouvelle"), "nouvelle", "nouvelles"], [count("recommentée"), "recommentée", "recommentées"]].filter(([n]) => n).map(([n, one, more]) => many(n, one, more)
+            + (one === "changée" && review ? " (" + many(review, "commentaire à revoir", "commentaires à revoir") + ")" : ""));
+          told.push(el("p", {}, read.length ? "Fonctions : " + parts.join(", ") + "." : "Aucune fonction n'a changé."),
+            about.reader !== seen.reader ? el("p", { class: "note" }, "Ariane a changé depuis cette lecture : une différence peut venir d'elle.") : null,
+            el("p", { class: "buttons" }, read.length ? button("Lire la suivante (N)", () => { closePanel(); if (place.off) suspend(false); nextChange(1); }, "main") : null,
+              read.length ? button(place.off ? "Reprendre" : "Suspendre", () => { suspend(!place.off); openSince(); }) : null, mark(read.length ? "" : "main")),
+            read.length ? el("p", { class: "note" }, place.off ? "N suit les annotations." : followed ? "Un tirage est en cours, et N le suit." : "N et Maj N les suivent dans l'ordre du déroulé. Suspendre rend N aux annotations ; en choisir une dans leur liste (L) aussi.") : null,
+            read.length ? el("ol", { class: "read" }, ...read.map(row)) : null,
+            folded("Fonctions retirées, ou plus atteintes", gone, goneRow), folded("Fonctions renommées ou déplacées, au même texte", moved, row),
+            folded("Déclarations", data, row), folded("Déclarations retirées, ou plus atteintes", goneData, goneRow));
+        }
+      }
+    }
+    openPanel("since", el("h2", {}, "Depuis ma dernière visite"), message ? el("div", { class: "message", role: "status" }, ...[].concat(message).map((t) => el("p", {}, ...[].concat(t)))) : null, ...told);
+    [...$("panel").querySelectorAll("details")].forEach((d, i) => { if (open[i]) d.open = true; });
+    const now = $("panel").querySelector("li.selected");
+    $("panel").scrollTop = message ? 0 : at;
+    if (now && !at && !message) now.scrollIntoView({ block: "center" });
+  }
+  function suspend(off) { keepPlace({ off }); tendSince(); }
+  readSeen().catch(() => { /* the browser does not give it: nothing is compared */ });
+  // For tests: what was compared, and what is said of it.
+  const sinceNow = () => (since ? { same: since.same, older: since.older, seen: { commit: seen.commit, at: seen.at, units: seen.units.length }, following: following(),
+    ...Object.fromEntries(["read", "moved", "data"].map((k) => [k, since[k].map((x) => ({ id: ids[x.u], q: U(x.u).q, state: x.state, review: x.review, was: x.was && x.was.q }))])),
+    ...Object.fromEntries(["gone", "goneData"].map((k) => [k, since[k].map((f) => ({ id: f.id, q: f.q }))])) } : null);
+
   // For tests: the draws, as they are computed, and what is drawn from.
   const drawsNow = () => ({ list: draws.map((x) => ({ uid: x.v.uid, of: x.v.of, n: x.v.n, seed: x.v.seed, commit: x.v.commit, digest: x.v.digest, size: x.v.size, rank: x.rank, here: x.here, closed: !!x.v.closed, replayed: x.v.replayed, other: x.v.other, page: x.v.page,
     drawn: x.list.map((r) => ({ id: r.f.id, q: r.f.q, lines: r.f.lines, times: r.f.times, state: r.state, says: r.says, older: r.older, ms: r.ms, said: r.said, marks: r.marks })) })), followed: followed && followed.v.uid, timed: timed && timed.id });
@@ -3194,7 +3398,7 @@
   window.table = {
     snapshot, stack, openStack, zoom: (z) => { if (z !== undefined) setZoom(z); return zoom; },
     // The annotations as they are here, once those written are kept; the bar, the lines chosen.
-    notes: notesNow, draws: drawsNow, population: () => population().map(({ id, lines }) => ({ id, lines })), prints: () => ids.map((id, u) => (U(u).x ? { id, ...printOf(u) } : null)), draw: drawNow, noted: () => writing, bar: () => bar && { mode: bar.mode, text: bar.text }, picked, print: (u) => printOf(u === undefined ? top().fn : u),
+    notes: notesNow, draws: drawsNow, since: sinceNow, population: () => population().map(({ id, lines }) => ({ id, lines })), prints: () => ids.map((id, u) => (U(u).x ? { id, ...printOf(u) } : null)), draw: drawNow, noted: () => writing, bar: () => bar && { mode: bar.mode, text: bar.text }, picked, print: (u) => printOf(u === undefined ? top().fn : u),
     // Of every unit: its identifier, the name an address gives it, and the units that this name means.
     ids: () => ids.slice(), nameOf: nameOfUnit, named: unitsNamed,
     next, out, back, forward, enter, play, stop,

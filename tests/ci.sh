@@ -53,6 +53,7 @@ case "$1" in
       python3 extract/codemodel.py --index "$work/index.json" --root "$work/project" --infrastructure "$work/none.txt" --describe "$2 $tag" --out "$work/model.json" --html "$work/page.html"
       python3 tests/prints.py "$work/model.json"
       python3 tests/draw.py "$work/model.json"
+      python3 tests/since.py "$work/model.json"
     fi
     printf '%s\n' search beside notes draw table names keys | WALK=0 TICKS=0 xargs -P 2 -I{} sh -c "SCENES={} node tests/pile.js '$work/page.html' > '$work/{}.txt' 2>&1; code=\$?; echo '== {}'; tail -20 '$work/{}.txt'; exit \$code"
     SCENES=0 WALK=300 TICKS=600 node tests/pile.js "$work/page.html" ;;

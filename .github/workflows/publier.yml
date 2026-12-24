@@ -46,6 +46,7 @@ jobs:
       - run: node tests/commands.mjs
       - run: node tests/notes.js
       - run: node tests/draw.js
+      - run: node tests/since.js
       - run: node reader/vendor.mjs --check
       - run: tests/ci.sh browser
       - run: tests/ci.sh typescript
@@ -58,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parties: ["scenario links settings", "progress", "zoom hostile disk private ready typescript", "annotate review", "answers draw before"]
+        parties: ["scenario links settings", "progress", "zoom hostile disk private ready typescript", "annotate review", "answers draw before", "since"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v7

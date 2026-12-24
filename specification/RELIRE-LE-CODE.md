@@ -361,7 +361,7 @@ Pour Faust depuis `main`, ce sont 4 494 fonctions et 77 506 lignes de code. 
 
 On peut tirer dans une partie de la population :
 
-- **le code changé** depuis la dernière visite, quand cette fonction de l'application existera ;
+- **le code changé** depuis la dernière visite : l'application sait le trouver, ce tirage reste à construire ;
 - **le code que le corpus n'exécute jamais**, quand Ariane saura lire une mesure d'exécution.
 
 Le bilan ne parle alors que de cette partie, et la nomme.

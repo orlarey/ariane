@@ -397,16 +397,16 @@
   // ---- what the browser keeps ------------------------------------------------------------------------------
 
   // A base of its own, apart from what can be read or computed again: "notes", by uid; "draws" (see draw.js), by uid;
-  // "saved", by project, the date of its last backup. Without one (a private window), the annotations last as long as the page.
+  // "saved", by project, the date of its last backup; "seen" (see since.js), by project and settings, what is kept of the
+  // version marked as seen. Without one (a private window), the annotations last as long as the page.
   function open() {
     let opened = null;
-    const memory = { notes: new Map(), draws: new Map() }, dates = new Map(), told = new Set();
+    const memory = { notes: new Map(), draws: new Map(), seen: new Map() }, dates = new Map(), told = new Set();
     const base = () => (opened ||= new Promise((ok) => {
       let r;
-      try { r = indexedDB.open("ariane-notes", 2); } catch (e) { ok(null); return; }
+      try { r = indexedDB.open("ariane-notes", 3); } catch (e) { ok(null); return; }
       r.onupgradeneeded = (e) => {
-        const lists = e.oldVersion < 1 ? ["notes", "draws"] : ["draws"];
-        for (const name of lists) r.result.createObjectStore(name, { keyPath: "uid" }).createIndex("project", "project");
+        for (const name of ["notes", "draws", "seen"].slice(e.oldVersion)) r.result.createObjectStore(name, { keyPath: "uid" }).createIndex("project", "project");
         if (e.oldVersion < 1) r.result.createObjectStore("saved");
       };
       r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opened = null; }; ok(r.result); };
@@ -444,12 +444,21 @@
         if (more) tell(notes.map((n) => n.project));
         return more;
       },
+      // What is kept of the version seen; and one more that is: kept, unless `first` and there is one already. Gives the one kept.
+      seen: async (uid) => ((await base()) ? await run("seen", "readonly", (s, give) => { const r = s.get(uid); r.onsuccess = () => give(r.result); }) : memory.seen.get(uid)) || null,
+      async see(record, first = false) {
+        let kept = record;
+        if (!(await base())) { if (first && memory.seen.has(record.uid)) kept = memory.seen.get(record.uid); memory.seen.set(record.uid, kept); return kept; }
+        await run("seen", "readwrite", (s) => { const r = s.get(record.uid); r.onsuccess = () => { if (first && r.result) kept = r.result; else s.put(record); }; });
+        if (kept === record) tell([record.project]);
+        return kept;
+      },
       async count(project) { return (await self.load(project)).map(view).filter((v) => v && v.state !== "retirée").length; },
       async forget(project) {
-        for (const what of ["notes", "draws"]) for (const n of await self.load(project, what)) if (memory[what].has(n.uid)) memory[what].delete(n.uid); else await run(what, "readwrite", (s) => { s.delete(n.uid); });
+        for (const what of ["notes", "draws", "seen"]) for (const n of await self.load(project, what)) if (memory[what].has(n.uid)) memory[what].delete(n.uid); else await run(what, "readwrite", (s) => { s.delete(n.uid); });
         dates.delete(project);
         await run("saved", "readwrite", (s) => { s.delete(project); });
-        try { for (const k of ["marks:", "draw:"]) localStorage.removeItem("ariane." + k + project); } catch (e) { /* nothing was kept */ }
+        try { for (const k of ["marks:", "draw:", "since:"]) localStorage.removeItem("ariane." + k + project); } catch (e) { /* nothing was kept */ }
         tell([project]);
       },
       // The marks of the first pages, taken once.
