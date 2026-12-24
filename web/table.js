@@ -105,10 +105,10 @@
   // All that listens to the page or watches it stops when the table is closed.
   const over = new AbortController(), listening = { signal: over.signal }, watching = [];
   const watch = (f) => { const o = new ResizeObserver(f); watching.push(o); return o; };
-  const F = M.functions;
+  const F = M.functions, TS = M.source.language === "typescript", SEP = TS ? "." : "::";
   const C = M.classes || [];
   const FD = M.fields || [], V = M.variables || [];     // ariane-model/2 and /3: the data
-  const T = M.typedefs || [], E = M.enums || [], KS = M.constants || [], X = M.macros || [], G = M.methods || [];
+  const T = M.typedefs || [], E = M.enums || [], KS = M.constants || [], X = M.macros || [], G = M.methods || [], P = M.properties || [];
   // ariane-model/3: the lines of the files are written once; each text takes its own.
   if (M.src) {
     const runs = new Map();
@@ -158,6 +158,8 @@
     first.set(sort, NF + D.length);
     list.forEach((rec, i) => D.push({ sort, rec, i }));
   }
+  // What a sort is called: in TypeScript, an interface is read as a class, and the text of a file as a function.
+  const said = (u) => { const sort = sortOf(u); return !TS ? sort : sort === "classe" && U(u).i ? "interface" : sort === "typedef" ? "type" : sort === "variable globale" ? "variable du module" : u < NF && F[u].m ? (F[u].m === 2 ? "page" : "module") : sort; };
   const unitOf = (sort, i) => first.get(sort) + i;
   const classUnit = (k) => unitOf("classe", k);
   const isData = (u) => u >= NF;
@@ -169,7 +171,7 @@
   const unitById = new Map(ids.map((id, u) => [id, u]));
   // Where the walk starts: one function, or several.
   const entries = (M.source.entries || [M.source.entry]).filter((u) => F[u]);
-  const shortName = (u) => (isData(u) ? U(u).q.split("::").pop() : F[u].n);
+  const shortName = (u) => (isData(u) ? (TS && U(u).n) || U(u).q.split(SEP).pop() : F[u].n);
 
   // ---- the facts --------------------------------------------------------------------
   const stepCache = new Map();
@@ -191,8 +193,11 @@
   // kind, for a local the line of its declaration) and whether the text assigns
   // it there (write). ariane-model/3: every name libclang resolves, taken from
   // the names of the file; ariane-model/2: the data named in a body.
-  const KINDS = ["field", "var", "class", "fn", "method", "typedef", "enum", "const", "macro", "local"];
-  const IDENT = /[A-Za-z_][A-Za-z_0-9]*/y;
+  const KINDS = ["field", "var", "class", "fn", "method", "typedef", "enum", "const", "macro", "local", "property"];
+  // A name in the text. In TypeScript a name may be written as a text: the file of an import, a property ("a b": 1).
+  const IDENT = TS ? /(?<=")[^"]+|(?<=')[^']+|(?<=`)[^`]+|#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/uy : /[A-Za-z_][A-Za-z_0-9]*/y;
+  // The lines of a module that the texts it declares show: they are not in its card.
+  const foldedIn = (rec) => { const out = new Set(); for (const [a, b] of rec.z || []) for (let l = a; l <= b; l++) out.add(l - rec.l); return out; };
   const byFile = new Map((M.names || []).map(([fi, flat]) => [fi, flat]));
   const fileNames = new Map();
   function namesOfFile(fi) {         // [{ l, col, kind, target, write }], by line
@@ -211,10 +216,10 @@
   const nameCache = new Map();
   function namesOf(u) {
     if (!nameCache.has(u)) {
-      const rec = U(u), out = [];
+      const rec = U(u), out = [], folded = foldedIn(rec);
       const push = (off, col, kind, target, write) => {
         const text = rec.x[off];
-        if (text === undefined) return;
+        if (text === undefined || folded.has(off)) return;
         IDENT.lastIndex = col;
         const m = IDENT.exec(text);
         if (m) out.push(Object.freeze({ i: out.length, off, l: rec.l + off, col, len: m[0].length, name: m[0], kind, target, write }));
@@ -260,6 +265,7 @@
       case 6: d = { u: unitOf("énumération", t), line: E[t].l }; break;
       case 7: d = { u: unitOf("énumération", KS[t].e), line: KS[t].l }; break;
       case 8: d = { u: unitOf("macro", t), line: X[t].l }; break;
+      case 10: { const [kind, i] = P[t].h; d = { u: kind === "f" ? i : unitOf({ c: "classe", t: "typedef", e: "énumération", v: "variable globale" }[kind], i), line: P[t].l }; break; }
       case 9: {                  // in the text itself; or in the body that declares it, for a class declared there
         const rec = U(u);
         if (t >= rec.l && t < rec.l + rec.x.length) d = { u, line: t };
@@ -277,22 +283,24 @@
     const t = r.target;
     switch (r.kind) {
       case 0: return "champ de " + C[FD[t].k].q + " : " + FD[t].t;
-      case 1: return "variable globale : " + V[t].t;
-      case 2: return "classe " + C[t].q;
-      case 3: return (F[t].o === 2 ? "fonction de l'infrastructure " : F[t].o === 1 ? "fonction que le déroulé n'atteint pas " : "fonction ") + F[t].q;
+      case 1: return (TS ? "variable du module : " : "variable globale : ") + V[t].t;
+      case 2: return (C[t].i ? "interface " : "classe ") + C[t].q;
+      case 3: return F[t].m ? said(t) + " " + F[t].q : (F[t].o === 2 ? "fonction de l'infrastructure " : F[t].o === 1 ? "fonction que le déroulé n'atteint pas " : "fonction ") + F[t].q;
       case 4: return "méthode de " + C[G[t].k].q + ", déclarée sans corps dans le projet";
-      case 5: return "typedef " + T[t].q;
+      case 5: return (TS ? "type " : "typedef ") + T[t].q;
       case 6: return "énumération " + E[t].q;
       case 7: return "constante de l'énumération " + E[KS[t].e].q;
       case 8: return "macro";
       case 9: return "variable locale ou paramètre, déclaré l. " + t;
+      case 10: return "propriété écrite dans " + U(defOf(r, 0).u).q;
       default: return "";
     }
   }
   const nameHow = (r) => (r.kind === 0 ? (r.write ? "champ écrit" : "champ lu")
-    : r.kind === 1 ? (r.write ? "variable globale écrite" : "variable globale lue")
-    : ["", "", "classe nommée", "fonction nommée", "méthode déclarée", "typedef nommé", "énumération nommée",
-       "constante nommée", "macro nommée", ""][r.kind]);
+    : r.kind === 1 ? (TS ? "variable du module " : "variable globale ") + (r.write ? "écrite" : "lue")
+    : r.kind === 3 && F[r.target].m ? "module nommé"
+    : ["", "", "classe nommée", "fonction nommée", "méthode déclarée", TS ? "type nommé" : "typedef nommé", "énumération nommée",
+       "constante nommée", "macro nommée", "", "propriété nommée"][r.kind]);
   function phases(fn) {          // the -time phases of a body, as line ranges
     if (isData(fn)) return [];
     const out = [], open = [];
@@ -314,7 +322,9 @@
     }
     return out;
   }
-  const isConstructor = (fn) => F[fn].k !== undefined && C[F[fn].k].q.split("::").pop() === F[fn].n;
+  const isConstructor = (fn) => F[fn].k !== undefined && (TS ? F[fn].n === "constructor" : C[F[fn].k].q.split("::").pop() === F[fn].n);
+  // What a step with several targets is: the files that a computed address may name, else a virtual call.
+  const severalSay = (s) => (s.i ? "adresse calculée, " + s.t.length + " fichiers possibles" : (TS ? "appel à choix, " : "appel virtuel, ") + s.t.length + (TS ? " fonctions possibles" : " méthodes possibles"));
   const firstSentence = (text) => {
     const t = text.replace(/@brief\s+/g, "").replace(/\s+/g, " ").trim();
     const m = /^(.+?[.!?])(\s|$)/.exec(t);
@@ -599,7 +609,7 @@
       for (const c of ancestors(f.dyn)) {
         const a = s.t.find((x) => F[x].k === c);
         if (a !== undefined) {
-          return { fn: a, dyn: f.dyn, sure: true, how: "appel virtuel résolu : l'objet est un " + C[f.dyn].q };
+          return { fn: a, dyn: f.dyn, sure: true, how: (TS ? "appel à choix résolu" : "appel virtuel résolu") + " : l'objet est un " + C[f.dyn].q };
         }
       }
     }
@@ -622,7 +632,7 @@
       const a = r.choices[choice];
       if (a === undefined) return false;
       r = { fn: a, dyn: F[a].k === undefined ? null : F[a].k, sure: true,
-            how: "méthode choisie par le lecteur, parmi " + r.choices.length };
+            how: (s.i ? "fichier choisi" : TS ? "fonction choisie" : "méthode choisie") + " par le lecteur, parmi " + r.choices.length };
     }
     const caller = k !== f.cursor || f.done || f.line !== null ? at(f, k) : f;   // into it again: no longer walked
     const frames = S.frames.map((g) => (g.id === f.id ? caller : g));
@@ -752,7 +762,7 @@
   function linkLabel(it) {
     if (it.call !== undefined) {
       const s = steps(top().fn)[it.call];
-      return [el("b", {}, s.n), Array.isArray(s.t) ? " — appel virtuel, " + s.t.length + " méthodes possibles" : " — appel de " + F[s.t].q];
+      return [el("b", {}, s.n), Array.isArray(s.t) ? " — " + severalSay(s) : (F[s.t].m ? " — module " : " — appel de ") + F[s.t].q];
     }
     if (it.r) return [el("b", {}, it.r.name), " — " + nameSays(it.r) + (it.r.write ? " · écrit ici" : "")];
     return [el("b", {}, F[it.use].q), it.write ? " — écrit ce champ" : " — lit ce champ"];
@@ -817,7 +827,7 @@
       else {
         const r = resolve(s, p);
         out.push(el("b", {}, r.choices ? s.n : F[r.fn].q));
-        if (r.choices) out.push(el("span", { class: "says" }, "appel virtuel, " + r.choices.length + " méthodes possibles"));
+        if (r.choices) out.push(el("span", { class: "says" }, severalSay(s)));
         if (s.g) out.push(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, M.guards[s.g[s.g.length - 1]]));
       }
     }
@@ -837,12 +847,12 @@
   function searchIndex() {
     if (index) return index;
     const out = [], add = (name, sort, u, key, l) => { if (U(u) && U(u).x) out.push({ name, low: name.toLowerCase(), sort, u, key, l }); };
-    F.forEach((rec, i) => add(rec.q, rec.o === 2 ? "fonction de l'infrastructure" : rec.o === 1 ? "fonction hors de la tranche" : "fonction", i, null, rec.l));
-    D.forEach(({ sort, rec }, i) => add(rec.q, sort, NF + i, null, rec.l));
+    F.forEach((rec, i) => add(rec.q, said(i) + (rec.o === 2 ? " de l'infrastructure" : rec.o === 1 ? " hors de la tranche" : ""), i, null, rec.l));
+    D.forEach(({ rec }, i) => add(rec.q, said(NF + i), NF + i, null, rec.l));
     const inside = (kind, list, name, sort, unit) => list.forEach((x, i) => { if (unit(x) !== undefined) add(name(x), sort(x), unit(x), KINDS.indexOf(kind) + ":" + i, x.l); });
     if (first.has("classe")) {
-      inside("field", FD, (x) => C[x.k].q + "::" + x.n, (x) => "champ : " + x.t, (x) => classUnit(x.k));
-      inside("method", G, (x) => C[x.k].q + "::" + x.n, () => "méthode déclarée sans corps", (x) => classUnit(x.k));
+      inside("field", FD, (x) => C[x.k].q + SEP + x.n, (x) => "champ : " + x.t, (x) => classUnit(x.k));
+      inside("method", G, (x) => C[x.k].q + SEP + x.n, () => "méthode déclarée sans corps", (x) => classUnit(x.k));
     }
     if (first.has("énumération")) inside("const", KS, (x) => x.n, (x) => "constante de " + E[x.e].q, (x) => unitOf("énumération", x.e));
     return (index = out);
@@ -971,7 +981,7 @@
     const { called } = waysFromEntry(), out = [];
     for (const x of searchIndex()) {
       if (!words.every((w) => x.low.includes(w))) continue;
-      const own = x.low.slice(x.low.lastIndexOf("::") + 1).replace(/^:/, "");
+      const own = x.low.slice(x.low.lastIndexOf(!TS ? "::" : x.u < NF && F[x.u].m ? "/" : ".") + 1).replace(/^:/, "");
       const rank = Math.max(...words.map((w) => (own === w || x.low === w ? 0 : own.startsWith(w) ? 1 : own.includes(w) ? 2 : 3)));
       out.push({ x, rank, off: x.key || !called.has(x.u) ? 1 : 0, far: called.has(x.u) ? called.get(x.u).far : Infinity });
     }
@@ -997,7 +1007,7 @@
     const found = find(text), box = $("search"), n = found.length;
     searching = { found: found.slice(0, SHOWN), at: 0 };
     box.querySelector(".note").textContent = !text.trim()
-      ? "Fonctions, classes, champs, types, constantes, macros, variables globales. Entrée ouvre les cartes du plus court chemin depuis " + entries.map((u) => F[u].q).join(", ") + " ; Échap ferme."
+      ? (TS ? "Modules, fonctions, classes, champs, types, constantes, variables des modules. Entrée" : "Fonctions, classes, champs, types, constantes, macros, variables globales. Entrée") + " ouvre les cartes du plus court chemin depuis " + entries.map((u) => F[u].q).join(", ") + " ; Échap ferme."
       : n === 0 ? "Aucun nom du modèle ne contient « " + text.trim() + " »."
         : n + (n > 1 ? " noms" : " nom") + (n > SHOWN ? ", les " + SHOWN + " premiers" : "") + " : ↑ ↓ et Entrée, ou un clic.";
     box.querySelector("ol").replaceChildren(...searching.found.map((x, i) => {
@@ -1040,7 +1050,7 @@
     const l = namesOfUnits().get(name);
     if (l) return l;
     const out = [];
-    for (let u = 0; u < NF + D.length; u++) if (U(u).q.endsWith("::" + name)) out.push(u);
+    for (let u = 0; u < NF + D.length; u++) if (U(u).q.endsWith(SEP + name)) out.push(u);
     return out;
   }
   const stack = () => pile().map((f) => nameOfUnit(f.fn));
@@ -1218,8 +1228,9 @@
     const s = M.source, name = s.project || s.describe || "", title = [name, s.version].filter(Boolean).join(" · ");
     if ($("project").textContent !== title) $("project").textContent = title;
     $("project").title = ["départ : " + entries.map((u) => F[u].q).join(", "), s.date || "",
-      s.functions + " fonctions atteintes, dont " + s.with_pourquoi + " avec un commentaire qui dise à quoi elles servent",
-      F.length + " fonctions, " + C.length + " classes, " + T.length + " typedefs, " + E.length + " énumérations, " + V.length + " variables globales, " + X.length + " macros"].filter(Boolean).join("\n");
+      s.functions - (s.modules || 0) - (s.pages || 0) + " fonctions atteintes" + (s.modules ? ", dans " + s.modules + " modules" : "") + ", dont " + s.with_pourquoi + " avec un commentaire qui dise à quoi elles servent",
+      TS ? F.filter((r) => !r.m).length + " fonctions, " + F.filter((r) => r.m === 1).length + " modules, " + C.length + " classes et interfaces, " + T.length + " types, " + E.length + " énumérations, " + V.length + " variables de module"
+        : F.length + " fonctions, " + C.length + " classes, " + T.length + " typedefs, " + E.length + " énumérations, " + V.length + " variables globales, " + X.length + " macros"].filter(Boolean).join("\n");
   }
 
   // ---- the table: the cards, in piles -------------------------------------------------------
@@ -1612,11 +1623,12 @@
     const path = M.files && M.files[rec.f], last = rec.l + rec.x.length - 1;
     const out = !data && rec.o ? (rec.o === 2 ? "infrastructure" : "hors déroulé") : null;
     add(el("div", { class: "title" },
-      data ? el("span", { class: "kind", title: "une carte de déclaration : " + sortOf(fn) }, sortOf(fn)) : null,
+      data ? el("span", { class: "kind", title: "une carte de déclaration : " + said(fn) }, said(fn)) : null,
+      rec.m && !data ? el("span", { class: "kind", title: rec.m === 2 ? "une page : ses pas sont ses scripts" : "ce que le fichier exécute à son chargement ; ce qu'il déclare y est replié sur sa première ligne" }, said(fn)) : null,
       out ? el("span", { class: "kind out", title: rec.o === 2 ? "une fonction de l'infrastructure : ses appels ne sont pas des pas"
         : "une fonction que le déroulé depuis l'entrée n'atteint pas" }, out) : null,
       el("span", { class: "name" }, rec.q),
-      path ? el("span", { class: "file", title: path + ", lignes " + rec.l + " à " + last }, path) : null,
+      path && path !== rec.q ? el("span", { class: "file", title: path + ", lignes " + rec.l + " à " + last }, path) : null,
       where ? el("span", { class: "where" }, where) : null,
       chips(fn),
       f.done && !data ? el("span", { class: "walked", title: "appel déjà parcouru : Entrée y entre de nouveau" }, "✓ parcouru") : null,
@@ -1632,7 +1644,7 @@
     if (f.dyn !== null && !f.how.includes(C[f.dyn].q)) {
       badges.append(el("span", { class: "badge" }, (f.sure ? "objet : " : "objet, au moins : ") + C[f.dyn].q));
     }
-    if (f.via && f.via.r) badges.append(el("span", { class: "badge" }, "passée par pointeur : appelée plus tard"));
+    if (f.via && f.via.r) badges.append(el("span", { class: "badge" }, TS ? "donnée comme valeur : appelée plus tard, si elle l'est" : "passée par pointeur : appelée plus tard"));
     if (f.via && f.via.g) {
       const g = M.guards[f.via.g[f.via.g.length - 1]];
       badges.append(el("span", { class: "badge guard", title: "condition du texte, non évaluée" }, g));
@@ -1730,6 +1742,25 @@
   // line. A line marked ❝ has comments; the line numbers stay those of the file,
   // so a gap in them says where comments were taken out. B switches.
 
+  // Where the comments and the literal texts of a file are, as the TypeScript reader says it: [{ l, col, e, end, comment }],
+  // from its line and its column to its last line and the column after it. One can only tell a comment from a
+  // regular expression, or from what a template holds, by reading the whole text: here nothing is guessed.
+  const marksOf = new Map();
+  function marksIn(rec) {
+    if (!marksOf.has(rec.f)) {
+      const flat = (M.marks || []).find(([fi]) => fi === rec.f), out = [];
+      let l = 0;
+      for (let j = 0; flat && j < flat[1].length; j += 5) { l += flat[1][j]; out.push({ l, col: flat[1][j + 1], e: l + flat[1][j + 2], end: flat[1][j + 3], comment: flat[1][j + 4] === 1 }); }
+      marksOf.set(rec.f, out);
+    }
+    return marksOf.get(rec.f).filter((m) => m.e >= rec.l && m.l < rec.l + rec.x.length);
+  }
+  function commentsIn(rec) {
+    const kinds = rec.x.map((text) => new Array(text.length).fill(""));
+    for (const m of marksIn(rec)) if (m.comment) for (let l = Math.max(m.l, rec.l); l <= Math.min(m.e, rec.l + rec.x.length - 1); l++) kinds[l - rec.l].fill("cm", l === m.l ? m.col : 0, l === m.e ? m.end : undefined);
+    return kinds;
+  }
+
   // The comment characters of a line ("cm"), strings skipped; state.block carries
   // a /* comment */ from one line to the next.
   function lex(text, state) {
@@ -1764,9 +1795,10 @@
   const splits = new Map();
   function split(fn) {
     if (splits.has(fn)) return splits.get(fn);
-    const state = { block: false };
-    const lines = U(fn).x.map((text) => {
-      const kind = lex(text, state);
+    const state = { block: false }, rec = U(fn), folded = foldedIn(rec), known = TS ? commentsIn(rec) : null;
+    const lines = rec.x.map((text, i) => {
+      if (folded.has(i)) return { text, kind: [], end: 0, code: false, comment: "", folded: true };
+      const kind = known ? known[i] : lex(text, state);
       let end = text.length;
       while (end > 0 && (kind[end - 1] === "cm" || /\s/.test(text[end - 1]))) end--;
       const comment = kind.slice(end).includes("cm") ? text.slice(end).trim() : "";
@@ -1804,7 +1836,7 @@
   }
 
   // The text of one line of comment, without its marks.
-  const bare = (t) => t.replace(/^\/\*+!?\s?/, "").replace(/\s*\*+\/$/, "").replace(/^\/\/+[!<]?\s?/, "")
+  const bare = (t) => (TS ? t.replace(/^<!--\s?|\s?-->$/g, "") : t).replace(/^\/\*+!?\s?/, "").replace(/\s*\*+\/$/, "").replace(/^\/\/+[!<]?\s?/, "")
     .replace(/^\*(?!\/)\s?/, "").trimEnd();
   // The comments of a line, as the lines of a comment: a gap (null) between lines that
   // do not follow each other, and before and after a comment at the end of a line of code.
@@ -1829,6 +1861,7 @@
     const pre = el("pre", { class: bubbles ? "bubbles" : "" });
     let blank = false;
     sp.lines.forEach((ln, i) => {
+      if (ln.folded) return;
       if (bubbles && !ln.code) {
         if (ln.comment || blank) return;        // a comment line goes to a bubble; one blank line for many
         blank = true;
@@ -1843,6 +1876,11 @@
       const tx = el("span", { class: "tx" });
       code(tx, bubbles ? ln.text.slice(0, ln.end) : ln.text, ln.kind, links.get(i) || [], f);
       line.append(tx);
+      if (i + 1 < sp.lines.length && sp.lines[i + 1].folded) {
+        let n = 1;
+        while (i + n + 1 < sp.lines.length && sp.lines[i + n + 1].folded) n++;
+        line.append(el("span", { class: "fold", title: "ce texte a sa carte : suivre son nom" }, "… " + many(n, "ligne")));
+      }
       // A branch not kept says so once: at its directive, or at its first line when the text begins in it.
       const opens = off.get(no + 1), said = opens && opens[0] === no ? opens : out;
       if (said && !told.has(said)) {
@@ -2243,8 +2281,8 @@
     $("chooser").hidden = false;
   }
   function openChooser(s, r, k, S) {
-    offer("Appel virtuel : " + s.n, (r.hint ? "L'objet est au moins un " + r.hint + ". " : "")
-        + "Le texte ne dit pas quelle méthode s'exécute : choisir (1–9, ↑ ↓ et Entrée ; Échap annule).",
+    offer((s.i ? "Adresse calculée : " : TS ? "Appel à choix : " : "Appel virtuel : ") + s.n, (r.hint ? "L'objet est au moins un " + r.hint + ". " : "")
+        + (s.i ? "Le texte ne dit pas quel fichier est chargé" : TS ? "Le texte ne dit pas quelle fonction s'exécute" : "Le texte ne dit pas quelle méthode s'exécute") + " : choisir (1–9, ↑ ↓ et Entrée ; Échap annule).",
       r.choices.map((a) => [el("b", {}, F[a].q), why(a, false)]), r.choices.map((a) => F[a].q), (i) => enter(i, k, S));
   }
   function take(i) { const p = pick; closeChooser(); return p(i); }
@@ -2414,12 +2452,16 @@
   const many = (n, one, more = one + "s") => n.toLocaleString("fr-FR") + " " + (n > 1 ? more : one);
   const complain = (text) => { if (hooks.say) hooks.say(text, true); nudge(); };
 
+  // The text of a unit as its card shows it, a line of a module that is folded being blank: what changes there is seen
+  // in its own card. And its comments and literal texts, by the lines of this text.
+  const shownOf = (rec) => { const folded = foldedIn(rec); return !folded.size ? rec.x || [] : rec.x.map((l, i) => (folded.has(i) ? "" : l)); };
+  const marksOn = (rec) => { const folded = foldedIn(rec); return !rec.x ? [] : marksIn(rec).filter((m) => m.l >= rec.l && m.e < rec.l + rec.x.length && !folded.has(m.l - rec.l)).map((m) => [m.l - rec.l, m.col, m.e - rec.l, m.end, m.comment]); };
   // The two fingerprints of a unit, as it is in the version open.
   const printCache = new Map();
   function printOf(u) {
     if (!printCache.has(u)) {
       const rec = U(u);
-      printCache.set(u, Notes.fingerprints(rec.x || [], rec.n || rec.q.replace(/<.*$/, "").split("::").pop(), [rec.c, rec.c2 && rec.c2[0]].filter(Boolean)));
+      printCache.set(u, Notes.fingerprints(shownOf(rec), rec.n || rec.q.replace(/<.*$/, "").split(SEP).pop(), [rec.c, rec.c2 && rec.c2[0]].filter(Boolean), TS ? marksOn(rec) : null));
     }
     return printCache.get(u);
   }
@@ -2944,9 +2986,10 @@
   // spent on each is measured.
   const version = M.source.version || M.source.describe || "", FOLLOWS = "ariane.draw:" + project;
   let everyone = null;
-  // What is drawn from: every function reached, out of the infrastructure, { id, u, lines: how many hold code }.
+  // What is drawn from: every function reached, out of the infrastructure, { id, u, lines: how many hold code }; and a module
+  // that runs something when it is loaded: one that only declares has nothing to read, nor has a page.
   function population() {
-    everyone ||= F.flatMap((rec, u) => (rec && !rec.o && unitById.get(ids[u]) === u ? [{ id: ids[u], u, lines: Notes.codeLines(rec.x || []) }] : []));
+    everyone ||= F.flatMap((rec, u) => (rec && !rec.o && (!rec.m || (rec.m === 1 && steps(u).length)) && unitById.get(ids[u]) === u ? [{ id: ids[u], u, lines: Notes.codeLines(shownOf(rec), TS ? marksOn(rec) : null) }] : []));
     return everyone;
   }
   // The draws of the project, from the first: { v (see draw.js view), rank: on its commit, here: its functions are in this
@@ -3150,7 +3193,7 @@
   window.table = {
     snapshot, stack, openStack, zoom: (z) => { if (z !== undefined) setZoom(z); return zoom; },
     // The annotations as they are here, once those written are kept; the bar, the lines chosen.
-    notes: notesNow, draws: drawsNow, population: () => population().map(({ id, lines }) => ({ id, lines })), draw: drawNow, noted: () => writing, bar: () => bar && { mode: bar.mode, text: bar.text }, picked, print: (u) => printOf(u === undefined ? top().fn : u),
+    notes: notesNow, draws: drawsNow, population: () => population().map(({ id, lines }) => ({ id, lines })), prints: () => ids.map((id, u) => (U(u).x ? { id, ...printOf(u) } : null)), draw: drawNow, noted: () => writing, bar: () => bar && { mode: bar.mode, text: bar.text }, picked, print: (u) => printOf(u === undefined ? top().fn : u),
     // Of every unit: its identifier, the name an address gives it, and the units that this name means.
     ids: () => ids.slice(), nameOf: nameOfUnit, named: unitsNamed,
     next, out, back, forward, enter, play, stop,
@@ -3174,7 +3217,7 @@
     // Every card open, in the order of opening: its function, the rank of its parent; and the rank of the front.
     tree: () => {
       const S = cur(), rank = new Map(S.frames.map((f, i) => [f.id, i]));
-      return { front: rank.get(S.front), frames: S.frames.map((f) => ({ fn: U(f.fn).q, data: isData(f.fn),
+      return { front: rank.get(S.front), frames: S.frames.map((f) => ({ fn: U(f.fn).q, unit: f.fn, data: isData(f.fn),
                                                                         parent: f.parent === null ? null : rank.get(f.parent),
                                                                         via: f.parent === null ? null : viaRank(get(f.parent).fn, f.via),
                                                                         cursor: f.cursor, done: f.done })) };
@@ -3241,7 +3284,7 @@
     said: () => [...F, ...D.map((d) => d.rec)].flatMap((r) => [r.c, r.c2 && r.c2[0]]).filter(Boolean),
     noteInfo: () => {
       const f = top(), sp = split(f.fn), i = readingIndex(f);
-      return { notes: sp.notes.size, lines: U(f.fn).x.length, cursorNote: noteFor(sp, i) !== null };
+      return { notes: sp.notes.size, lines: sp.lines.filter((ln) => !ln.folded).length, folds: sp.lines.filter((ln, j) => ln.folded && j + 1 < sp.lines.length && !sp.lines[j + 1].folded).length, cursorNote: noteFor(sp, i) !== null };
     },
     // The links of the line read of the card at the front, as Shift+Enter offers them.
     links: () => lineLinks(top()).concat(fieldUses(top())).map((it) => (it.call !== undefined
@@ -3326,7 +3369,7 @@
       return { texts, names, lost, nowhere };
     },
     // The model: what it holds.
-    model: () => ({ format: M.format, functions: NF, slice: M.source.functions, classes: C.length, fields: FD.length,
+    model: () => ({ format: M.format, language: M.source.language || "c++", functions: NF, slice: M.source.functions, classes: C.length, fields: FD.length,
                     variables: V.length, typedefs: T.length, enums: E.length, macros: X.length, declarations: D.length }),
     // Every line of comment of every body goes with one line of code.
     comments: () => {

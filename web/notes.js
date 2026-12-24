@@ -30,9 +30,31 @@
   const PIECE = /(?:u8|[uUL])?R"([^()\\\s]{0,16})\([\s\S]*?\)\1"|(?:u8|[uUL])?"(?:\\[\s\S]|[^"\\\n])*"?|(?:u8|[uUL])?'(?:\\[\s\S]|[^'\\\n])*'?|\/\/(?:\\\r?\n|[^\n])*|\/\*[\s\S]*?(?:\*\/|$)|[\p{L}_][\p{L}\p{N}_]*|\.?[0-9](?:[eEpP][+-]|'?[\p{L}\p{N}_.])*|\\\r?\n|\n|[^\S\n]+|<=>|<<=|<<|\.\.\.|->\*?|::|\+\+|--|&&|\|\||\.\*|##|[-+*\/%^&|!=<]=|[\s\S]/gu;
   const isComment = (t) => t.startsWith("//") || t.startsWith("/*");
 
+  // The same for TypeScript and JavaScript, where a text alone does not say what is a comment: its marks do, the comments and
+  // the literal texts, [line, column, last line, column after it, whether it is a comment], in their order. Each is a lexeme;
+  // what is between them has names, numbers and operators only.
+  const PLAIN = /#?[\p{L}\p{Nl}$_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{N}\p{Pc}$\u200c\u200d]*|\.?[0-9](?:[eE][+-](?=[0-9])|[\p{L}\p{N}_.])*|=>|\.\.\.|\?\.|\*\*=?|(?:&&|\|\||\?\?)=?|[=!]==?|[-+*/%&|^<]=|\+\+|--|<<=?|\s+|[\s\S]/gu;
+  function* pieces(text, marks) {
+    const starts = [0];
+    for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+    let done = 0;
+    for (const [l, col, e, end, comment] of marks) {
+      const a = starts[l] + col, b = starts[e] + end;
+      if (a < done) continue;
+      for (const [t] of text.slice(done, a).matchAll(PLAIN)) yield [t, false];
+      yield [text.slice(a, b), !!comment];
+      done = b;
+    }
+    for (const [t] of text.slice(done).matchAll(PLAIN)) yield [t, false];
+  }
+
   // The lexemes of a text and its comments, apart. The end of a directive (#if, #define) is one: what
   // follows it on the next line is not the same as what follows it on its own.
-  function lexemes(text) {
+  function lexemes(text, marks = null) {
+    if (marks) {
+      const all = [...pieces(text, marks)];
+      return { code: all.filter(([t, comment]) => !comment && t.trim()).map(([t]) => t), comments: all.filter(([, comment]) => comment).map(([t]) => t) };
+    }
     const code = [], comments = [];
     let fresh = true, directive = false;
     for (const [t] of text.matchAll(PIECE)) {
@@ -47,12 +69,12 @@
   }
 
   // How many lines of a text hold code: not those that are blank, or of comment only.
-  function codeLines(lines) {
-    const held = new Set();
+  function codeLines(lines, marks = null) {
+    const held = new Set(), text = lines.map((l) => l.replace(/\r$/, "")).join("\n");
     let at = 0;
-    for (const [t] of lines.map((l) => l.replace(/\r$/, "")).join("\n").matchAll(PIECE)) {
+    for (const [t, comment] of marks ? pieces(text, marks) : text.matchAll(PIECE)) {
       const cuts = t.split("\n");
-      if (!isComment(t) && !/^(?:\s|\\\r?\n)/.test(t)) cuts.forEach((l, i) => { if (l.trim()) held.add(at + i); });
+      if (!(marks ? comment : isComment(t)) && !/^(?:\s|\\\r?\n)/.test(t)) cuts.forEach((l, i) => { if (l.trim()) held.add(at + i); });
       at += cuts.length - 1;
     }
     return held.size;
@@ -77,9 +99,9 @@
 
   // The two fingerprints of a text of the model: h, of its lexemes, where its own name is replaced by a
   // mark (renamed only, it is the same); c, of the words of its comment and of those written in it.
-  // lines: its text, whatever its ends of lines; name: its short name; said: the comments shown above it.
-  function fingerprints(lines, name, said = []) {
-    const { code, comments } = lexemes(lines.map((l) => l.replace(/\r$/, "")).join("\n")), own = name.replace(/^~/, "").replace(/<.*$/, "");
+  // lines: its text, whatever its ends of lines; name: its short name; said: the comments shown above it; marks: see pieces.
+  function fingerprints(lines, name, said = [], marks = null) {
+    const { code, comments } = lexemes(lines.map((l) => l.replace(/\r$/, "")).join("\n"), marks), own = name.replace(/^~/, "").replace(/<.*$/, "");
     return { h: digest(code.map((t) => (t === own ? "\u0001" : t)).join("\u0000")),
              c: digest([...said, ...comments].map((t) => words(t).join(" ")).filter(Boolean).join("\u0000")) };
   }

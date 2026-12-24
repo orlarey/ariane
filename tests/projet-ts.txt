@@ -1,0 +1,424 @@
+# Les fonctions et les modules, avec leurs pas
+helpers.js 2-5  module  // /* Shared by the scripts of the page. */
+helpers.js#greet 4-4  function
+other.js 1-2  module
+    2:1  hello  → other.js#hello
+other.js#hello 1-1  function
+packages/lib/src/forms.ts 1-6  module  replis 5-6
+packages/lib/src/forms.ts#area 4-6  function  // /** The area of a shape, whatever it is. */
+    5:12  area  (redéfinie)  → packages/lib/src/shape.ts#Shape.area
+packages/lib/src/index.ts 1-2  module
+    atteint packages/lib/src/forms.ts, packages/lib/src/shape.ts
+packages/lib/src/shape.ts 1-29  module  replis 3-6,9-12,15-21,24-27
+packages/lib/src/shape.ts#Base.describe 11-11  function  de packages/lib/src/shape.ts#Base
+    11:54  area  (redéfinie)  (sur le même objet)  → packages/lib/src/shape.ts#Base.area
+packages/lib/src/shape.ts#Square.constructor 15-18  constructor  de packages/lib/src/shape.ts#Square
+packages/lib/src/shape.ts#Square.area 19-19  function  de packages/lib/src/shape.ts#Square  redéfinit packages/lib/src/shape.ts#Base.area, packages/lib/src/shape.ts#Shape.area
+packages/lib/src/shape.ts#Square.describe 20-20  function  de packages/lib/src/shape.ts#Square  redéfinit packages/lib/src/shape.ts#Base.describe
+    20:36  describe  → packages/lib/src/shape.ts#Base.describe
+packages/lib/src/shape.ts#Circle.onGrow 25-25  function  de packages/lib/src/shape.ts#Circle
+packages/lib/src/shape.ts#Circle.area 26-26  function  de packages/lib/src/shape.ts#Circle  redéfinit packages/lib/src/shape.ts#Base.area, packages/lib/src/shape.ts#Shape.area
+packages/lib/src/shape.ts#unit 29-29  function
+src/heavy.ts 1-2  module
+src/heavy.ts#heavy 1-1  function
+src/heavy.ts#light 2-2  function
+src/late.ts 1-2  module
+src/late.ts#late 1-1  function
+src/late.ts#later 2-2  function
+src/main.ts 3-67  module  replis 26-34,37-41,44-47  // // The program of the page: it opens a view and listens to the user.
+    7:9  ./style  → src/style.ts
+    10:30  Square  → packages/lib/src/shape.ts#Square.constructor
+    15:3  open  (valeur)  → src/main.ts#answers.open
+    16:4  close all  (valeur)  → src/main.ts#answers.close all
+    17:17  clear  (valeur)  → src/store.ts#clear
+    53:35  closeAll  (valeur)  → src/main.ts#closeAll
+    55:45  area  (valeur)  → src/main.ts#listener.area
+    55:60  onChange  (valeur)  → src/main.ts#listener.onChange
+    56:1  report  → src/main.ts#report
+    59:11  heavy  (valeur)  → src/heavy.ts#heavy
+    59:35  ./heavy  → src/heavy.ts
+    61:29  ./late  → src/late.ts
+    62:9  keep  → src/store.ts#keep
+    63:23  ./work/worker.js  → src/work/worker.js
+    atteint src/late.ts#late, src/late.ts#later, packages/lib/src/index.ts, packages/lib/src/forms.ts, src/store.ts, src/settings.ts, packages/lib/src/shape.ts#Circle.onGrow, packages/lib/src/shape.ts#unit
+src/main.ts#answers.open 15-15  function
+    15:12  openView  → src/main.ts#openView
+src/main.ts#answers.close all 16-16  function
+    16:22  closeAll  → src/main.ts#closeAll
+src/main.ts#openView 25-34  function  // /** * Opens a view. * @param name its file in views/ */
+    27:30  ./views/${name}.ts?v=${count}  (calculé)  → src/views/first.ts | src/views/second.ts
+    30:11  save  → src/store.ts#save  [if (options?.mode === Mode.Quiet)]
+    32:29  report  → src/main.ts#report  [else de if (options?.mode === Mode.Quiet) ; for (const s of shapes)]
+    atteint src/views/first.ts#show, src/views/second.ts#show, src/views/second.ts#default
+src/main.ts#report 36-41  function
+    37:25  surface  → packages/lib/src/forms.ts#area
+    37:38  area  → packages/lib/src/forms.ts#area
+    38:5  onChange  (redéfinie)  → packages/lib/src/shape.ts#Shape.onChange
+    40:18  close  (valeur)  → src/main.ts#report.close
+src/main.ts#report.close 39-39  function
+src/main.ts#closeAll 43-47  function
+    44:11  close  (valeur)  → src/main.ts#report.close
+    44:33  report  → src/main.ts#report
+    46:27  save  → src/store.ts#save  [said.length > 3 ?]
+    46:46  clear  → src/store.ts#clear  [non (said.length > 3) :]
+src/main.ts#listener.area 55-55  function  redéfinit packages/lib/src/shape.ts#Shape.area
+src/main.ts#listener.onChange 55-55  function  redéfinit packages/lib/src/shape.ts#Shape.onChange
+    55:80  save  → src/store.ts#save
+src/settings.ts 1-13  module  replis 6-8
+    11:32  value  → src/store.ts#Counter.value
+    atteint src/store.ts
+src/store.ts 1-23  module  replis 9-10,17-22
+src/store.ts#save 8-10  function
+src/store.ts#clear 12-12  function
+src/store.ts#keep 14-14  function
+src/store.ts#Counter.value 19-19  accessor  de src/store.ts#Counter
+src/store.ts#Counter.value~2 20-20  accessor  de src/store.ts#Counter
+src/store.ts#Counter.step 21-21  function  de src/store.ts#Counter
+    21:17  value  (sur le même objet)  → src/store.ts#Counter.value~2
+    21:30  value  (sur le même objet)  → src/store.ts#Counter.value
+src/style.ts 1-1  module
+src/unused.ts 1-1  module
+src/views/first.ts 1-1  module
+src/views/first.ts#show 1-1  function
+src/views/second.ts 1-2  module
+src/views/second.ts#show 1-1  function
+src/views/second.ts#default 2-2  function
+    2:22  show  → src/views/second.ts#show
+src/work/worker.js 1-7  module  replis 4-6
+    7:38  Task  → src/work/worker.js#Task.constructor  [donnée à `onmessage`]
+    7:51  run  → src/work/worker.js#Task.run  [donnée à `onmessage`]
+    atteint src/heavy.ts
+src/work/worker.js#Task.constructor 4-4  constructor  de src/work/worker.js#Task
+src/work/worker.js#Task.done 4-4  function  de src/work/worker.js#Task
+    4:50  heavy  → src/heavy.ts#heavy
+src/work/worker.js#Task.run 5-5  function  de src/work/worker.js#Task
+    5:23  done  (sur le même objet)  → src/work/worker.js#Task.done
+index.html#script 10-13  module
+    12:5  hello  → index.html#hello
+index.html#hello 11-11  function
+    11:31  greet  → helpers.js#greet
+index.html 1-16  page  replis 11-12
+    7:16  helpers.js  → helpers.js
+    10:4  script  → index.html#script
+    14:30  /src/main.ts  → src/main.ts
+other.html 1-1  page
+    1:14  other.js  → other.js
+
+# Les classes et les interfaces
+packages/lib/src/shape.ts#Shape 2-6  interface  // /** What has an area. */
+    champ name  l. 3  : string
+    champ onChange  l. 5  : (s: Shape) => void
+    méthodes area
+packages/lib/src/shape.ts#Base 8-12  class  de packages/lib/src/shape.ts#Shape
+    champ name  l. 9  : string
+    méthodes area
+packages/lib/src/shape.ts#Square 14-21  class  de packages/lib/src/shape.ts#Base
+    champ side  l. 15  : number
+packages/lib/src/shape.ts#Circle 23-27  class  de packages/lib/src/shape.ts#Base
+    champ radius  l. 24  : number
+src/store.ts#Counter 16-22  class
+    champ #n  l. 17  : number
+    champ made  l. 18  : number
+src/unused.ts#Unused 1-1  interface
+    champ never  l. 1  : true
+src/work/worker.js#Task 3-6  class
+    champ n  l. 4  : any
+
+# Les types
+src/settings.ts#Options 5-8
+
+# Les énumérations
+src/settings.ts#Mode 3-3
+    constantes Loud, Quiet
+
+# Les variables des modules
+helpers.js#tools 5-5  : { mark: string; }
+src/main.ts#shapes 10-10  : Shape[]
+src/main.ts#count 11-11  : number  // // how many times it was opened
+src/main.ts#answers 14-19  : Record<string, () => void>  // /* What the page answers to: one function for each word. */
+src/main.ts#listener 55-55  : Shape
+src/settings.ts#settings 10-10  : Options
+src/store.ts#kept 3-3  : Map<string, string>
+src/store.ts#limits 4-4  : { most: number; least: number; }
+src/store.ts#counter 23-23  : Counter
+
+# Les propriétés sans classe
+helpers.js@130 5  dans helpers.js#tools
+src/main.ts@606 17  dans src/main.ts#answers
+src/main.ts@629 18  dans src/main.ts#answers
+src/main.ts@1127 40  dans src/main.ts#report
+src/main.ts@1471 55  dans src/main.ts#listener
+src/main.ts@1751 63  dans src/main.ts
+src/settings.ts@194 10  dans src/settings.ts#settings
+src/settings.ts@211 10  dans src/settings.ts#settings
+src/settings.ts@219 10  dans src/settings.ts#settings
+src/settings.ts@229 10  dans src/settings.ts#settings
+src/store.ts@108 4  dans src/store.ts#limits
+src/store.ts@118 4  dans src/store.ts#limits
+src/settings.ts@106 6  dans src/settings.ts#Options
+src/settings.ts@120 7  dans src/settings.ts#Options
+src/settings.ts@129 7  dans src/settings.ts#Options
+src/settings.ts@144 7  dans src/settings.ts#Options
+
+# Les pages, les modules que rien n'importe, ce qui est écarté
+index.html  helpers.js, index.html#script, src/main.ts
+other.html  other.js
+racines
+écartés  ["src/views/first.test.ts","tests/t.ts","vendor/small.js"]
+comptes  {"files":16,"lines":167,"modules":16,"anonymous":3,"names":263,"links":233,"library":27,"untyped":2,"absent":1,"unknown":0}
+
+# Les noms, ligne par ligne : le nom, = s'il est écrit, sa sorte et ce qu'il nomme
+
+helpers.js  marques c1:1-41 t2:1-13 t4:30-38 t5:21-24
+  4| function greet(who) { return "hello " + who + tools.mark; }  
+       greet→f:#greet  who→l:4  who→l:4  tools→v:#tools  mark→p:@130
+  5| var tools = { mark: "!" };  
+       tools→v:#tools
+
+other.js  marques
+  1| function hello() { return typeof greet; }  
+       hello→f:#hello
+  2| hello();  
+       hello→f:#hello
+
+packages/lib/src/forms.ts  marques t1:28-40 c3:1-44
+  1| import type { Shape } from "./shape.js";  
+       Shape→c:packages/lib/src/shape.ts#Shape  ./shape.js→f:packages/lib/src/shape.ts
+  4| export function area(s: Shape): number {  
+       area→f:#area  s→l:4  Shape→c:packages/lib/src/shape.ts#Shape
+  5| return s.area();  
+       s→l:4  area→f:packages/lib/src/shape.ts#Shape.area
+
+packages/lib/src/index.ts  marques t1:33-45 t2:15-27
+  1| export { area as surface } from "./forms.js";  
+       area→f:packages/lib/src/forms.ts#area  surface→f:packages/lib/src/forms.ts#area  ./forms.js→f:packages/lib/src/forms.ts
+  2| export * from "./shape.js";  
+       ./shape.js→f:packages/lib/src/shape.ts
+
+packages/lib/src/shape.ts  marques c1:1-25 t9:10-16 t11:43-46 t17:17-25 t20:23-27
+  2| export interface Shape {  
+       Shape→c:#Shape
+  3| name: string;  
+       name→m:#Shape.name
+  4| area(): number;  
+       area→f:#Shape.area
+  5| onChange?: (s: Shape) => void;  
+       onChange→m:#Shape.onChange  s→l:5  Shape→c:#Shape
+  8| export abstract class Base implements Shape {  
+       Base→c:#Base  Shape→c:#Shape
+  9| name = "base";  
+       name→m:#Base.name
+  10| abstract area(): number;  
+       area→f:#Base.area
+  11| describe(): string { return this.name + " " + this.area(); }  
+       describe→f:#Base.describe  name→m:#Base.name  area→f:#Base.area
+  14| export class Square extends Base {  
+       Square→c:#Square  Base→c:#Base
+  15| constructor(private side: number) {  
+       constructor→f:#Square.constructor  side→m:#Square.side
+  17| this.name = "square";  
+       name=→m:#Base.name
+  19| area() { return this.side ** 2; }  
+       area→f:#Square.area  side→m:#Square.side
+  20| describe() { return "a " + super.describe(); }  
+       describe→f:#Square.describe  describe→f:#Base.describe
+  23| export class Circle extends Base {  
+       Circle→c:#Circle  Base→c:#Base
+  24| radius = unit();  
+       radius→m:#Circle.radius  unit→f:#unit
+  25| onGrow = () => { this.radius++; };  
+       onGrow→f:#Circle.onGrow  radius=→m:#Circle.radius
+  26| area() { return Math.PI * this.radius ** 2; }  
+       area→f:#Circle.area  radius→m:#Circle.radius
+  29| function unit() { return 1; }  
+       unit→f:#unit
+
+src/heavy.ts  marques
+  1| export function heavy() { return 1; }  
+       heavy→f:#heavy
+  2| export function light() { return 0; }  
+       light→f:#light
+
+src/late.ts  marques t1:33-56 t2:48-55
+  1| export function late() { return "http://not.a.comment/"; }  
+       late→f:#late
+  2| export const later = function named() { return /\/\*"/; };  
+       later→f:#later  named→f:#later
+
+src/main.ts  marques c1:1-69 t3:53-65 t4:22-40 t5:24-33 t6:46-58 t7:8-17 t8:29-39 c11:16-47 c13:1-60 t15:21-28 t16:3-14 c21:1-24:4 t27:29-40 t27:44-53 t27:58-60 t49:27-36 t50:17-20 t53:25-33 t55:33-43 t59:34-43 t61:28-36 t63:22-40 t63:68-76
+  3| import { surface, Square, Circle, type Shape } from "@petit/lib";  
+       surface→f:packages/lib/src/forms.ts#area  Square→c:packages/lib/src/shape.ts#Square  Circle→c:packages/lib/src/shape.ts#Circle  Shape→c:packages/lib/src/shape.ts#Shape  @petit/lib→f:packages/lib/src/index.ts
+  4| import { area } from "@petit/lib/forms";  
+       area→f:packages/lib/src/forms.ts#area  @petit/lib/forms→f:packages/lib/src/forms.ts
+  5| import * as store from "./store";  
+       store→f:src/store.ts  ./store→f:src/store.ts
+  6| import settings, { Mode, type Options } from "./settings";  
+       settings→v:src/settings.ts#settings  Mode→e:src/settings.ts#Mode  Options→t:src/settings.ts#Options  ./settings→f:src/settings.ts
+  7| import "./style";  
+       ./style→f:src/style.ts
+  8| import type { Unused } from "./unused";  
+       Unused→c:src/unused.ts#Unused  ./unused→f:src/unused.ts
+  10| const shapes: Shape[] = [new Square(2), new Circle()];  
+       shapes→v:#shapes  Shape→c:packages/lib/src/shape.ts#Shape  Square→c:packages/lib/src/shape.ts#Square  Circle→c:packages/lib/src/shape.ts#Circle
+  11| let count = 0; // how many times it was opened  
+       count→v:#count
+  14| const answers: Record<string, () => void> = {  
+       answers→v:#answers
+  15| open() { openView("first"); },  
+       open→f:#answers.open  openView→f:#openView
+  16| "close all": () => closeAll(),  
+       close all→f:#answers.close all  closeAll→f:#closeAll
+  17| forget: store.clear,  
+       store→f:src/store.ts  clear→f:src/store.ts#clear
+  25| export async function openView(name: string, options?: Options) {  
+       openView→f:#openView  name→l:25  options→l:25  Options→t:src/settings.ts#Options
+  26| count++;  
+       count=→v:#count
+  27| const view = await import(`./views/${name}.ts?v=${count}`);  
+       view→l:27  name→l:25  count→v:#count
+  28| view.show();  
+       view→l:27
+  29| if (options?.mode === Mode.Quiet) {  
+       options→l:25  mode→p:src/settings.ts@106  Mode→e:src/settings.ts#Mode  Quiet→k:src/settings.ts#Mode.Quiet
+  30| store.save(name);  
+       store→f:src/store.ts  save→f:src/store.ts#save  name→l:25
+  32| for (const s of shapes) report(s);  
+       s→l:32  shapes→v:#shapes  report→f:#report  s→l:32
+  36| function report(s: Shape) {  
+       report→f:#report  s→l:36  Shape→c:packages/lib/src/shape.ts#Shape
+  37| const line = s.name + surface(s) + area(s);  
+       line→l:37  s→l:36  name→m:packages/lib/src/shape.ts#Shape.name  surface→f:packages/lib/src/forms.ts#area  s→l:36  area→f:packages/lib/src/forms.ts#area  s→l:36
+  38| s.onChange?.(s);  
+       s→l:36  onChange→m:packages/lib/src/shape.ts#Shape.onChange  s→l:36
+  39| function close() { console.log(line); }  
+       close→f:#report.close  line→l:37
+  40| return { line, close };  
+       line→l:37  close→f:#report.close
+  43| const closeAll = () => {  
+       closeAll→f:#closeAll
+  44| const { close, line: said } = report(shapes[0]);  
+       close→f:#report.close  line→p:@1127  said→l:44  report→f:#report  shapes→v:#shapes
+  45| close();  
+       close→l:44
+  46| said.length > 3 ? store.save(said) : store.clear();  
+       said→l:44  store→f:src/store.ts  save→f:src/store.ts#save  said→l:44  store→f:src/store.ts  clear→f:src/store.ts#clear
+  49| document.addEventListener("keydown", (e) => {  
+       e→l:49
+  50| if (e.key === "o") answers.open();  
+       e→l:49  answers→v:#answers
+  51| answers[e.key]?.();  
+       answers→v:#answers  e→l:49
+  53| window.addEventListener("resize", closeAll);  
+       closeAll→f:#closeAll
+  55| const listener: Shape = { name: "listener", area: () => 0, onChange(s) { store.save(s.name); } };  
+       listener→v:#listener  Shape→c:packages/lib/src/shape.ts#Shape  name=→m:packages/lib/src/shape.ts#Shape.name  area→f:#listener.area  onChange→f:#listener.onChange  s→l:55  store→f:src/store.ts  save→f:src/store.ts#save  s→l:55  name→m:packages/lib/src/shape.ts#Shape.name
+  56| report(listener);  
+       report→f:#report  listener→v:#listener
+  59| const { heavy } = await import("./heavy");  
+       heavy→f:src/heavy.ts#heavy  ./heavy→f:src/heavy.ts
+  60| heavy();  
+       heavy→l:59
+  61| const all = await import("./late");  
+       all→l:61  ./late→f:src/late.ts
+  62| store.keep(all);  
+       store→f:src/store.ts  keep→f:src/store.ts#keep  all→l:61
+  63| new Worker(new URL("./work/worker.js", import.meta.url), { type: "module" });  
+       ./work/worker.js→f:src/work/worker.js
+  66| export type { Unused };  
+       Unused→c:src/unused.ts#Unused
+  67| export default settings;  
+       settings→v:src/settings.ts#settings
+
+src/settings.ts  marques t1:25-34 t3:34-41
+  1| import { counter } from "./store";  
+       counter→v:src/store.ts#counter  ./store→f:src/store.ts
+  3| export enum Mode { Loud, Quiet = "quiet" }  
+       Mode→e:#Mode  Loud→k:#Mode.Loud  Quiet→k:#Mode.Quiet
+  5| export type Options = {  
+       Options→t:#Options
+  6| mode: Mode;  
+       Mode→e:#Mode
+  10| const settings: Options = { mode: Mode.Loud, size: { width: 1, height: 2 } };  
+       settings→v:#settings  Options→t:#Options  mode=→p:@106  Mode→e:#Mode  Loud→k:#Mode.Loud  size=→p:@120  width=→p:@129  height=→p:@144
+  11| settings.size!.width = counter.value;  
+       settings→v:#settings  size→p:@120  width=→p:@129  counter→v:src/store.ts#counter  value→f:src/store.ts#Counter.value
+  13| export default settings;  
+       settings→v:#settings
+
+src/store.ts  marques t1:30-42 t9:55-57
+  1| import type { Options } from "./settings";  
+       Options→t:src/settings.ts#Options  ./settings→f:src/settings.ts
+  3| const kept = new Map<string, string>();  
+       kept→v:#kept
+  4| export const limits = { most: 10, least: 1 };  
+       limits→v:#limits
+  6| export function save(text: string): void;  
+       save→f:#save  text→l:6
+  7| export function save(text: number): void;  
+       save→f:#save  text→l:7
+  8| export function save(text: string | number) {  
+       save→f:#save  text→l:8
+  9| if (kept.size < limits.most) kept.set(String(text), "");  
+       kept→v:#kept  limits→v:#limits  most→p:@108  kept→v:#kept  text→l:8
+  12| export const clear = () => kept.clear();  
+       clear→f:#clear  kept→v:#kept
+  14| export function keep(what: unknown, _: Options | null = null) { return what; }  
+       keep→f:#keep  what→l:14  _→l:14  Options→t:src/settings.ts#Options  what→l:14
+  16| class Counter {  
+       Counter→c:#Counter
+  17| #n = 0;  
+       #n→m:#Counter.#n
+  18| static made = 0;  
+       made→m:#Counter.made
+  19| get value() { return this.#n; }  
+       value→f:#Counter.value  #n→m:#Counter.#n
+  20| set value(n) { this.#n = n; }  
+       value→f:#Counter.value~2  n→l:20  #n=→m:#Counter.#n  n→l:20
+  21| step() { this.value = this.value + 1; return this; }  
+       step→f:#Counter.step  value→f:#Counter.value~2  value→f:#Counter.value
+  23| export const counter = new Counter();  
+       counter→v:#counter  Counter→c:#Counter
+
+src/style.ts  marques t1:27-34
+
+src/unused.ts  marques
+  1| export interface Unused { never: true }  
+       Unused→c:#Unused  never→m:#Unused.never
+
+src/views/first.ts  marques t1:33-45 t1:45-54 t1:54-63
+  1| export function show() { return `// not a ${"comment"} either`; }  
+       show→f:#show
+
+src/views/second.ts  marques
+  1| export function show() { return 2; }  
+       show→f:#show
+  2| export default () => show();  
+       default→f:#default  show→f:#show
+
+src/work/worker.js  marques t1:23-33
+  1| import { heavy } from "../heavy";  
+       heavy→f:src/heavy.ts#heavy  ../heavy→f:src/heavy.ts
+  3| class Task {  
+       Task→c:#Task
+  4| constructor(n) { this.n = n; this.done = () => heavy(this.n); }  
+       constructor→f:#Task.constructor  n→l:4  n=→m:#Task.n  n→l:4  done→f:#Task.done  heavy→f:src/heavy.ts#heavy  n→m:#Task.n
+  5| run() { return this.done() + this.n; }  
+       run→f:#Task.run  done→f:#Task.done  n→m:#Task.n
+  7| onmessage = (e) => { postMessage(new Task(e.data).run()); };  
+       e→l:7  Task→c:#Task  e→l:7  run→f:#Task.run
+
+index.html  marques c5:3-43 t11:37-43
+  7| <script src="helpers.js"></script>  
+       helpers.js→f:helpers.js
+  10| <script>  
+       script→f:#script
+  11| function hello() { return greet("page"); }  
+       hello→f:#hello  greet→f:helpers.js#greet
+  12| hello();  
+       hello→f:#hello
+  14| <script type="module" src="/src/main.ts"></script>  
+       /src/main.ts→f:src/main.ts
+
+other.html  marques
+  1| <script src="other.js"></script>  
+       other.js→f:other.js

@@ -1,6 +1,7 @@
-// The model of a C or C++ project (what the table shows), from its index (ariane-code/2).
+// The model of a project (what the table shows), from its index (ariane-code/2): the one of the C++ reader, or the one of
+// the TypeScript reader (../ts/read.js), which says a few things more; they are marked below, and change nothing for C++.
 //
-// The rules of extract/codemodel.py, in the page; tests/model.py judges that both give the same model.
+// For C++, the rules of extract/codemodel.py, in the page; tests/model.py judges that both give the same model.
 // Two differences, asked for by the caller: several points of departure, and `whole`, which keeps
 // every text of the project and not only what the walk and its names reach. A function that the walk
 // does not reach is then in the model all the same, marked as such (o: 1).
@@ -131,9 +132,10 @@ function overridersOf(functions) {
 
 // ---- the texts -----------------------------------------------------------------------------------
 
-// The files of the project: their lines, and the columns of libclang (in bytes) as columns of a text.
+// The files of the project: their lines, and the columns of libclang (in bytes) as columns of a text. With utf16, the
+// columns of the index are those of the text already.
 class Sources {
-  constructor(files) { this.files = files; this.known = new Map(); }
+  constructor(files, utf16) { this.files = files; this.utf16 = utf16; this.known = new Map(); }
   get(path) {
     let f = this.known.get(path);
     if (f) return f;
@@ -144,6 +146,7 @@ class Sources {
   }
   // The column, from 0, of a character of the text, from the one of its first byte, from 1.
   column(path, line, col) {
+    if (this.utf16) return col - 1;
     const f = this.get(path);
     if (f.plain) return col - 1;
     if (!f.starts) { f.starts = [0]; f.bytes.forEach((b, i) => { if (b === 10) f.starts.push(i + 1); }); }
@@ -161,8 +164,8 @@ class Sources {
 
 // The kinds of the names, as the model numbers them: a field, a global variable, a class, a function, a
 // method declared without a body, a typedef, an enumeration, one of its constants, a macro, a local
-// variable or parameter.
-const KINDS = { m: 0, v: 1, c: 2, f: 3, g: 4, t: 5, e: 6, k: 7, x: 8, l: 9 };
+// variable or parameter; and in TypeScript, a property that a text writes without a class to declare it.
+const KINDS = { m: 0, v: 1, c: 2, f: 3, g: 4, t: 5, e: 6, k: 7, x: 8, l: 9, p: 10 };
 const IDENT = /~?[A-Za-z_][A-Za-z_0-9]*/y;
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -183,16 +186,28 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
   const tables = { f: functions, c: index.classes, t: index.typedefs, e: index.enums, v: index.variables, x: index.macros };
   const has = (table, u) => Object.prototype.hasOwnProperty.call(tables[table], u);
   const isInfra = (f) => infrastructure.some((p) => f.file.startsWith(p));
-  const sources = new Sources(files);
+  const typescript = index.language === "typescript", sources = new Sources(files, index.columns === "utf16");
 
   // The functions a step may run: its callee, if it has a body, and the overriders of a virtual callee
-  // (a pure virtual method has no body, only overriders).
-  const targets = (s) => [...(s.target && has("f", s.target) ? [s.target] : []), ...((s.target && s.virtual && overriders.get(s.target)) || [])];
+  // (a pure virtual method has no body, only overriders). A step of TypeScript may have several callees.
+  const targetsOf = (t, virtual) => [...(t && has("f", t) ? [t] : []), ...((t && virtual && overriders.get(t)) || [])];
+  const targets = (s) => (s.targets ? [...new Set(s.targets.flatMap((t) => targetsOf(t, s.virtual)))] : targetsOf(s.target, s.virtual));
 
-  const kept = new Set(entries), walk = [...entries];
+  const kept = new Set(entries), walk = [...entries], waiting = new Map();
   for (let i = 0; i < walk.length; i++) {
-    for (const s of functions[walk[i]].steps) for (const t of targets(s)) if (!kept.has(t) && !isInfra(functions[t])) { kept.add(t); walk.push(t); }
+    const go = (t) => { if (!kept.has(t) && !isInfra(functions[t])) { kept.add(t); walk.push(t); } };
+    for (const s of functions[walk[i]].steps) {
+      for (const t of targets(s)) {
+        // In TypeScript, what redefines a method is a candidate from the time when its module is loaded.
+        const home = functions[t].home;
+        if (home === undefined || !s.virtual || kept.has(home) || (s.targets || [s.target]).includes(t)) go(t);
+        else (waiting.get(home) || waiting.set(home, []).get(home)).push(t);
+      }
+    }
+    (functions[walk[i]].loads || []).forEach(go);                            // what a text makes run without a step
+    if (waiting.has(walk[i])) { waiting.get(walk[i]).forEach(go); waiting.delete(walk[i]); }
   }
+  const mayRun = (s) => { const all = targets(s); return typescript && s.virtual ? all.filter((t) => kept.has(t) || (s.targets || [s.target]).includes(t)) : all; };
 
   // What holds a field, a method declared without a body, a constant.
   const fieldOwner = new Map(), fieldRec = new Map(), methodOwner = new Map(), constOwner = new Map();
@@ -210,6 +225,7 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
     if (kind === "f") return has("f", u) ? ["f", u] : methodOwner.has(u) ? ["c", methodOwner.get(u)[0]] : null;
     if (kind === "m") return fieldOwner.has(u) ? ["c", fieldOwner.get(u)] : null;
     if (kind === "k") return constOwner.has(u) ? ["e", constOwner.get(u)[0]] : null;
+    if (kind === "p") return index.properties[u].holder;
     return kind in tables && has(kind, u) ? [kind, u] : null;
   }
 
@@ -257,7 +273,8 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
     if (table === "f") {
       const f = functions[u];
       if (f.class && has("c", f.class)) need("c", f.class);
-      for (const s of f.steps) for (const t of targets(s)) if (!isInfra(functions[t])) need("f", t);
+      for (const s of f.steps) for (const t of mayRun(s)) if (!isInfra(functions[t])) need("f", t);
+      for (const t of f.loads || []) need("f", t);
     } else if (table === "c") for (const b of index.classes[u].bases) if (has("c", b)) need("c", b);
   }
 
@@ -272,14 +289,15 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
   const orders = { c: byName("c"), v: byName("v"), t: byName("t"), e: byName("e"), x: byName("x") };
   const number = ranks(order), numbers = Object.fromEntries(Object.entries(orders).map(([t, l]) => [t, ranks(l)]));
   const fieldOrder = orders.c.flatMap((c) => (index.classes[c].fields || []).map((fd) => fd.usr)), fieldNumber = ranks(fieldOrder);
-  const guards = [], guardNumber = new Map(), methods = [], methodNumber = new Map(), constants = [], constantNumber = new Map();
+  const guards = [], guardNumber = new Map(), methods = [], methodNumber = new Map(), constants = [], constantNumber = new Map(), properties = [], propertyNumber = new Map();
   const guard = (text) => { if (!guardNumber.has(text)) { guardNumber.set(text, guards.length); guards.push(text); } return guardNumber.get(text); };
 
-  // The common part of a text: its file, its first and last lines, its comment (a macro has none).
+  // The common part of a text: its file, its first and last lines, its comment (a macro has none). The TypeScript reader
+  // gives the comment that touches the definition, and no other.
   function declared(rec, table) {
     const out = { f: fileNo(rec.file), l: rec.line, e: rec.end ?? rec.line }, other = rec.declared || rec;
     const [given, before] = lastBlock(other.comment || "");
-    let own = table !== "x" ? sources.touching(rec.file, out.l, out.e, table === "v") : "";
+    let own = table !== "x" && !typescript ? sources.touching(rec.file, out.l, out.e, table === "v") : "";
     if (!own && other !== rec) own = rec.comment;                          // behind an empty line
     const [first, second] = commentsShown(lastBlock(own)[0], given);
     if (first) out.c = first;
@@ -294,7 +312,7 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
     const text = sources.get(path).lines[line - 1];
     let at = sources.column(path, line, col);
     if (!text.startsWith(name, at)) at = text.indexOf(name, at);
-    return at < 0 ? null : [line - first, at, [...name].length];
+    return at < 0 ? null : [line - first, at, typescript ? name.length : [...name].length];
   }
 
   // Each name, as the model writes it: its kind and its target (see KINDS).
@@ -314,6 +332,10 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
       if (!numbers.e.has(e)) return null;
       return [KINDS.k, once(constantNumber, constants, () => ({ n: k.name, e: numbers.e.get(e), l: k.line }))];
     }
+    if (kind === "p") {
+      const { name, line: l, holder: [t, h] } = index.properties[u], i = (t === "f" ? number : numbers[t]).get(h);
+      return i === undefined ? null : [KINDS.p, once(propertyNumber, properties, () => ({ n: name, h: [t, i], l }))];
+    }
     return numbers[kind].has(u) ? [KINDS[kind], numbers[kind].get(u)] : null;
   }
 
@@ -322,8 +344,10 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
   const readers = new Map(), writers = new Map(), byFile = new Map();
   for (const u of order) (byFile.get(functions[u].file) || byFile.set(functions[u].file, []).get(functions[u].file)).push(u);
   for (const [path, us] of byFile) {
-    const owner = new Map(), size = (u) => functions[u].end - functions[u].line;
-    for (const u of us.slice().sort((a, b) => size(b) - size(a))) for (const r of namesIn(path, functions[u].line, functions[u].end)) owner.set(r[0] + ":" + r[1], u);
+    // In TypeScript several functions may share a line: their columns part them. What a module shows folded is not its own.
+    const owner = new Map(), size = (u) => functions[u].end - functions[u].line + (functions[u].cols ? (functions[u].cols[1] - functions[u].cols[0]) * 1e-6 : 0);
+    const within = ({ line, end, cols, folds }, r) => !cols ? !folds || !folds.some(([a, b]) => r[0] >= a && r[0] <= b) : (r[0] > line || r[1] >= cols[0]) && (r[0] < end || r[1] < cols[1]);
+    for (const u of us.slice().sort((a, b) => size(b) - size(a))) for (const r of namesIn(path, functions[u].line, functions[u].end)) if (!typescript || within(functions[u], r)) owner.set(r[0] + ":" + r[1], u);
     for (const r of indexNames[path] || []) {
       if (r[2] !== "m" || !fieldNumber.has(usrs[r[3]])) continue;
       const u = owner.get(r[0] + ":" + r[1]), table = r.length > 4 ? writers : readers;
@@ -336,11 +360,12 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
   const outFunctions = order.map((u, i) => {
     const f = functions[u], rec = { u, n: f.name, q: f.qname, ...declared(f, "f") };
     if (!kept.has(u)) rec.o = isInfra(f) ? 2 : 1;
+    if (f.module) { rec.m = f.page ? 2 : 1; if (f.folds) rec.z = f.folds; }                // a module, and the lines of it that other texts show
     if (numbers.c.has(f.class)) { rec.k = numbers.c.get(f.class); (membersOf.get(rec.k) || membersOf.set(rec.k, []).get(rec.k)).push(i); }
     rec.p = hasPourquoi(rec.c || "") ? 1 : 0;
     rec.s = [];
     for (const s of f.steps) {
-      const ts = targets(s).filter((t) => number.has(t) && !isInfra(functions[t])).map((t) => number.get(t));
+      const ts = mayRun(s).filter((t) => number.has(t) && !isInfra(functions[t])).map((t) => number.get(t));
       if (!ts.length && !s.marker && !s.marker_end) continue;
       const step = { n: s.name, l: s.line };
       if (ts.length) {
@@ -350,6 +375,7 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
       }
       if (s.reference) step.r = 1;
       if (s.self) step.s = 1;
+      if (s.computed) step.i = 1;                                             // the files that a computed address may name
       if (s.guards && s.guards.length) step.g = s.guards.map(guard);
       if (s.marker) step.m = s.marker;
       if (s.marker_end) step.me = s.marker_end;
@@ -362,6 +388,7 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
     const ic = index.classes[c];
     const rec = { u: c, q: ic.qname, b: ic.bases.filter((b) => numbers.c.has(b)).map((b) => numbers.c.get(b)), ...declared(ic, "c") };
     rec.p = hasPourquoi(rec.c || "") ? 1 : 0;
+    if (ic.kind === "interface") rec.i = 1;
     rec.d = (ic.fields || []).map((fd) => fieldNumber.get(fd.usr));
     rec.m = membersOf.get(i) || [];
     return rec;
@@ -391,7 +418,9 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
   for (const table in texts) for (const u of texts[table]) { const [path, first, last] = place(table, u); (spans.get(path) || spans.set(path, []).get(path)).push([first, last]); }
   // With them, the branches of #if that no unit kept: [line of the directive that opens it, line of the next one, the
   // directives that lead to it].
-  const src = [], names = [], skipped = [];
+  // With TypeScript, where its comments and its literal texts are: [line, from the previous one; column; how many lines
+  // further it ends; the column after it; 1 for a comment].
+  const src = [], names = [], skipped = [], marks = [];
   for (const path of [...spans.keys()].sort((a, b) => fileNo(a) - fileNo(b))) {
     const { lines } = sources.get(path), runs = [];
     for (const [first, last] of spans.get(path).sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
@@ -407,12 +436,16 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
         if (!t) continue;
         const col = sources.column(path, r[0], r[1]);
         IDENT.lastIndex = col;
-        if (!IDENT.test(lines[r[0] - 1] || "")) continue;
+        if (!typescript && !IDENT.test(lines[r[0] - 1] || "")) continue;
         flat.push(r[0] - prev, col, t[0] * 2 + (r.length > 4 ? 1 : 0), t[1]);
         prev = r[0];
       }
     }
     names.push([fileNo(path), flat]);
+    if (index.marks) {
+      let last = 0;
+      marks.push([fileNo(path), index.marks[path].flatMap(([line, col, end, stop, comment]) => { const d = line - last; last = line; return [d, col - 1, end - line, stop - 1, comment]; })]);
+    }
     const off = branches((index.skipped || {})[path] || [], (index.skipped || {})[path] ? directivesOf(sources.get(path).text) : null)
       .filter(([a, b]) => runs.some(([first, last]) => a < last && b > first));
     if (off.length) skipped.push([fileNo(path), off]);
@@ -420,8 +453,10 @@ export function model(index, files, { entries, infrastructure = [], whole = fals
 
   return {
     format: "ariane-model/4", kind: "code",
-    source: { language: "c++", ...source, entry: number.get(entries[0]), entries: entries.map((u) => number.get(u)), functions: slice.length,
+    source: { language: index.language || "c++", ...source, entry: number.get(entries[0]), entries: entries.map((u) => number.get(u)), functions: slice.length,
+      ...(typescript ? { modules: slice.filter((u) => functions[u].module && !functions[u].page).length, pages: slice.filter((u) => functions[u].page).length } : {}),
       with_pourquoi: outFunctions.slice(0, slice.length).reduce((n, r) => n + r.p, 0), infrastructure, indexed: Object.keys(functions).length },
     files: paths, guards, classes, fields, variables, typedefs, enums, constants, macros, methods, functions: outFunctions, src, names, skipped,
+    ...(typescript ? { properties, marks } : {}),
   };
 }

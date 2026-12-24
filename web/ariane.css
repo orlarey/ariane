@@ -196,6 +196,7 @@ code.said { display: block; font: calc(11.5px * var(--z))/1.45 ui-monospace, Men
 .ln.off .tx, .ln.off .tx * { color: #767676; }
 .ln .why-off { margin-left: 2em; padding: 0 0.5em; border-radius: 4px; background: #efeff2; color: #5f5f66; font: calc(11px * var(--z))/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
                -webkit-user-select: none; user-select: none; }
+.ln .fold { margin-left: 1em; padding: 0 0.5em; border-radius: 4px; background: #f3eefb; color: #6b5a8e; font: calc(11px * var(--z))/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 .ln .why-off button { margin-left: 0.5em; padding: 0; border: none; border-bottom: 1px dotted #0b57d0; background: none; font: inherit; color: #0b57d0; cursor: pointer; }
 .ln .why-off button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .ln.phase { box-shadow: inset 3px 0 0 #6aa36f; }

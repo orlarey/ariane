@@ -179,7 +179,7 @@ const lay = (more = {}) => { const e = { ...N.event("tirer", { of: "fonctions", 
   if (process.argv[2] === "do") {
     const x = JSON.parse(fs.readFileSync(process.argv[3], "utf8")), picks = [];
     for (const [of, n, seed, commit, all] of x.picks) picks.push([await D.pick(of, n, seed, commit, all), await D.condensate(of, all)]);
-    fs.writeFileSync(1, JSON.stringify({ lines: x.lines.map(N.codeLines), picks, among: x.among.map((a) => D.among(...a)), share: x.share.map((a) => D.share(...a)) }));
+    fs.writeFileSync(1, JSON.stringify({ lines: x.lines.map((l) => N.codeLines(l)), picks, among: x.among.map((a) => D.among(...a)), share: x.share.map((a) => D.share(...a)) }));
     process.exit(0);
   }
   await chance();
