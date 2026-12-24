@@ -8,6 +8,8 @@ compilateur Faust ; elle ouvre n'importe quel projet C ou C++ pris sur GitHub ou
 L'outil web n'utilise pas d'IA, et n'a ni serveur ni étape de construction. Le code est lu par clang,
 dans la page elle-même. Rien n'est envoyé nulle part.
 
+**L'application est en ligne : <https://orlarey.github.io/ariane/>.**
+
 ## Spécifications
 
 Elles sont dans [`specification/`](specification/), au format markpage.
@@ -52,8 +54,7 @@ Voir la [spécification](specification/RELIRE-LE-CODE.md).
 
 L'application a été essayée dans Chromium, dans Firefox et dans WebKitGTK, le moteur de Safari pour Linux ; pas dans
 Safari lui-même. `reader/ready.mjs` prépare d'avance le modèle de Faust, qui s'ouvre alors en une seconde, et une action GitHub
-passe les juges, refait ce modèle chaque nuit et publie le site. Il reste la mise en ligne elle-même, quand le dépôt
-sera public.
+passe les juges, refait ce modèle chaque nuit et publie le site, en ligne depuis le 24 décembre 2026.
 
 **Les phases, tirées de la sortie de `faust -time`** (`maquettes/deroule/`, l'ancienne page). Elle montre l'arbre des
 phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marqueur ne nomme.
@@ -62,6 +63,8 @@ phases marquées, leurs temps sur un corpus, et la part du temps qu'aucun marque
 refaire sur la tête de la branche.
 
 ## Usage : l'application
+
+Elle est à l'adresse <https://orlarey.github.io/ariane/>. Pour l'essayer depuis une copie du dépôt :
 
 ```bash
 python3 -m http.server -d web 8000
