@@ -671,7 +671,7 @@ Deux risques sont propres à cette application. Elle affiche le code de n'import
 
 # La mise en ligne
 
-L'application est publiée par GitHub Pages à chaque commit de `main` et chaque nuit, après les juges (`.github/workflows/publier.yml`). L'échec d'un juge arrête la publication. La version et la date sont dans Aide. Tant que le dépôt est privé, l'action ne fait rien, sauf si on la lance à la main ; elle passe alors les juges et prépare les modèles, sans rien publier. Lancée ainsi le 23 décembre 2026, elle a passé tous les juges et préparé le modèle de Faust en 13 minutes. La publication elle-même ne peut être essayée que sur un dépôt public.
+L'application est publiée par GitHub Pages à chaque commit de `main` et chaque nuit, après les juges (`.github/workflows/publier.yml`). L'échec d'un juge arrête la publication. La version et la date sont dans Aide. Tant que le dépôt est privé, l'action ne fait rien, sauf si on la lance à la main ; elle passe alors les juges et prépare les modèles, sans rien publier. Lancée ainsi les 23 et 24 décembre 2026, elle a passé tous les juges et préparé le modèle de deux commits de Faust, en 13 et 19 minutes. La publication elle-même ne peut être essayée que sur un dépôt public.
 
 La page autonome, avec un modèle inclus, reste possible : c'est le moyen d'envoyer un projet à quelqu'un sans rien publier.
 
