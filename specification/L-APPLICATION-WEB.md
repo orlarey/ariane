@@ -32,6 +32,11 @@ language: fr
 - **L'interface** — la table à cartes, et ce qui l'entoure.
 - **Les liens** — l'adresse suffit à retrouver la page.
 - **Depuis ma dernière visite** — comparer deux versions.
+- **Les lignes changées** — où une fonction a changé, et ce qu'il y avait avant.
+  - **L'ancien texte** — gardé dans le navigateur.
+  - **Ce qui a changé dans un texte** — la définition, et ce qu'elle garantit.
+  - **Ce que montre la carte** — les marques, et les touches A et E.
+  - **Ce que cela donnerait** — mesuré sur Faust.
 - **Ce qui est gardé** — dans le navigateur, et nulle part ailleurs.
   - **Le même commit** — le modèle est repris tel quel.
   - **Un autre commit** — on ne relit que les unités touchées.
@@ -40,7 +45,7 @@ language: fr
 - **La mise en ligne** — l'adresse, le dépôt, la publication.
 - **Les juges** — chaque règle a le sien.
   - **Les navigateurs** — Chromium, Firefox, et le moteur de Safari.
-- **Le plan** — trois étapes, chacune utile seule.
+- **Le plan** — quatre étapes, chacune utile seule.
 - **Hors périmètre**
 - **Les décisions à prendre**
 :::
@@ -592,7 +597,7 @@ La première version d'un projet lue en entier dans ce navigateur est prise comm
 
 Il y a une version vue par projet et par réglages. Partir d'une autre fonction, ou cocher une option, change ce qui est atteint : comparer ces deux lectures dirait nouvelles des fonctions qui ne le sont pas.
 
-On n'en garde que les empreintes, avec le nom et la place de chaque entité, et non le texte. Le texte de la version vue s'ouvre par un lien, dans un autre onglet, à la même fonction.
+On n'en garde aujourd'hui que les empreintes, avec le nom et la place de chaque entité ; les lignes changées demanderont d'en garder aussi le texte. La version vue s'ouvre par un lien, dans un autre onglet, à la même fonction.
 
 ## La même entité
 
@@ -654,7 +659,7 @@ Une version plus ancienne que la version vue n'est pas comparée : « depuis » 
 
 Quand Ariane elle-même a changé entre les deux lectures, le panneau le dit aussi : une différence peut venir de son lecteur.
 
-Montrer l'ancien texte à côté du nouveau, ou marquer les lignes changées, viendra plus tard.
+Où une fonction a changé, et ce qu'il y avait avant, sont l'objet de la section suivante.
 
 ## Ce qu'il reste à relire
 
@@ -671,6 +676,129 @@ Après sept jours de travail sur Faust, il y a donc à relire une fonction sur v
 
 Le modèle prêt de Faust s'ouvre, comparaison comprise, en 0,7 s. Les empreintes se calculent par petits morceaux : la page n'est jamais tenue plus d'un dixième de seconde. La version vue pèse 0,9 Mo pour les 6 636 entités de Faust.
 
+# Les lignes changées
+
+Cette section est à construire.
+
+Une carte dit que sa fonction a changé, mais pas où. Il faut la relire en entier, ou ouvrir l'ancienne dans un autre onglet et comparer à l'œil. Or, dans les 122 fonctions changées de Faust en sept jours, une ligne de code sur dix a changé, et la moitié de ces fonctions n'ont changé qu'à un endroit. Dans 38 d'entre elles, le premier endroit est au-delà de la quarantième ligne : la carte s'ouvre sans rien en montrer.
+
+La page marque donc les lignes changées, y mène, et montre à la demande ce qu'il y avait avant.
+
+## L'ancien texte
+
+La page n'a que les empreintes de la version vue. Il lui en faut le texte.
+
+```tsv
+d'où il viendrait	ce que cela vaut
+le navigateur le garde avec les empreintes	**retenu** : la même règle pour GitHub et pour le disque, sans réseau ni jeton. Pour Faust, 1,3 Mo compressés
+GitHub, relu au commit vu	rien à garder, mais un dossier du disque n'a pas d'anciens textes, et la page ne sait pas où finit une fonction dans un fichier qu'elle n'a pas analysé
+les modèles déjà calculés	ils sont dans le navigateur, mais les cinq derniers seulement : la version vue peut avoir disparu
+```
+
+**Tout marquer comme vu** garde donc aussi le texte de chaque entité atteinte, avec son commentaire ; en TypeScript et en JavaScript, avec les marques de l'analyseur, sans lesquelles on ne sait pas découper ce texte. Il remplace celui de la version vue précédente, et s'efface avec le projet. Il n'est ni dans la sauvegarde ni dans un lien.
+
+Les textes sont rangés à part des empreintes, et lus à la première carte changée qu'on ouvre : la comparaison de deux versions n'en a pas besoin. Dans Chromium, ceux de Faust se compriment en 0,16 s et se relisent en 0,05 s.
+
+Une version vue avant que cette section soit construite n'a pas de texte. Ses changements restent signalés comme aujourd'hui, et le panneau dit pourquoi les lignes ne le sont pas. Rouvrir cette version, au même commit, la complète.
+
+## Ce qui a changé dans un texte
+
+Un texte est une suite de lignes. Pour une ligne $\ell$, $k(\ell)$ est la suite de ses lexèmes, ceux dont l'empreinte du corps est le condensé : sans les commentaires, et avec une marque à la place du nom de la fonction elle-même. Un lexème écrit sur plusieurs lignes est coupé à chaque fin de ligne. Une **ligne de code** est une ligne qui a au moins un lexème.
+
+::: definition [Lignes gardées, endroits]
+Soient f une fonction de la version vue et g la même dans la version ouverte, avec $h(f) \neq h(g)$. On prend une plus longue sous-suite commune à leurs lignes de code, deux lignes étant égales si elles ont les mêmes lexèmes. Les lignes de cette sous-suite sont **gardées**.
+
+Avant la première ligne gardée, entre deux qui se suivent, et après la dernière, il reste un groupe F de lignes de f et un groupe G de lignes de g, qui peuvent être vides. Ils forment un **endroit** si leurs suites de lexèmes diffèrent. Les lignes de G y sont **changées**, celles de F y sont **anciennes**.
+:::
+
+::: definition [Lexèmes nouveaux]
+Dans un endroit, on prend une plus longue sous-suite commune aux lexèmes de F et à ceux de G. Les lexèmes de G qui n'y sont pas sont **nouveaux**.
+:::
+
+::: proposition
+Si l'on remplace, dans g, les lignes changées de chaque endroit par ses anciennes lignes, on obtient les lexèmes de f, dans l'ordre.
+:::
+
+::: proof
+Les lignes gardées ont les mêmes lexèmes des deux côtés, et dans le même ordre. Entre elles, un groupe F et un groupe G qui ne forment pas un endroit ont, par définition, la même suite de lexèmes ; les autres sont remplacés.
+:::
+
+Rien n'est donc caché : ce qui n'est pas marqué est identique. Une fonction changée a au moins un endroit, puisque sans endroit les deux corps auraient les mêmes lexèmes, donc la même empreinte.
+
+La mise en page
+:   ne compte pas. Une instruction coupée autrement donne deux groupes de même suite de lexèmes : ce n'est pas un endroit.
+
+Les commentaires
+:   sont comparés à part, si $c(f) \neq c(g)$, par la même définition où les mots remplacent les lexèmes. Une ligne peut avoir changé par son code, par son commentaire, ou par les deux. Entre les deux versions de Faust, 64 des 122 fonctions changées le sont aussi par un commentaire.
+
+Un bloc déplacé dans la fonction
+:   est marqué deux fois : ôté à un endroit, nouveau à l'autre.
+
+Pourquoi d'abord les lignes
+:   Comparer directement les lexèmes apparierait des parenthèses et des points-virgules de lignes sans rapport. Sur Faust, cela marque 55 lignes de plus, et prend plus de dix fois plus de temps.
+
+Pourquoi pas les différences de git
+:   Sur Faust, que clang-format met en page, elles marquent autant de lignes (1 682, commentaires compris). Mais elles marquent aussi une mise en page refaite ou une fonction renommée, et ne séparent pas le code de ses commentaires. Et la page n'a pas git.
+
+## Ce que montre la carte
+
+Voici `StepSignalPrefix::transformation`, l'une des 122, avec l'ancien texte montré. Un trait marque les lignes changées, un « − » les anciennes.
+
+```text
+  280       virtual Tree transformation(Tree sig)
+  281       {
+    −           Tree x, y;
+    −           if (isSigPrefix(sig, x, y)) {
+    −               return sigPrefix(self(x), sigDelay1(self(y)));
+  282  ▌        Tree clk, x, y;
+  283  ▌        if (isSigPrefix(sig, clk, x, y)) {
+  284  ▌            Tree x2 = self(x);
+  285  ▌            Tree y2 = sigDelay1(clk, self(y));
+  286  ▌            return sigPrefix(clk, x2, y2);
+  287           } else {
+```
+
+Les lignes changées
+:   portent un trait entre leur numéro et leur texte, de la couleur de la pastille « changée ». Leurs lexèmes nouveaux ont un fond pâle : à la ligne 283, `clk` et sa virgule. Si un endroit n'a plus aucune ligne, une encoche entre les deux lignes voisines dit qu'il y avait là quelque chose.
+
+La bande
+:   dit combien il y a d'endroits : « changée · 3 endroits ».
+
+Les commentaires changés
+:   sont marqués de même. En bulles, c'est le signe ❝ de la ligne qui prend cette couleur, et les mots nouveaux ont un fond pâle dans la bulle. Le commentaire de tête, toujours visible, n'est pas compté parmi les endroits ; s'il est replié sur ce qui a changé, son bouton le dit.
+
+L'ancien texte (A)
+:   montre ou cache les anciennes lignes, au-dessus de chaque endroit, dans toutes les cartes changées. Il est caché à l'ouverture. Ces lignes n'ont ni numéro ni lien : leurs noms sont ceux d'une autre version. ↑ et ↓ passent par-dessus, et on ne peut pas les annoter.
+
+L'endroit suivant (E, Maj+E)
+:   mène d'un endroit à l'autre dans la carte au front, commentaires compris, dans l'ordre du texte. La bande dit alors « endroit 2 sur 3 ». Après le dernier, la page dit que N mène au changement suivant.
+
+N
+:   et le panneau ouvrent une fonction changée à son premier endroit, et non à sa première ligne. Une carte ouverte en suivant un appel s'ouvre comme d'habitude : on y vient pour lire la fonction, et non ce qui y a changé.
+
+Une fonction nouvelle n'a pas de lignes marquées, puisque toutes le seraient. Une fonction recommentée n'a que ses commentaires marqués. Les déclarations suivent les mêmes règles.
+
+## Ce que cela donnerait
+
+Mesuré le 25 décembre 2026, par un prototype hors de la page, sur les deux versions de Faust du 16 et du 23 décembre :
+
+```tsv
+mesure	fonctions changées	déclarations changées
+combien	122	154
+leurs lignes de code	14 800	8 182
+dont changées	1 491	1 490
+anciennes lignes	664	1 188
+endroits	632	298
+endroits par texte : médiane, neuvième décile, maximum	1, 8 et 239	1, 4 et 16
+un seul endroit	63	120
+premier endroit au-delà de la quarantième ligne	38	23
+tous les endroits dans une fenêtre de 40 lignes	96	134
+```
+
+La proposition a été vérifiée sur les 276 textes. Les 239 endroits sont dans `FAUSTparse`, que bison engendre ; `FAUSTlex`, que flex engendre, en a 31. Parmi les fonctions écrites à la main, la plus touchée, `realPropagate`, en a 25. Tout comparer prend 0,3 s ; la page ne le fera que pour une carte qu'on ouvre, soit 41 ms au plus.
+
+Il restera à lire en entier les 113 fonctions nouvelles : cette section n'y change rien.
+
 # Ce qui est gardé
 
 Tout est dans le navigateur, sous le nom `ariane`. Effacer un projet de Récents efface ce qui le concerne.
@@ -681,6 +809,7 @@ les projets récents, leurs réglages, leur dernière table	localStorage	jusqu'�
 le zoom	localStorage	le même pour tous les projets
 les annotations	IndexedDB, dans une base à part	jusqu'à effacement du projet, et dans la sauvegarde que le lecteur fait
 les empreintes de la version vue, par réglages	IndexedDB, avec les annotations	jusqu'à la suivante, ou jusqu'à effacement du projet ; elles ne sont pas dans la sauvegarde
+les textes de la version vue, par réglages (à construire)	IndexedDB, avec les annotations, compressés	comme ses empreintes
 les dossiers du disque retenus (Chrome, Edge)	IndexedDB	jusqu'à effacement ; le navigateur redemande l'accès
 les modèles déjà calculés, par version	IndexedDB	les cinq dernières versions de chaque projet
 les réponses du lecteur C++, par morceaux	IndexedDB	tant qu'une unité gardée s'en sert
@@ -783,6 +912,7 @@ le scénario	tests/app.js scenario : l'adresse nue montre la page vide ; une bra
 les liens partagés	tests/app.js links : pour chaque entité, et pour des piles tirées au hasard, le lien fabriqué puis ouvert dans un navigateur neuf donne la même pile
 le zoom	tests/app.js zoom : à 50, 100 et 200 %, une carte se déplace sous la souris et un lien s'ouvre là où l'on clique
 la comparaison	tests/app.js since : un changement de chaque sorte est planté entre deux versions (ajout, retrait, renommage, déplacement, paramètre, corps, commentaire, espaces) ; la page montre exactement ceux-là, depuis GitHub et depuis le disque, en C++ et en TypeScript. tests/since.js : les règles une par une, et la définition vérifiée sur 4 000 paires de versions tirées au hasard. tests/since.py : 400 changements plantés dans le modèle de Faust, trois fois ; entre deux vraies versions, la même comparaison écrite à part en Python donne les mêmes états, et les textes concordent
+les lignes changées (à écrire)	tests/since.js : la proposition, sur des textes modifiés au hasard ; une mise en page refaite ne marque rien. tests/since.py : une ligne ajoutée, changée ou ôtée dans 400 fonctions de Faust, et la page marque celle-là et elle seule ; entre deux vraies versions, une seconde écriture en Python retrouve l'ancien code, et des sous-suites aussi longues. tests/app.js since : les marques, A, E et N dans la page, en C++ et en TypeScript, depuis le disque sans réseau, avec une version vue sans texte, et avec un ancien texte hostile
 le réseau	tests/app.js, toutes les parties : les requêtes sont relevées ; aucune ne va ailleurs qu'au site et au projet demandé
 le texte hostile	tests/app.js hostile : un projet dont les noms, les commentaires et les fichiers contiennent du HTML et du JavaScript ; rien ne s'exécute, et aucun élément n'est créé
 le modèle calculé dans la page	tests/model.py : pour chaque fonction de Faust, ninja et tinyxml2, le même texte, les mêmes pas et les mêmes noms que codemodel.py
@@ -840,6 +970,14 @@ C'est fini quand markpage, faustcode, faustmodular et Ariane elle-même s'ouvren
 
 C'est fini quand, après une nuit de travail sur Faust, on ouvre Ariane et on ne lit que ce qui a changé.
 
+## Étape 4 — Les lignes changées
+
+- Le texte de la version vue, gardé et complété.
+- Les lignes, les endroits et les lexèmes nouveaux, avec leur juge.
+- Les marques de la carte, A, E, et N qui ouvre au premier endroit.
+
+C'est fini quand on relit les 122 fonctions changées de Faust sans ouvrir une seule fois l'ancienne dans un autre onglet.
+
 L'exécution et les options, étapes 3 et 6 du plan de la spécification de référence, viennent après et ne dépendent pas de celles-ci.
 
 # Hors périmètre
@@ -859,5 +997,8 @@ Quelle licence ?	AGPL 3 ou suivante, comme markpage (décidé le 24 décembre 20
 Quelle adresse ?	orlarey.github.io/ariane	la même que les autres, sans rien à payer. Un domaine à elle isolerait Ariane des jetons de faustcode et de faustmodular ; la politique de contenu réduit ce risque sans le supprimer
 Quels modèles prêts ?	Faust, branche master-dev-efficiency, et ninja comme exemple	la branche est publique ; les autres projets se lisent dans la page
 Quelle langue pour l'interface ?	le français, avec tous les textes dans un seul fichier	l'anglais s'ajoutera sans toucher au code ; les autres applications sont en anglais ou dans les deux langues
+Où prendre l'ancien texte ?	le garder dans le navigateur, avec les empreintes	la seule façon qui serve aussi pour un dossier du disque
+Quelle touche mène d'un endroit à l'autre ?	E, et N reste de fonction en fonction	si N s'arrêtait à chaque endroit, il faudrait 632 frappes au lieu de 122 pour passer sur les fonctions changées de Faust
+L'ancien texte est-il montré dès l'ouverture ?	non, A le montre	on lit le programme tel qu'il est ; ce qu'il était explique, quand on en a besoin
 Que faire de l'ancienne page ?	la garder dans maquettes/deroule/	elle seule montre les temps de -time
 ```
