@@ -629,7 +629,7 @@ Renommée, déplacée
 :   Il n'y a rien à relire dans son texte : elle n'est pas comptée dans les changements. Ce qui l'appelle par son nouveau nom, si.
 
 Le module (en TypeScript et en JavaScript)
-:   montre le commentaire de ce qu'il déclare. Changer ce commentaire rend donc « recommentés » la fonction et son module. Sur les commits d'Ariane essayés, aucun module n'est signalé pour cela seul.
+:   montre le commentaire de ce qu'il déclare. Changer ce commentaire rend donc « recommentés » la fonction et son module. Sur les trois commits d'Ariane essayés, un seul module est signalé pour cela seul : `web/notes.js`, à cause du commentaire de sa fonction `open`.
 
 Une limite
 :   L'empreinte ne parle que du texte. Une fonction inchangée peut se comporter autrement parce qu'une autre, qu'elle appelle, a changé.
