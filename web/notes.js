@@ -49,23 +49,22 @@
     for (const [t] of text.slice(done).matchAll(PLAIN)) yield [t, false];
   }
 
-  // The lexemes of a text and its comments, apart. The end of a directive (#if, #define) is one: what
-  // follows it on the next line is not the same as what follows it on its own.
-  function lexemes(text, marks = null) {
-    if (marks) {
-      const all = [...pieces(text, marks)];
-      return { code: all.filter(([t, comment]) => !comment && t.trim()).map(([t]) => t), comments: all.filter(([, comment]) => comment).map(([t]) => t) };
-    }
-    const code = [], comments = [];
-    let fresh = true, directive = false;
+  // The lexemes of a text and its comments, in their order: [it, whether it is a comment, where it begins]. The end of a
+  // directive (#if, #define) is a lexeme: what follows it on the next line is not the same as what follows it on its own.
+  function* told(text, marks) {
+    let at = 0, fresh = true, directive = false;
+    if (marks) { for (const [t, comment] of pieces(text, marks)) { if (comment || t.trim()) yield [t, comment, at]; at += t.length; } return; }
     for (const [t] of text.matchAll(PIECE)) {
-      if (t === "\n") { if (directive) code.push("\n"); directive = false; fresh = true; continue; }
-      if (isComment(t)) { comments.push(t); continue; }
-      if (/^(?:\s|\\\r?\n)/.test(t)) continue;
-      if (fresh && t === "#") directive = true;
-      fresh = false;
-      code.push(t);
+      if (t === "\n") { if (directive) yield [t, false, at]; directive = false; fresh = true; }
+      else if (isComment(t)) yield [t, true, at];
+      else if (!/^(?:\s|\\\r?\n)/.test(t)) { if (fresh && t === "#") directive = true; fresh = false; yield [t, false, at]; }
+      at += t.length;
     }
+  }
+  // The same, apart.
+  function lexemes(text, marks = null) {
+    const code = [], comments = [];
+    for (const [t, comment] of told(text, marks)) (comment ? comments : code).push(t);
     return { code, comments };
   }
 
@@ -82,7 +81,8 @@
   }
 
   // The words of a comment, without the marks around it: the same when it is only cut into other lines.
-  const words = (comment) => comment.replace(/^[ \t]*(?:\/\/+[!<]*|\/\*+[!<]*|\*+(?!\/))/gm, " ").replace(/\*+\/$/, " ").split(/\s+/).filter(Boolean);
+  const unmarked = (comment) => comment.replace(/^[ \t]*(?:\/\/+[!<]*|\/\*+[!<]*|\*+(?!\/))|\*+\/$(?![\s\S])/gm, (t) => " ".repeat(t.length));      // each word stays where it is
+  const words = (comment) => unmarked(comment).split(/\s+/).filter(Boolean);
 
   // 53 bits of a text, as 14 hexadecimal digits (cyrb53, by bryc, in the public domain). Two texts out of
   // ten thousand have the same with a probability of about 5e-9.
@@ -98,13 +98,35 @@
     return (4294967296 * (2097151 & b) + (a >>> 0)).toString(16).padStart(14, "0");
   }
 
+  const joined = (lines) => lines.map((l) => l.replace(/\r$/, "")).join("\n"), ownName = (name) => name.replace(/^~/, "").replace(/<.*$/, "");
   // The two fingerprints of a text of the model: h, of its lexemes, where its own name is replaced by a
   // mark (renamed only, it is the same); c, of the words of its comment and of those written in it.
   // lines: its text, whatever its ends of lines; name: its short name; said: the comments shown above it; marks: see pieces.
   function fingerprints(lines, name, said = [], marks = null) {
-    const { code, comments } = lexemes(lines.map((l) => l.replace(/\r$/, "")).join("\n"), marks), own = name.replace(/^~/, "").replace(/<.*$/, "");
+    const { code, comments } = lexemes(joined(lines), marks), own = ownName(name);
     return { h: digest(code.map((t) => (t === own ? "\u0001" : t)).join("\u0000")),
              c: digest([...said, ...comments].map((t) => words(t).join(" ")).filter(Boolean).join("\u0000")) };
+  }
+
+  // What the fingerprints are made of, line by line: { code, words, head }, the lexemes, the words of the comments written in the
+  // text, and those of the comments above it, whose lines are counted one comment after the other. Each is a list of rows,
+  // [line, what it holds, where: [column, length] of each], for the lines that hold some. A lexeme written on several lines is cut.
+  function rows(lines, name, said = [], marks = null) {
+    const text = joined(lines), own = ownName(name), starts = [0], code = new Map(), body = new Map(), head = new Map();
+    for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+    const put = (into, line, t, col, length) => { if (!into.has(line)) into.set(line, [line, [], []]); const r = into.get(line); r[1].push(t); r[2].push([col, length]); };
+    const say = (into, comment, line, col) => unmarked(comment).split("\n").forEach((l, i) => { for (const m of l.matchAll(/\S+/g)) put(into, line + i, m[0], (i ? 0 : col) + m.index, m[0].length); });
+    let line = 0;
+    for (const [t, comment, at] of told(text, marks)) {
+      while (line + 1 < starts.length && starts[line + 1] <= at) line++;
+      const col = at - starts[line];
+      if (comment) say(body, t, line, col);
+      else if (t === "\n") put(code, line, t, col, 0);
+      else t.split("\n").forEach((part, i) => put(code, line + i, part === own && !t.includes("\n") ? "\u0001" : part, i ? 0 : col, part.length));
+    }
+    let above = 0;
+    for (const t of said) { say(head, t, above, 0); above += t.split("\n").length; }
+    return { code: [...code.values()], words: [...body.values()], head: [...head.values()] };
   }
 
   // ---- the state of an annotation ----------------------------------------------------------------------------
@@ -398,15 +420,19 @@
 
   // A base of its own, apart from what can be read or computed again: "notes", by uid; "draws" (see draw.js), by uid;
   // "saved", by project, the date of its last backup; "seen" (see since.js), by project and settings, what is kept of the
-  // version marked as seen. Without one (a private window), the annotations last as long as the page.
+  // version marked as seen; "texts", the texts of that version, compressed. Without one (a private window), the annotations
+  // last as long as the page.
+  const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  const pack = async (value) => through(new TextEncoder().encode(JSON.stringify(value)), new CompressionStream("gzip"));
+  const unpack = async (gz) => JSON.parse(new TextDecoder().decode(await through(gz, new DecompressionStream("gzip"))));
   function open() {
     let opened = null;
-    const memory = { notes: new Map(), draws: new Map(), seen: new Map() }, dates = new Map(), told = new Set();
+    const memory = { notes: new Map(), draws: new Map(), seen: new Map(), texts: new Map() }, dates = new Map(), told = new Set();
     const base = () => (opened ||= new Promise((ok) => {
       let r;
-      try { r = indexedDB.open("ariane-notes", 3); } catch (e) { ok(null); return; }
+      try { r = indexedDB.open("ariane-notes", 4); } catch (e) { ok(null); return; }
       r.onupgradeneeded = (e) => {
-        for (const name of ["notes", "draws", "seen"].slice(e.oldVersion)) r.result.createObjectStore(name, { keyPath: "uid" }).createIndex("project", "project");
+        for (const name of ["notes", "draws", "seen", "texts"].slice(e.oldVersion)) r.result.createObjectStore(name, { keyPath: "uid" }).createIndex("project", "project");
         if (e.oldVersion < 1) r.result.createObjectStore("saved");
       };
       r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opened = null; }; ok(r.result); };
@@ -419,7 +445,7 @@
       return new Promise((ok, no) => {
         const t = db.transaction(table, mode);
         let out;
-        work(t.objectStore(table), (x) => { out = x; });
+        work(t.objectStore([].concat(table)[0]), (x) => { out = x; }, t);
         t.oncomplete = () => ok(out);
         t.onerror = t.onabort = () => no(t.error || new Error("le navigateur refuse d'écrire"));
       });
@@ -444,18 +470,38 @@
         if (more) tell(notes.map((n) => n.project));
         return more;
       },
-      // What is kept of the version seen; and one more that is: kept, unless `first` and there is one already. Gives the one kept.
+      // What is kept of the version seen; and one more that is: kept, unless `first` and there is one already, or `still` and it
+      // is no longer the one there is. Gives the one kept. texts: those of its entities, in any form, or as `texts` gives them
+      // packed; they are kept with it, in place of those there were.
       seen: async (uid) => ((await base()) ? await run("seen", "readonly", (s, give) => { const r = s.get(uid); r.onsuccess = () => give(r.result); }) : memory.seen.get(uid)) || null,
-      async see(record, first = false) {
-        let kept = record;
-        if (!(await base())) { if (first && memory.seen.has(record.uid)) kept = memory.seen.get(record.uid); memory.seen.set(record.uid, kept); return kept; }
-        await run("seen", "readwrite", (s) => { const r = s.get(record.uid); r.onsuccess = () => { if (first && r.result) kept = r.result; else s.put(record); }; });
-        if (kept === record) tell([record.project]);
+      async see(record, { first = false, still = false, texts = null } = {}) {
+        const { text, ...mine } = record, { uid, project, at } = record, gz = texts instanceof Uint8Array ? texts : texts && (await pack(texts).catch(() => null));
+        if (gz) mine.text = true;
+        const refused = (there) => (first ? !!there : still && (!there || there.at !== at));
+        let kept = mine;
+        if (!(await base())) {
+          const there = memory.seen.get(uid);
+          if (refused(there)) return there || null;
+          memory.seen.set(uid, mine);
+          if (gz) memory.texts.set(uid, { uid, project, at, gz }); else memory.texts.delete(uid);
+          return mine;
+        }
+        await run(["seen", "texts"], "readwrite", (s, give, t) => { const r = s.get(uid); r.onsuccess = () => {
+          if (refused(r.result)) { kept = r.result || null; return; }
+          s.put(mine);
+          if (gz) t.objectStore("texts").put({ uid, project, at, gz }); else t.objectStore("texts").delete(uid);
+        }; });
+        if (kept === mine) tell([project]);
         return kept;
+      },
+      // The texts of the version seen, as they were given, or packed; null when there are none, or those of another one.
+      async texts({ uid, at }, packed = false) {
+        const r = (await base()) ? await run("texts", "readonly", (s, give) => { const r = s.get(uid); r.onsuccess = () => give(r.result); }) : memory.texts.get(uid);
+        return !r || r.at !== at ? null : packed ? r.gz : unpack(r.gz);
       },
       async count(project) { return (await self.load(project)).map(view).filter((v) => v && v.state !== "retirée").length; },
       async forget(project) {
-        for (const what of ["notes", "draws", "seen"]) for (const n of await self.load(project, what)) if (memory[what].has(n.uid)) memory[what].delete(n.uid); else await run(what, "readwrite", (s) => { s.delete(n.uid); });
+        for (const what of ["notes", "draws", "seen", "texts"]) for (const n of await self.load(project, what)) if (memory[what].has(n.uid)) memory[what].delete(n.uid); else await run(what, "readwrite", (s) => { s.delete(n.uid); });
         dates.delete(project);
         await run("saved", "readwrite", (s) => { s.delete(project); });
         try { for (const k of ["marks:", "draw:", "since:"]) localStorage.removeItem("ariane." + k + project); } catch (e) { /* nothing was kept */ }
@@ -475,7 +521,7 @@
     return self;
   }
 
-  const api = { SAYS, ANSWERS, FORMAT, isVerdict, isDemand, lexemes, codeLines, words, digest, fingerprints, view, toReview, verdictOf, findLines, event, lay, after, join, names, backup, readBackup, fromMarks, open,
+  const api = { SAYS, ANSWERS, FORMAT, isVerdict, isDemand, lexemes, codeLines, words, digest, fingerprints, rows, view, toReview, verdictOf, findLines, event, lay, after, join, names, backup, readBackup, fromMarks, open,
     BATCHES, FAULTS, batchOf, canFix, answerSays, batchText, answerOf, readAnswers, take, checked };
   if (typeof module === "object" && module.exports) module.exports = api;
   else { api.store = open(); window.ArianeNotes = api; }

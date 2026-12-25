@@ -1159,7 +1159,8 @@
     const long = text.scrollHeight > SHORT * line + 6 || text.scrollHeight > text.clientHeight + 1;
     note.classList.toggle("long", long);
     note.classList.toggle("open", long && open);
-    note.querySelector(".more").textContent = open ? "▴ réduire" : "▾ tout le commentaire";
+    const under = long && !open && [...text.querySelectorAll(".fresh, .before")].some((x) => x.offsetTop + x.offsetHeight > text.offsetTop + text.clientHeight + 2);
+    note.querySelector(".more").textContent = open ? "▴ réduire" : "▾ tout le commentaire" + (under ? ", changé plus bas" : "");
     card.dataset.noted = String(card.offsetWidth);
   }
 
@@ -1702,6 +1703,7 @@
     pre.querySelectorAll("a.here").forEach((x) => x.classList.remove("here"));
     const a = r ? pre.querySelector(`a.name[data-r="${r.i}"]`) : k === null ? null : pre.querySelector(`a.call[data-k="${k}"]`);
     if (a) a.classList.add("here");
+    tellPlace(cardEl, atWork && line ? Number(line.dataset.i) : -1);
     return line;
   }
 
@@ -1948,8 +1950,9 @@
       const from = rec.l + notes[0], to = rec.l + notes[notes.length - 1];
       const head = "commentaire" + (to > from ? "s des l. " + from + "–" + to : " de la l. " + from)
         + (j !== i ? ", pour l'instruction de la l. " + (rec.l + j) : "");
-      parts.push(el("div", { class: "comment" }, el("div", { class: "head" }, head),
-        ...laidOut(saidLines(sp, notes))));
+      const comment = el("div", { class: "comment" }, el("div", { class: "head" }, head), ...laidOut(saidLines(sp, notes)));
+      tintSaid(comment, fn, notes);
+      parts.push(comment);
     }
     bubble.replaceChildren(...parts);
     bubble.hidden = false;
@@ -2332,7 +2335,7 @@
       "step left": () => step(-1), "step right": () => step(1), "beside up": () => turn(-1), "beside down": () => turn(1),
       open: openSelected, data: openLineLinks, close: out, undo: back, redo: forward, play: toggle,
       deeper: () => { depthLimit++; render(); }, shallower: () => { depthLimit = Math.max(1, depthLimit - 1); render(); },
-      full: fullScreen, help: openHelp, note: openBar, pick: beginPick, notes: openNotes, draws: openDraws, since: openSince, "next note": () => nextNote(1), "previous note": () => nextNote(-1), bubbles: toggleBubbles, tidy, find: () => openSearch(),
+      full: fullScreen, help: openHelp, note: openBar, pick: beginPick, notes: openNotes, draws: openDraws, since: openSince, "next note": () => nextNote(1), "previous note": () => nextNote(-1), "next place": () => nextPlace(1), "previous place": () => nextPlace(-1), older: toggleOlder, bubbles: toggleBubbles, tidy, find: () => openSearch(),
     };
     moves[name]();
   }
@@ -2358,10 +2361,10 @@
     else if (root.requestFullscreen) root.requestFullscreen().catch(() => nudge());
     else nudge();
   }
-  const KEYS = { Backspace: "close", f: "full", F: "full", "?": "help", c: "note", C: "note", v: "pick", V: "pick", l: "notes", L: "notes", t: "draws", T: "draws", d: "since", D: "since", n: "next note", N: "next note", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
+  const KEYS = { Backspace: "close", f: "full", F: "full", "?": "help", c: "note", C: "note", v: "pick", V: "pick", l: "notes", L: "notes", t: "draws", T: "draws", d: "since", D: "since", n: "next note", N: "next note", e: "next place", E: "next place", a: "older", A: "older", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "open", Escape: "close",
                  " ": "play", "+": "deeper", "=": "deeper", "-": "shallower", b: "bubbles", B: "bubbles", r: "tidy", R: "tidy", "/": "find" };
   // Shift, or the left trigger held: from call to call, to the card beside, all the links of the line.
-  const withShift = (name) => ({ open: "data", left: "step left", right: "step right", up: "beside up", down: "beside down", "next note": "previous note" }[name] || name);
+  const withShift = (name) => ({ open: "data", left: "step left", right: "step right", up: "beside up", down: "beside down", "next note": "previous note", "next place": "previous place" }[name] || name);
   document.addEventListener("keydown", (e) => {
     hideTip();
     if (bar) { barKey(e); return; }
@@ -2460,13 +2463,16 @@
   // in its own card. And its comments and literal texts, by the lines of this text.
   const shownOf = (rec) => { const folded = foldedIn(rec); return !folded.size ? rec.x || [] : rec.x.map((l, i) => (folded.has(i) ? "" : l)); };
   const marksOn = (rec) => { const folded = foldedIn(rec); return !rec.x ? [] : marksIn(rec).filter((m) => m.l >= rec.l && m.e < rec.l + rec.x.length && !folded.has(m.l - rec.l)).map((m) => [m.l - rec.l, m.col, m.e - rec.l, m.end, m.comment]); };
+  // What a unit says, as its fingerprints and its lines are compared with those of another version (see since.js).
+  function textOf(u) {
+    const rec = U(u);
+    return { name: rec.n || rec.q.replace(/<.*$/, "").split(SEP).pop(), lines: shownOf(rec), said: [rec.c, rec.c2 && rec.c2[0]].filter(Boolean), marks: TS ? marksOn(rec) : null };
+  }
+  const printsOf = (t) => Notes.fingerprints(t.lines, t.name, t.said, t.marks);
   // The two fingerprints of a unit, as it is in the version open.
   const printCache = new Map();
   function printOf(u) {
-    if (!printCache.has(u)) {
-      const rec = U(u);
-      printCache.set(u, Notes.fingerprints(shownOf(rec), rec.n || rec.q.replace(/<.*$/, "").split(SEP).pop(), [rec.c, rec.c2 && rec.c2[0]].filter(Boolean), TS ? marksOn(rec) : null));
-    }
+    if (!printCache.has(u)) printCache.set(u, printsOf(textOf(u)));
     return printCache.get(u);
   }
   // The units that have a body, by its fingerprint: where an entity that has another identifier is found again.
@@ -2569,7 +2575,7 @@
   // lines that are no longer there is shown at the head. Nothing else of the card is drawn again.
   function chips(u) {
     const box = el("span", { class: "said-of" }), said = saidOf(u), drawn = drawnAs(u), change = since && since.of.get(u);
-    if (change) box.append(el("span", { class: "chip since" + (change.review ? " again" : ""), title: changeSays(change) }, stateSays(change) + (change.review ? " · commentaire à revoir" : "")));
+    if (change) box.append(el("span", { class: "chip since" + (change.review ? " again" : ""), title: changeSays(change) }, stateSays(change) + (change.review ? " · commentaire à revoir" : ""), el("span", { class: "places" })));
     if (drawn) box.append(el("span", { class: "chip drawn", title: "tirée au sort : numéro " + (drawn.i + 1) + " sur " + followed.list.length }, "tirage " + (drawn.i + 1) + " · " + drawn.r.state));
     for (const says of ["compris", "pas compris", "commentaire", "code", "désaccord"]) {
       const list = said.filter((x) => x.v.says === says), back = list.filter((x) => x.v.state === "répondue"), again = list.filter((x) => x.review || back.includes(x));
@@ -2588,6 +2594,7 @@
     const quoted = lost.length ? el("div", { class: "quoted" }, ...lost.map((x) => { const d = el("div", { class: LOOKS[x.v.says] }, el("b", {}, x.v.says), " sur des lignes qui ne sont plus là : ", el("code", {}, x.v.lines.text.join("\n"))); d.notes = [x]; return d; })) : null;
     if (was && quoted) was.replaceWith(quoted); else if (was) was.remove(); else if (quoted && pre) pre.before(quoted);
     if (!pre) return;
+    paint(card, f);
     for (const ln of pre.querySelectorAll(".ln.told")) { ln.classList.remove("told"); ln.style.boxShadow = ""; ln.notes = null; }
     const there = saidOf(u).filter((x) => x.at !== null), all = there.length ? [...pre.querySelectorAll(".ln")] : [], touched = new Set();
     for (const x of there) {
@@ -3222,6 +3229,9 @@
     return (entities = out);
   }
 
+  // The texts of these entities, as they are kept with the version seen: [identifier, name, text, comments above, marks].
+  const textsOf = (all) => all.map(({ id }) => { const { name, lines, said, marks } = textOf(unitById.get(id)); return [id, name, lines.join("\n"), said, marks]; });
+
   // The version seen, as the browser keeps it, and what has changed since; called again when another tab has marked one.
   // When the project was forgotten from there, nothing is kept again before it is opened again.
   let asked = 0, forgotten = false;
@@ -3229,7 +3239,8 @@
     if (!about || !complete || forgotten) return;
     const mine = ++asked, late = () => mine !== asked || over.signal.aborted;
     let r = await Notes.store.seen(about.uid);
-    if (late() || (r && seen && r.at === seen.at)) return;
+    if (late()) return;
+    if (r && seen && r.at === seen.at) { if (r.text && !seen.text) { seen = r; dressAll(); } return; }
     if (!r && seen) {
       forgotten = true;
       seen = since = null;
@@ -3241,7 +3252,7 @@
     if (!r) {
       const all = await readEntities();
       if (!all || late()) return;
-      r = await Notes.store.see(Since.record(about, all), true);
+      r = await Notes.store.see(Since.record(about, all), { first: true, texts: textsOf(all) });
       if (late()) return;
     }
     await compareTo(r, late);
@@ -3257,6 +3268,8 @@
     await writing;                     // the annotations that the browser keeps are held
     if (late()) return;
     seen = r;
+    placesIn.clear();
+    if (same && !r.text) complete_(r);
     const file = (x) => (M.files && M.files[U(x.u).f]) || "", list = [...states].map(([id, s]) => ({ u: unitById.get(id), ...s }));
     list.sort((a, b) => { const x = rankOf(a.u), y = rankOf(b.u); return x !== y ? (x < y ? -1 : 1) : file(a) !== file(b) ? (file(a) < file(b) ? -1 : 1) : U(a.u).l - U(b.u).l; });
     const isFunction = (f) => f.sort === "fonction", mine = list.filter((x) => !isData(x.u));
@@ -3268,6 +3281,13 @@
     dressAll();
     tendSince();
     if (panel === "since") openSince();
+  }
+  // The version seen, open again, though its texts were not kept: they are now, those that are what they were.
+  async function complete_(r) {
+    const all = await readEntities(), was = new Map(Since.unitsOf(r).map((f) => [f.id, f]));
+    if (!all || seen !== r) return;
+    const kept = await Notes.store.see(r, { still: true, texts: textsOf(all.filter((g) => { const f = was.get(g.id); return f && f.h === g.h && f.c === g.c; })) }).catch(() => null);
+    if (kept && seen === r && kept.at === r.at) seen = kept;
   }
   // N follows the list where the reader has last chosen something: the changes when there are some to read, unless they
   // are suspended, which choosing an annotation in its list does too.
@@ -3306,6 +3326,7 @@
     if (top().fn !== x.u) openWay({ cards: wayTo({ u: x.u, key: null, l: U(x.u).l }).cards, read: null });
     if (since.read.includes(x)) keepPlace({ at: ids[x.u] });
     tendSince();
+    firstPlace(x.u);
     sayThere((card) => card.querySelector(".chip.since"), (box) => sayTip([el("p", {}, changeSays(x))], box));
     return true;
   }
@@ -3317,16 +3338,269 @@
   }
 
   // The version open becomes the one seen; the one before comes back, if it was by mistake.
-  async function markSeen(before) {
+  async function markSeen(before, texts) {
     const all = before ? null : await readEntities(), was = seen;
     if (!before && !all) return;
-    const r = await Notes.store.see(before || Since.record(about, all)).catch(() => null);
+    const had = !before && was && was.text ? await Notes.store.texts(was, true).catch(() => null) : null;
+    const r = await Notes.store.see(before || Since.record(about, all), { texts: before ? texts : textsOf(all) }).catch(() => null);
     if (!r) { openSince("Le navigateur refuse de garder la version vue."); return; }
     asked++;
     await compareTo(r);
     const undo = el("button", { type: "button" }, "Annuler");
-    undo.addEventListener("click", () => markSeen(was));
+    undo.addEventListener("click", () => markSeen(was, had));
     openSince(before ? "La version vue est de nouveau " + r.commit + "." : was ? [["Cette version est marquée comme vue. ", undo]] : "Cette version est marquée comme vue.");
+  }
+
+  // -- the lines changed
+  // Where the text of a card has changed since the version seen, and what was there, is computed by since.js. Here: a stroke
+  // before the lines that are new or changed, a notch where some are gone, a pale ground under what is new in them; A shows
+  // the older lines, above each place; E goes from one place to the next; N opens a card at its first one.
+  let older = null;                  // { at: the version seen that they are of, texts: Map of an identifier to a text, once they are read, read: until then }
+  let olderShown = false;            // A: the older lines are shown
+  function readOlder() {
+    if (!seen || !seen.text) return Promise.resolve();
+    if (!older || older.at !== seen.at) {
+      const mine = older = { at: seen.at, texts: null };
+      mine.read = Notes.store.texts(seen).catch(() => null).then((list) => {
+        mine.texts = new Map((list || []).map(([id, name, text, said, marks]) => [id, { name, lines: text.split("\n"), said, marks }]));
+        if (older === mine && !over.signal.aborted) dressAll();
+      });
+    }
+    return older.read;
+  }
+  // Of a unit that has changed: { was: the older text, code, words, head: its places }; null when there is nothing to show, or not
+  // yet. An older text is only used if it is the one that was compared.
+  const placesIn = new Map();
+  function placesOf(u) {
+    const x = since && since.of.get(u);
+    if (!x || !x.was || !Since.isRead(x.state)) return null;
+    if (!older || older.at !== seen.at || !older.texts) { readOlder(); return null; }
+    if (!placesIn.has(u)) {
+      const was = older.texts.get(x.was.id), p = was && printsOf(was);
+      placesIn.set(u, p && p.h === x.was.h && p.c === x.was.c ? { was, ...Since.changes(was, textOf(u)) } : null);
+    }
+    return placesIn.get(u);
+  }
+
+  // Parts of what an element says, on a pale ground: ranges, [from, to] in its text, in their order.
+  function tint(root, ranges) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
+    for (let n = walk.nextNode(), at = 0; n; n = walk.nextNode()) { nodes.push([n, at]); at += n.data.length; }
+    let k = ranges.length - 1;
+    for (const [node, at] of nodes.reverse()) {                // from the end: what comes before stays where it is
+      const end = at + node.data.length;
+      while (k >= 0 && ranges[k][0] >= end) k--;
+      for (let j = k; j >= 0 && ranges[j][1] > at; j--) {
+        const a = Math.max(ranges[j][0], at) - at, b = Math.min(ranges[j][1], end) - at;
+        if (a >= b) continue;
+        const part = a ? node.splitText(a) : node, box = el("span", { class: "fresh" });
+        if (part.data.length > b - a) part.splitText(b - a);
+        part.replaceWith(box);
+        box.append(part);
+      }
+    }
+  }
+  // The ranges of a line, from [line, column, length]: those that only spaces part make one.
+  function rangesOn(text, l, where) {
+    const out = [];
+    for (const [at, col, n] of where) {
+      if (at !== l || !n) continue;
+      const last = out[out.length - 1];
+      if (last && !text.slice(last[1], col).trim()) last[1] = col + n; else out.push([col, col + n]);
+    }
+    return out;
+  }
+  // The words of a comment laid out: the same words, in the same order, wherever its lines are cut. those: [word, whether it is new].
+  function tintWords(root, those) {
+    if (!those.some(([, fresh]) => fresh)) return;
+    const there = [], out = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let at = 0, block = null, part = "";
+    const cut = () => { for (const m of part.matchAll(/\S+/g)) there.push([m[0], at - part.length + m.index]); part = ""; };
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {                 // a word does not go on from one paragraph to the next
+      const b = n.parentElement.closest("div, p");
+      if (b !== block) cut();
+      block = b; part += n.data; at += n.data.length;
+    }
+    cut();
+    for (const [i, j] of Since.common(those.map(([t]) => t), there.map(([t]) => t))) {
+      if (!those[i][1]) continue;
+      const [word, a] = there[j], last = out[out.length - 1];
+      if (last && last[2] === j - 1 && root.textContent.slice(last[1], a).trim() === "" && root.textContent.slice(last[1], a)) { last[1] = a + word.length; last[2] = j; } else out.push([a, a + word.length, j]);
+    }
+    tint(root, out);
+  }
+  // The words of some rows (see notes.js), those that are among the places or not.
+  const flagged = (rows, places, side) => { const s = new Set(places.flatMap((p) => p[side].map(([l, c]) => l + ":" + c))); return rows.flatMap(([l, held, where]) => held.map((t, i) => [t, s.has(l + ":" + where[i][0])])); };
+  const rowsIn = (t) => Notes.rows(t.lines, t.name, t.said, t.marks), nowIn = (x, u) => (x.rows ||= rowsIn(textOf(u)));
+  // A comment in a bubble: those are its lines.
+  function tintSaid(box, u, those) {
+    const x = placesOf(u);
+    if (!x || !x.words.length) return;
+    const held = new Set(those);
+    tintWords(box, flagged(nowIn(x, u).words.filter(([l]) => held.has(l)), x.words, "fresh"));
+  }
+
+  // The places as a card shows them: [{ from, to: its lines, above: the older lines, end: whether they come after the last line,
+  // cuts: [line, older lines] of what is gone just after it, before a line that has not changed }]. What is on lines that follow
+  // each other is one place, code and comments; in bubbles, a comment is at the line that carries it.
+  function stopsOn(pre, u, x) {
+    const sp = split(u), shown = [...pre.querySelectorAll(".ln")].map((ln) => Number(ln.dataset.i)), N = sp.lines.length;
+    const carrier = new Map();
+    if (bubbles) for (const [j, list] of sp.notes) for (const i of list) carrier.set(i, j);
+    const at = (i) => { if (i === null) return N; const j = carrier.has(i) ? carrier.get(i) : i; return shown.find((k) => k >= j) ?? N; };
+    const marks = new Map(), mark = (i) => { if (!marks.has(i)) marks.set(i, { code: false, said: false, above: [] }); return marks.get(i); };
+    for (const [list, kind] of [[x.code, "code"], [x.words, "said"]]) for (const p of list) {
+      for (const i of p.now) mark(at(i))[kind] = true;
+      mark(at(p.now.length ? p.now[0] : p.before)).above.push(...p.old);
+    }
+    const stops = [];
+    let open = null;
+    for (const i of [...shown, N]) {
+      const m = marks.get(i), hot = m && (m.code || m.said);
+      if (m && open && !hot) open.cuts.push([i, m.above]);
+      else if (m) {
+        if (!open) stops.push(open = { from: i, to: i, above: [], end: false, cuts: [] });
+        open.above.push(...m.above);
+        open.to = i;
+      }
+      if (!hot && (i === N || sp.lines[i].code || sp.lines[i].comment)) open = null;
+    }
+    for (const s of stops) {
+      const once = (l) => [...new Set(l)].sort((a, b) => a - b);        // a line may have lost its code and its comment
+      s.above = once(s.above);
+      s.cuts = s.cuts.map(([i, l]) => [i, once(l)]);
+      if (s.from === N) { s.end = true; s.from = s.to = shown.length ? shown[shown.length - 1] : 0; }
+    }
+    return { stops, marks, N };
+  }
+  const placesAt = new WeakMap();                      // of the lines of a card: its places
+  const placesOn = (card) => placesAt.get(card.querySelector("pre")) || [];
+
+  // The lines changed of a card, marked, and the older ones when they are asked for; the line read stays at its height. Nothing is done twice.
+  function paint(card, f) {
+    const pre = card.querySelector("pre"), x = placesOf(f.fn), look = !x ? "" : olderShown ? "older" : "new";
+    paintHead(card, x);
+    if (pre.painted && pre.painted.x === x && pre.painted.look === look) { tellPlace(card); return; }
+    const cur = pre.querySelector(".ln.cur"), height = cur && cur.offsetTop - pre.scrollTop;
+    if (pre.painted && pre.painted.x) {
+      for (const w of pre.querySelectorAll(".was")) w.remove();
+      for (const ln of pre.querySelectorAll(".ln.new, .ln.cut, .ln.cut-after, .ln.new-said")) { ln.classList.remove("new", "cut", "cut-after", "new-said"); ln.querySelector(".no").removeAttribute("title"); }
+      for (const s of pre.querySelectorAll(".ln .fresh")) { const p = s.parentNode; s.replaceWith(...s.childNodes); p.normalize(); }
+    }
+    pre.painted = { x, look };
+    placesAt.delete(pre);
+    if (x) {
+      const { stops, marks, N } = stopsOn(pre, f.fn, x), lines = new Map([...pre.querySelectorAll(".ln")].map((ln) => [Number(ln.dataset.i), ln])), text = shownOf(U(f.fn)), day = sinceDay();
+      const fresh = [...x.code, ...(bubbles ? [] : x.words)].flatMap((p) => p.fresh);
+      const byLine = new Map();
+      for (const w of fresh) { if (!byLine.has(w[0])) byLine.set(w[0], []); byLine.get(w[0]).push(w); }
+      for (const [i, m] of marks) {
+        const ln = lines.get(i);
+        if (!ln || !(m.code || m.said)) continue;
+        const only = !m.code && bubbles;             // its comment, which is in a bubble
+        ln.classList.add(only ? "new-said" : "new");
+        if (m.said && bubbles) ln.classList.add("new-said");
+        ln.querySelector(".no").title = (only ? "son commentaire a changé depuis le " : "nouvelle ou changée depuis le ") + day;
+        if (byLine.has(i)) tint(ln.querySelector(".tx"), rangesOn(text[i], i, byLine.get(i).sort((a, b) => a[1] - b[1])));
+      }
+      const gone = [...x.code, ...x.words].flatMap((p) => p.gone);
+      const last = Math.max(...lines.keys());
+      for (const [i, above] of stops.flatMap((s) => [[s.end ? N : s.from, s.above], ...s.cuts])) {
+        const end = i === N, ln = lines.get(end ? last : i), m = marks.get(i);
+        if (!ln) continue;
+        if (!m.code && !m.said) { ln.classList.add(end ? "cut-after" : "cut"); if (!ln.querySelector(".no").title) ln.querySelector(".no").title = "des lignes ont été ôtées " + (end ? "après" : "avant") + " celle-ci depuis le " + day; }
+        if (!olderShown) continue;
+        const was = above.map((l) => {
+          const t = x.was.lines[l].replace(/\r$/, ""), tx = el("span", { class: "tx" }, t);
+          tint(tx, rangesOn(t, l, gone.filter((w) => w[0] === l).sort((a, b) => a[1] - b[1])));
+          return el("span", { class: "was", title: "avant : version vue le " + day }, el("span", { class: "no" }, "−"), tx);
+        });
+        if (end) ln.after(...was); else ln.before(...was);
+      }
+      placesAt.set(pre, stops);
+    }
+    if (cur) pre.scrollTop = Math.max(0, cur.offsetTop - height);
+    if (pre.isConnected) showNote(pre, f.fn, cur);
+    tellPlace(card);
+  }
+  // The comment above a card: what is new in it, and what it was. One that is gone is said to be.
+  function paintHead(card, x) {
+    let note = card.querySelector(".postit");
+    const changed = x && x.head.length, u = Number(card.querySelector("pre").dataset.fn);
+    if (note ? (note.painted ? note.painted.x === x && note.painted.older === olderShown : !changed) : !changed) return;      // it is so already
+    if (note && note.classList.contains("gone")) { note.remove(); note = null; }
+    if (note) {
+      for (const b of note.querySelectorAll(".before")) b.remove();
+      for (const s of note.querySelectorAll(".fresh")) { const p = s.parentNode; s.replaceWith(...s.childNodes); p.normalize(); }
+      note.classList.toggle("new", !!changed);
+    }
+    if (!changed) { if (note) { note.painted = null; if (note.isConnected) foldNote(card); } return; }
+    const was = () => {
+      const box = el("div", { class: "before" }, el("div", { class: "from" }, x.was.said.length ? "avant" : "avant : aucun commentaire"), ...x.was.said.flatMap((t) => laidOut(t.split("\n"))));
+      tintWords(box, flagged(rowsIn(x.was).head, x.head, "gone"));
+      return box;
+    };
+    if (!note) {
+      note = el("div", { class: "postit new gone" }, el("div", { class: "text" }, el("div", { class: "from" }, "Le commentaire de tête a été ôté."), olderShown ? was() : null), el("button", { class: "more", type: "button" }));
+      note.painted = { x, older: olderShown };
+      card.querySelector("pre").before(note);
+      return;
+    }
+    note.painted = { x, older: olderShown };
+    const text = note.querySelector(".text");
+    tintWords(text, flagged(nowIn(x, u).head, x.head, "fresh"));
+    if (olderShown) text.append(was());
+    if (note.isConnected) foldNote(card);
+  }
+  // The band says how many places there are, or at which one the line read is.
+  function tellPlace(card, i) {
+    const box = card.querySelector(".chip.since .places"), stops = placesOn(card);
+    if (!box) return;
+    if (i === undefined) { const cur = card.classList.contains("top") && card.querySelector("pre .ln.cur"); i = cur ? Number(cur.dataset.i) : -1; }
+    const k = stops.findIndex((s) => i >= s.from && i <= s.to);
+    box.textContent = !stops.length ? "" : k >= 0 && stops.length > 1 ? " · endroit " + (k + 1) + " sur " + stops.length : " · " + many(stops.length, "endroit");
+  }
+  // The card at the front at one of its places, in sight with its older lines.
+  function goPlace(s) {
+    const c = cards.get(top().id), pre = c.el.querySelector("pre");
+    reading = { p: cur(), i: s.from };
+    markCursor();
+    const lines = [...pre.querySelectorAll(".ln")], one = lines.find((ln) => Number(ln.dataset.i) === s.from), last = lines.find((ln) => Number(ln.dataset.i) === s.to), h = one.offsetHeight;
+    let first = one;
+    while (!s.end && first.previousElementSibling && first.previousElementSibling.classList.contains("was")) first = first.previousElementSibling;
+    if (first.offsetTop - 2 * h < pre.scrollTop || last.offsetTop + 3 * h > pre.scrollTop + pre.clientHeight) pre.scrollTop = Math.max(0, Math.min(first.offsetTop - pre.clientHeight / 4, one.offsetTop - 2 * h), one.offsetTop + 4 * h - pre.clientHeight);
+  }
+  // At its first place, as soon as the older text is read, unless the reader has moved meanwhile.
+  function firstPlace(u) {
+    const p = cur(), was = reading, go = () => {
+      const c = cards.get(top().id), s = c && top().fn === u && placesOn(c.el)[0];
+      if (s) { goPlace(s); requestAnimationFrame(() => { if (reading && reading.p === cur() && reading.i === s.from) goPlace(s); }); }      // once the card is laid where it was opened
+    };
+    if (older && older.at === seen.at && older.texts) go();
+    else readOlder().then(() => { if (cur() === p && reading === was && !over.signal.aborted) go(); });
+  }
+  // E: the next place of the card at the front, after the line read, or the one before.
+  function nextPlace(d) {
+    const c = cards.get(top().id), stops = placesOn(c.el), i = readingIndex(top()), s = d > 0 ? stops.find((x) => x.from > i) : stops.filter((x) => x.from < i).pop();
+    if (s) { goPlace(s); return true; }
+    const x = placesOf(top().fn), more = following() ? " N mène au changement suivant." : "";
+    if (!x) { sayNone(); return false; }
+    nudge();
+    const says = !stops.length ? (x.head.length ? "Seul son commentaire de tête a changé." : "Aucune ligne n'est marquée : seul le découpage des commentaires a changé.") : d > 0 ? "C'était le dernier endroit de cette carte." : "C'est le premier endroit de cette carte.";
+    sayThere((card) => card.querySelector(".chip.since"), (box) => sayTip([el("p", {}, says + (d > 0 ? more : ""))], box));
+    return false;
+  }
+  // A: the older lines, shown or hidden, on every card that has changed.
+  function toggleOlder() {
+    if (!placesOf(top().fn)) { sayNone(); return; }
+    olderShown = !olderShown;
+    dressAll();
+  }
+  // The card at the front has no line to compare: why.
+  function sayNone() {
+    const x = since && since.of.get(top().fn);
+    nudge();
+    if (x) sayThere((card) => card.querySelector(".chip.since"), (box) => sayTip([el("p", {}, x.was && Since.isRead(x.state) && !seen.text ? "L'ancien texte n'est pas gardé : les lignes changées ne sont pas marquées. Rouvrir la version vue le complète." : changeSays(x))], box));
   }
 
   function openSince(message) {
@@ -3361,6 +3635,7 @@
             + (one === "changée" && review ? " (" + many(review, "commentaire à revoir", "commentaires à revoir") + ")" : ""));
           told.push(el("p", {}, read.length ? "Fonctions : " + parts.join(", ") + "." : "Aucune fonction n'a changé."),
             about.reader !== seen.reader ? el("p", { class: "note" }, "Ariane a changé depuis cette lecture : une différence peut venir d'elle.") : null,
+            !seen.text && read.some((x) => x.was) ? el("p", { class: "note" }, "L'ancien texte n'est pas gardé : les lignes changées ne sont pas marquées. Rouvrir la version vue le complète.") : null,
             el("p", { class: "buttons" }, read.length ? button("Lire la suivante (N)", () => { closePanel(); if (place.off) suspend(false); nextChange(1); }, "main") : null,
               read.length ? button(place.off ? "Reprendre" : "Suspendre", () => { suspend(!place.off); openSince(); }) : null, mark(read.length ? "" : "main")),
             read.length ? el("p", { class: "note" }, place.off ? "N suit les annotations." : followed ? "Un tirage est en cours, et N le suit." : "N et Maj N les suivent dans l'ordre du déroulé. Suspendre rend N aux annotations ; en choisir une dans leur liste (L) aussi.") : null,
@@ -3397,6 +3672,8 @@
   };
   window.table = {
     snapshot, stack, openStack, zoom: (z) => { if (z !== undefined) setZoom(z); return zoom; },
+    // The card at the front: its places, whether the older lines are shown; once the older text is read.
+    places: async () => { await readOlder(); const c = cards.get(top().id); return { places: placesOn(c.el).map((s) => ({ ...s })), older: olderShown, kept: !!(seen && seen.text) }; },
     // The annotations as they are here, once those written are kept; the bar, the lines chosen.
     notes: notesNow, draws: drawsNow, since: sinceNow, population: () => population().map(({ id, lines }) => ({ id, lines })), prints: () => ids.map((id, u) => (U(u).x ? { id, ...printOf(u) } : null)), draw: drawNow, noted: () => writing, bar: () => bar && { mode: bar.mode, text: bar.text }, picked, print: (u) => printOf(u === undefined ? top().fn : u),
     // Of every unit: its identifier, the name an address gives it, and the units that this name means.

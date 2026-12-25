@@ -56,7 +56,8 @@ let link = null;                   // the address asked for
 let asking = null;                 // the pile of the link not shown yet: { at, stack: what is shown meanwhile }
 let model = null, latest = null, finished = false;
 
-const show = (id, on) => { $(id).hidden = !on; };
+// What is hidden gives the keyboard back: the engine of Safari leaves it for a while to a field that is no longer seen.
+const show = (id, on) => { if (!on && $(id).contains(document.activeElement)) document.activeElement.blur(); $(id).hidden = !on; };
 function say(text, failed = false) { $("reading").textContent = text; $("reading").classList.toggle("failed", failed); }
 
 // The worker of the project, and those that read for it, stopped.

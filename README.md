@@ -190,7 +190,7 @@ web/vendor/      l'analyseur de TypeScript et ses descriptions des bibliothèque
 maquettes/       deroule/ : l'ancienne page, le déroulé en rangs et les phases de -time
 examples/        des modèles d'exemple
 tests/           les juges : test_timetree.py, test_codemodel.py, test_codeindex.py (l'extraction),
-                 liens.py (la systématicité des liens) ; notes.js et prints.py (les annotations) ; draw.js et draw.py (le tirage au sort) ; since.js et since.py (la comparaison de deux versions) ; app.js (l'application), pile.js (la table),
+                 liens.py (la systématicité des liens) ; notes.js et prints.py (les annotations) ; draw.js et draw.py (le tirage au sort) ; since.js et since.py (la comparaison de deux versions, et de deux textes) ; app.js (l'application), pile.js (la table),
                  navigation.js (l'ancienne page) ; pour le lecteur de la page, test_reader.py et
                  commands.mjs (petits projets), reader.py (les mêmes faits que codeindex.py),
                  model.py (le même modèle que codemodel.py), guessed.py (les commandes devinées),

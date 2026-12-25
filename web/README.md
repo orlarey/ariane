@@ -400,7 +400,12 @@ version vue, dans un autre onglet. « Suspendre » rend N aux annotations ; choi
 
 « Tout marquer comme vu » prend la version ouverte comme version vue ; on peut l'annuler aussitôt. Pour comparer avec
 une version de son choix : l'ouvrir, la marquer comme vue, puis rouvrir la récente. Il y a une version vue par projet et par
-réglages. Seules ses empreintes sont gardées, et elles ne sont pas dans la sauvegarde des annotations.
+réglages. Ses empreintes et ses textes sont gardés dans le navigateur ; ils ne sont pas dans la sauvegarde des annotations.
+
+Une carte changée s'ouvre par N à son premier **endroit** changé. Un trait marque les lignes nouvelles ou changées, un fond
+pâle ce qui y est nouveau, une encoche l'endroit où des lignes ont été ôtées. E mène à l'endroit suivant de la carte, Maj+E
+au précédent. A montre ou cache les anciennes lignes, au-dessus de chaque endroit. Une mise en page refaite ne marque rien.
+Une version vue par une Ariane plus ancienne n'a pas de texte : la rouvrir une fois la complète.
 
 Une fonction qui a reçu un autre nom, un autre fichier ou un autre paramètre est retrouvée, si rien d'autre ne peut lui
 être confondu. Sinon elle est dite retirée, et l'autre nouvelle.

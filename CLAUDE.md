@@ -84,8 +84,8 @@ cœurs : pas deux à la fois.
 Les empreintes des annotations (`web/notes.js`) sont gardées dans le navigateur du lecteur : changer leur
 calcul rend toutes ses annotations « à revoir ». Ne le faire que pour un défaut, dans `tests/prints.py` aussi. De même pour le tirage (`web/draw.js`,
 `tests/draw.py`) : ce qui est condensé, l'ordre et la ligne qui rejoue un tirage ne changent pas, sinon une graine
-déjà notée ne donne plus les mêmes fonctions. La version vue (`web/since.js`) n'est gardée que par ses empreintes : si leur
-calcul change, tout y paraît changé.
+déjà notée ne donne plus les mêmes fonctions. La version vue (`web/since.js`) est comparée par ses empreintes : si leur
+calcul change, tout y paraît changé, et le texte gardé avec elle n'est plus reconnu.
 
 Quand `reader/`, `web/cxx/` ou `extract/codeindex.py` a changé, les juges du lecteur en plus
 (`tests/reader.py`, `tests/reader.js`, `tests/guessed.py`, voir le README), sur ninja et tinyxml2 en

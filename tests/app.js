@@ -26,6 +26,8 @@
 //   since      changes planted between two versions, one of each kind: the page shows these and nothing else, from GitHub
 //              and from the disk, in C++ and in TypeScript; N, the panel, the older text, what is suspended, marked as
 //              seen, taken back; an older version, other settings, another tab, a project forgotten
+//   lines      where the text of a function has changed: the lines marked and what is new in them, in the card, in a bubble, above the
+//              card, in a declaration; A, E and N; a version seen whose text is not kept, then is; without the network; TypeScript
 //   answers    the three batches given to a session and brought back: dropped, chosen, pasted; what this version
 //              shows of « fait »; to read again, closed, opened again; the version that an answer names
 //   draw       functions drawn: those that the seed gives, computed here; read with N, passed, closed; the time;
@@ -219,6 +221,75 @@ const HOSTILE_WEB = {
 };
 // tests/projet-ts, a while later: report has another name, a function and a module change with those that call it, a class one of
 // its methods, and a comment is added.
+// Two versions of functions of several lines, each changed in its own way.
+const FAR = (last, said) => ["// Goes far.", ...Array.from({ length: 30 }, (_, i) => "// Step " + i + (i === 29 ? said : "") + " of the way, which is long to tell."), "int far(int x)", "{", ...Array.from({ length: 80 }, (_, i) => "  x += " + (i === 60 ? last : i) + ";"), "  return x;", "}"].join("\n");
+const LINES = {
+  "src/main.cpp": `#include "all.hh"
+// The program.
+int main()
+{
+  Pair pair{1, 2};
+  return steps(pair.a) + first(2) + head(3) + bare(4) + far(5) + verse(6) + GONE(7) + added(8);
+}
+`,
+  "src/all.hh": `#pragma once
+struct Pair {
+  int a;
+  int b;
+  int c;
+};
+#define GONE(x) (x) \\
+  + 1 \\
+  + 2
+int steps(int x);
+int first(int x);
+int head(int x);
+int bare(int x);
+int far(int x);
+int verse(int x);
+int added(int x);
+int more(int x);
+`,
+  "src/a.cpp": `#include "all.hh"
+int steps(int x)
+{
+  int a = x;
+  // One.
+  a += 1;
+  a += 2;
+  a += 3;
+  // Four.
+  a += 4;
+  return a;
+}
+int first(int x)
+{
+  x += 5;
+  x += 6;
+  return x;
+}
+// Says what
+// it does.
+int head(int x) { return x + 7; }
+// Bare soon.
+int bare(int x) { return x + 8; }
+${FAR(60, "")}
+int verse(int x)
+{
+  const char* t = R"(one
+two
+three)";
+  return x + t[0];
+}
+int added(int x) { return x + 9; }
+`,
+};
+const LINES_NEXT = {
+  "src/main.cpp": LINES["src/main.cpp"],
+  "src/all.hh": LINES["src/all.hh"].replace("  int b;\n", "").replace("  int c;", "  long c;").replace(" \\\n  + 2", ""),
+  "src/a.cpp": LINES["src/a.cpp"].replace("// One.\n  a += 1;", "// One, or more.\n  a += 10;").replace("  a += 3;\n  // Four.\n", "  a += 3;\n  a += 33;\n\n  a += 34;\n").replace("  x += 5;\n", "")
+    .replace("// Says what\n// it does.", "// Says what it\n// does not.").replace("// Bare soon.\n", "").replace(FAR(60, ""), FAR(600, ", the last,")).replace("\ntwo\n", "\n2\n\n").replace("{ return x + 9; }", "{ return more(x) + 9; }\nint more(int x) { return x; }"),
+};
 const PAGES = Object.fromEntries(inFolder(path.join(__dirname, "projet-ts")).map((f) => [f, fs.readFileSync(path.join(__dirname, "projet-ts", f), "utf8")]));
 const WEB_NEXT = { files: { ...PAGES, "src/main.ts": PAGES["src/main.ts"].replace(/\breport\(/g, "tell("), "src/store.ts": PAGES["src/store.ts"].replace("this.value + 1", "this.value + 2").replace("export const clear", "// Forgets all.\nexport const clear") },
   want: "Counter changée, clear recommentée, closeAll changée, openView changée !, src/main.ts changée !, src/store.ts recommentée, tell renommée < report, tell.close renommée < report.close" };
@@ -227,6 +298,7 @@ const REPOS = {
   "some/small": repository(SMALL, SHA("12ab34"), ["trunk", "v1.0", "a/branch"], { later: repository(NEXT, SHA("34cd56"), ["next"]) }),
   "some/later": repository({ ...SMALL, "src/tools.cpp": SMALL["src/tools.cpp"].replace("x + x", "2 * x") }, SHA("c0de45"), ["trunk"]),
   "some/changes": repository(CHANGES, SHA("0a1b2c"), ["trunk"], { later: repository(CHANGED, SHA("3d4e5f"), ["next"], { date: "2026-12-18T10:00:00Z" }) }),
+  "some/lines": repository(LINES, SHA("11aa22"), ["trunk"], { later: repository(LINES_NEXT, SHA("33bb44"), ["next"], { date: "2026-12-18T10:00:00Z" }) }),
   "some/library": repository(LIBRARY, SHA("5ab1e6"), ["trunk"]),
   "some/two": repository(TWO, SHA("77aa88"), ["trunk"]),
   "some/set": repository({ ...TWO, "ariane.json": JSON.stringify({ sources: ["lib/", "apps/"], departs: ["apps/y.cpp#main"], ecarter: ["lib/b.cpp"] }) }, SHA("99bb00"), ["trunk"]),
@@ -332,6 +404,14 @@ const differs = (a, b, at = "") => {
 };
 // The version open compared with the one seen: { read, moved, data, gone, goneData }, or null as long as it is not.
 const compared = (p) => p.waitForFunction(() => window.table && window.table.since(), null, { timeout: 15000 }).then((h) => h.jsonValue());
+// The lines of the card at the front that are marked, or that were there, and what is on the pale ground; its band, the line read.
+const marksOf = (p) => p.evaluate(async () => {
+  await window.table.places();
+  const c = document.querySelector("#pile .card.top"), pale = (e) => { const x = e.cloneNode(true); for (const f of x.querySelectorAll(".fresh")) f.textContent = "\u0001" + f.textContent + "\u0002"; const l = [...x.textContent.replace(/\u0002\u0001/g, "").matchAll(/\u0001([^\u0002]*)\u0002/g)].map((m) => m[1]); return l.length ? " [" + l.join("|") + "]" : ""; };
+  const lines = [...c.querySelectorAll("pre .ln, pre .was")].map((e) => (e.className === "was" ? "-" + e.querySelector(".tx").textContent.trim() + pale(e) : ((m) => (m.length ? e.dataset.i + ":" + m.join("+") + pale(e) : ""))(["new", "cut", "cut-after", "new-said"].filter((k) => e.classList.contains(k))))).filter(Boolean).join(", ");
+  const note = c.querySelector(".postit"), cur = c.querySelector("pre .ln.cur"), chip = c.querySelector(".chip.since"), pre = c.querySelector("pre"), sees = cur && cur.offsetTop >= pre.scrollTop && cur.offsetTop + cur.offsetHeight <= pre.scrollTop + pre.clientHeight;
+  return { lines, chip: chip && chip.textContent, at: cur ? Number(cur.dataset.i) : -1, sees, note: note && (note.classList.contains("new") ? "new" : "") + pale(note), more: note && note.querySelector(".more").textContent };
+});
 const random = (seed) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 
 const PARTS = {
@@ -682,6 +762,15 @@ const PARTS = {
     await later.evaluate(() => { for (const d of document.querySelectorAll("#panel details")) d.open = true; });
     check((await later.textContent("#panel")).split(EVIL).length > 5 && (await later.evaluate(() => [...document.querySelectorAll("#panel a")].every((a) => /^https?:$/.test(a.protocol)))), "a version seen is shown as written");
     await later.keyboard.press("Escape"); await later.keyboard.press("n"); await later.waitForTimeout(400);
+    // An older text that is HTML, and an older comment, those that were compared: shown, and nothing of them runs.
+    await later.evaluate(async (evil) => {
+      const s = ArianeNotes.store, [r] = await s.load("github:some/hostile", "seen"), all = window.table.prints().filter(Boolean), lines = ["int f() { " + evil + " }", "// " + evil];
+      const p = ArianeNotes.fingerprints(lines, evil, ["// " + evil], null);
+      await s.see({ ...r, at: new Date().toISOString(), files: ["a.cpp"], units: all.map(({ id }) => [id, evil, "fonction", 0, 1, p.h, p.c]) }, { texts: all.map(({ id }) => [id, evil, lines.join("\n"), ["// " + evil], null]) });
+    }, EVIL);
+    await later.reload(); await read(later); await compared(later); await later.keyboard.press("n"); await later.waitForTimeout(400);
+    await later.evaluate(() => window.table.places()); await later.keyboard.press("a"); await later.waitForTimeout(100);
+    check((await later.evaluate((evil) => [...document.querySelectorAll("#pile .was .tx, #pile .postit .before")].filter((x) => x.textContent.includes(evil)).length, EVIL)) >= 2, "an older text is shown as written (" + (await later.evaluate(() => [...document.querySelectorAll("#pile .was .tx, #pile .postit .before")].map((x) => x.textContent).join(" | "))) + ")");
     check(!(await later.evaluate(() => window.hacked)), "and nothing of it runs");
     check((await count()) === before && before === "0,6" && !(await p.evaluate(() => window.hacked)), "no element made of it, nothing run (" + (await count()) + ")");
     for (const q of ["?repo=" + encodeURIComponent(EVIL), "?repo=some/small&ref=" + encodeURIComponent(EVIL), "?repo=some/small&at=" + encodeURIComponent(EVIL)]) {
@@ -925,7 +1014,7 @@ const PARTS = {
       check(ok, "a card of " + name);
     };
     const digit = async (q, ...d) => { for (const x of d) { await q.keyboard.press("c"); await q.keyboard.press("Digit" + x); } };
-    const line = async (q, i) => { let r = null; for (let k = 0; k < 20 && !r; k++) { r = await q.locator("#pile .card.top .ln .no").nth(i).boundingBox(); if (!r) await q.waitForTimeout(100); } await q.mouse.click(r.x + 10, r.y + 5); };
+    const line = async (q, i) => { let r = null; for (let k = 0; k < 100 && !r; k++) { r = await q.locator("#pile .card.top .ln .no").nth(i).boundingBox(); if (!r) await q.waitForTimeout(100); } await q.mouse.click(r.x + 10, r.y + 5); };
     await show(p, "run"); await digit(p, 1, 2, 3, 4);                                              // its comment will change, and nothing else
     await show(p, "helper"); await digit(p, 1, 2, 3, 5);                                           // its body
     await show(p, "Square::area"); await digit(p, 1, 2, 3, 4);                                     // its spaces
@@ -1076,7 +1165,7 @@ const PARTS = {
 
     // N, in this order, from main, which is at the front; the band and the bubble say what has changed; round again.
     const chip = (t) => t.textContent("#pile .card.top .title .chip.since"), walk = [], header = () => q.textContent("#since");
-    check((await chip(q)) === "changée · commentaire à revoir", "the card at the front says its state");
+    check((await chip(q)) === "changée · commentaire à revoir · 1 endroit", "the card at the front says its state");
     for (let i = 0; i < 6; i++) { await q.keyboard.press("n"); await q.waitForTimeout(60); walk.push((await stack(q)).at(-1)); }
     check(walk.join() === "body,both,said,longer,fresh,main", "N goes from one to the next, and round (" + walk + ")");
     check((await header()) === "Changement 1 sur 6", "the header says where it is (" + (await header()) + ")");
@@ -1100,7 +1189,7 @@ const PARTS = {
     check((await q.getAttribute('#panel a:has-text("comparer")', "href")) === "https://github.com/some/changes/compare/" + REPOS["some/changes"].sha.slice(0, 10) + "..." + REPOS["some/changes"].later.sha.slice(0, 10), "the link to the comparison of GitHub");
     if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/since-panel.png" });
     await q.click("#panel summary >> nth=2"); await q.click('#panel li:has-text("LIMIT")'); await rest(q);
-    check((await stack(q)).at(-1) === "LIMIT" && (await chip(q)) === "changée", "a declaration opens from there, with its state");
+    check((await stack(q)).at(-1) === "LIMIT" && (await chip(q)) === "changée · 1 endroit", "a declaration opens from there, with its state");
     await q.keyboard.press("n");
     check((await stack(q)).at(-1) === "main", "N goes on from the last function that it has shown");
 
@@ -1184,6 +1273,121 @@ const PARTS = {
     now = await compared(x);
     check(sorted([...now.read, ...now.moved, ...now.data]) === WEB_NEXT.want && !now.gone.length && !now.goneData.length, "in TypeScript, what was planted: " + sorted([...now.read, ...now.moved, ...now.data]) + "; taken away: " + now.gone.concat(now.goneData).map((f) => f.q));
   },
+  async lines({ check, fresh, open, read, rest, stack, url }) {
+    const ctx = await fresh(), p = await open("?repo=some/lines&ref=trunk", ctx);
+    await read(p); await compared(p);
+    const q = await open("?repo=some/lines&ref=next", ctx), face = async (want, what) => { const got = await marksOf(q); for (const [k, v] of Object.entries(want)) check(got[k] === v, what + ", " + k + ": " + JSON.stringify(got[k]) + " and not " + JSON.stringify(v)); };
+    const press = async (...keys) => { for (const k of keys) { await q.keyboard.press(k); await q.waitForTimeout(40); } await rest(q); }, says = () => q.waitForSelector("#said:not([hidden])", { timeout: 5000 }).then(() => q.textContent("#said"), () => "nothing");
+    await read(q); await compared(q);
+    check((await q.evaluate(() => window.table.places())).kept, "the text of the version seen is kept");
+    await face({ lines: "", chip: null }, "main, which has not changed");
+
+    // N: the first place of a function, in sight. A comment changed is in its bubble, and its line is a place.
+    await press("n");
+    check((await stack(q)).at(-1) === "steps", "the first function changed (" + (await stack(q)) + ")");
+    await face({ lines: "4:new+new-said [10], 7:new [a += 33;], 9:new [a += 34;], 10:cut", chip: "changée · endroit 1 sur 2", at: 4, sees: true }, "steps");
+    await q.waitForSelector(".bubble .fresh", { timeout: 5000 }).catch(() => {});
+    check((await q.evaluate(() => [...document.querySelectorAll(".bubble .fresh")].map((x) => x.textContent).join("|"))) === "One, or more.", "what is new in the bubble (" + (await q.evaluate(() => document.querySelector(".bubble") && document.querySelector(".bubble").innerHTML)) + ")");
+    if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/lines-n.png" });
+    // A: the older lines, above each place; they have no number, the arrows pass over them, the line read stays where it is.
+    const high = () => q.evaluate(() => { const c = document.querySelector("#pile .card.top"), pre = c.querySelector("pre"); return c.querySelector(".ln.cur").offsetTop - pre.scrollTop; }), before = await high();
+    await press("a");
+    await face({ lines: "-// One. [One.], -a += 1; [1], 4:new+new-said [10], 7:new [a += 33;], 9:new [a += 34;], -// Four. [Four.], 10:cut", at: 4 }, "steps, with its older lines");
+    check((await q.evaluate(() => [...document.querySelectorAll("#pile .card.top .was .no")].every((x) => x.textContent === "−" && !document.querySelector("#pile .card.top .was a")))), "with no number and no link");
+    check((await high()) - before <= 60, "the line read goes no lower than what comes above it (" + before + ", " + (await high()) + ")");
+    if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/lines-a.png" });
+    // E: the next place, then no more; Shift E: back. The band says where.
+    await press("e"); await face({ at: 7, chip: "changée · endroit 2 sur 2", sees: true }, "E");
+    await press("e"); await face({ at: 7 }, "E, at the last place");
+    check(/dernier endroit de cette carte. N mène au changement suivant/.test(await says()), "it is said, and what N does (" + (await says()) + ")");
+    await press("Shift+E"); await face({ at: 4 }, "Shift E");
+    await press("Shift+E"); check(/premier endroit/.test(await says()), "nothing before (" + (await says()) + ")");
+    // The comments in the text: the same places, the comment on its own lines.
+    await press("b"); await face({ lines: "-// One. [One.], -a += 1; [1], 3:new [One, or more.], 4:new [10], 7:new [a += 33;], 9:new [a += 34;], -// Four. [Four.], 10:cut" }, "steps, its comments in the text");
+    await press("b", "a"); await face({ lines: "4:new+new-said [10], 7:new [a += 33;], 9:new [a += 34;], 10:cut" }, "A again: the older lines are hidden");
+
+    // The other functions: a line gone, a comment above changed or gone, a place far down, a text of several lines.
+    const goes = [];
+    for (const [name, want, older] of [
+      ["first", { lines: "2:cut", chip: "changée · 1 endroit", at: 2, sees: true }, { lines: "-x += 5; [x += 5;], 2:cut" }],
+      ["head", { lines: "", chip: "recommentée", note: "new [does not.]" }, { note: "new [does not.|does.]" }],
+      ["bare", { lines: "", chip: "recommentée", note: "new" }, { note: "new [Bare soon.]" }],
+      ["far", { lines: "62:new [600]", chip: "changée · 1 endroit", at: 62, sees: true, note: "new [29, the last,]", more: "▾ tout le commentaire, changé plus bas" }, { lines: "-x += 60; [60], 62:new [600]", at: 62, sees: true }],
+      ["verse", { lines: "3:new [2], 4:new", chip: "changée · 1 endroit", at: 3 }, { lines: "-two [two], 3:new [2], 4:new" }],
+      ["added", { lines: "0:new [more(|)]", chip: "changée · 1 endroit" }, {}],
+    ]) {
+      await press("n"); goes.push((await stack(q)).at(-1));
+      await face(want, name);
+      if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/lines-" + name + ".png" });
+      const was = await high(); await press("a"); await face(older, name + ", with what was there");
+      if (name === "far") check(Math.abs((await high()) - was) < 1, "the line read stays at its height (" + was + ", " + (await high()) + ")");
+      await press("a");
+    }
+    check(goes.join() === "first,head,bare,far,verse,added", "in the order of the walk (" + goes + ")");
+    await press("n"); check((await stack(q)).at(-1) === "more", "then the new one");
+    await face({ lines: "", chip: "nouvelle" }, "a new function: no line is marked");
+    await press("a"); check(/n'était pas dans la version vue/.test(await says()), "nor has any older one (" + (await says()) + ")");
+    await q.evaluate(() => { const i = window.table.findable().findIndex((x) => x.name === "head"); window.table.goTo(i); }); await rest(q);
+    await press("e"); check(/Seul son commentaire de tête a changé/.test(await says()), "E, where only the comment above has changed (" + (await says()) + ")");
+    // The declarations: the same rules.
+    for (const [name, want] of [["Pair", { lines: "2:new [long]", chip: "changée · 1 endroit", at: 2 }], ["GONE", { lines: "1:cut-after", chip: "changée · 1 endroit", at: 1 }]]) {
+      await press("d"); await q.evaluate((n) => { for (const d of document.querySelectorAll("#panel details")) d.open = true; [...document.querySelectorAll("#panel li")].find((li) => li.querySelector(".name") && li.querySelector(".name").textContent === n).click(); }, name); await rest(q);
+      check((await stack(q)).at(-1) === name, name + " opened (" + (await stack(q)) + ")"); await face(want, name);
+      await press("a"); await face({ lines: name === "Pair" ? "-int b; [int b;], -int c; [int], 2:new [long]" : "1:cut-after, -+ 2 [+ 2]" }, name + ", with what was there"); await press("a");
+    }
+    // A card opened by a call opens at its own line, as usual.
+    await q.evaluate(() => window.table.goTo(window.table.findable().findIndex((x) => x.name === "far"))); await rest(q);
+    check((await marksOf(q)).at !== 62, "opened by its name, far is at its beginning");
+
+    // A version seen that has no text: its functions are said changed, their lines are not marked, and it is said.
+    await p.close();
+    await q.evaluate(async () => { const s = ArianeNotes.store, [{ text, ...r }] = await s.load("github:some/lines", "seen"); await s.see({ ...r, at: new Date().toISOString() }); });
+    await q.reload(); await read(q); await compared(q); await press("n");
+    const bare = await marksOf(q);
+    check(bare.lines === "" && /^changée$|^recommentée$/.test(bare.chip), "no text kept: no line marked (" + JSON.stringify(bare) + ")");
+    await press("e"); check(/L'ancien texte n'est pas gardé/.test(await says()), "E says why (" + (await says()) + ")");
+    await press("d"); check((await q.textContent("#panel")).includes("Rouvrir la version vue le complète"), "and so does the panel"); await press("d");
+    // That version open again completes it, and the other tab knows it.
+    const at = (await q.evaluate(() => ArianeNotes.store.load("github:some/lines", "seen")))[0].at;
+    const again = await open("?repo=some/lines&ref=trunk", ctx); await read(again); check((await compared(again)).same, "the version seen, open again");
+    await q.waitForFunction(async () => (await window.table.places()).kept, null, { timeout: 5000 }).catch(() => check(false, "its text is kept again"));
+    check((await q.evaluate(() => ArianeNotes.store.load("github:some/lines", "seen")))[0].at === at, "and it is still the same version seen");
+    check((await marksOf(q)).chip.includes("endroit"), "the lines are marked in the other tab (" + JSON.stringify(await marksOf(q)) + ")");
+    // Marked as seen, then taken back: with its text.
+    await press("d"); await q.click('#panel button:has-text("Tout marquer comme vu")'); await q.waitForSelector('#panel button:has-text("Annuler")');
+    check((await q.locator("#pile .ln.new, #pile .ln.cut, #pile .was").count()) === 0, "all marked as seen: no line is marked any more");
+    await q.click('#panel button:has-text("Annuler")'); await q.waitForFunction(() => !window.table.since().same, null, { timeout: 5000 }); await press("Escape");
+    check((await marksOf(q)).chip.includes("endroit") && (await q.evaluate(() => window.table.places())).kept, "taken back, with its text (" + JSON.stringify(await marksOf(q)) + ")");
+    // A text that is not the one that was compared is not shown.
+    await q.evaluate(async () => { const s = ArianeNotes.store, [r] = await s.load("github:some/lines", "seen"), t = await s.texts(r); for (const x of t) x[2] += "\nint wrong;"; await s.see({ ...r, at: new Date().toISOString() }, { texts: t }); });
+    await q.reload(); await read(q); await compared(q); await press("n"); await press("a");
+    check((await q.locator("#pile .ln.new, #pile .ln.cut, #pile .was").count()) === 0, "another text than the one compared marks nothing");
+    await q.evaluate(() => ArianeNotes.store.forget("github:some/lines"));
+    check((await q.evaluate(async () => { const s = ArianeNotes.store; return new Promise((ok) => { const r = indexedDB.open("ariane-notes"); r.onsuccess = () => { const n = r.result.transaction("texts").objectStore("texts").count(); n.onsuccess = () => { r.result.close(); ok(n.result); }; }; }); })) === 0, "forgotten with the project");
+
+    // From the disk, where there is no older text to ask for.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ariane-")), here = path.join(dir, "lines");
+    try {
+      const d = await open("", await fresh());
+      for (const files of [LINES, LINES_NEXT]) {
+        fs.rmSync(here, { recursive: true, force: true });
+        for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(here, f)), { recursive: true }); fs.writeFileSync(path.join(here, f), t); }
+        await d.goto(url); await d.waitForSelector("#repo"); await chooseFolder(d, here); await read(d); await compared(d);
+      }
+      await d.keyboard.press("n"); await rest(d); await d.keyboard.press("a");
+      check((await marksOf(d)).lines === "-// One. [One.], -a += 1; [1], 4:new+new-said [10], 7:new [a += 33;], 9:new [a += 34;], -// Four. [Four.], 10:cut", "from the disk: the same (" + JSON.stringify(await marksOf(d)) + ")");
+    } finally { fs.rmSync(dir, { recursive: true }); }
+
+    // TypeScript.
+    const web = await fresh(), w = await open("?repo=some/web&ref=trunk&from=index.html", web);
+    await read(w); await compared(w);
+    const x = await open("?repo=some/web&ref=next&from=index.html", web);
+    await read(x); await compared(x);
+    const seenIn = {}, there = { "src/main.ts": "-function report(s: Shape) { [report], 33:new [tell], -report(listener); [report], 53:new [tell]", openView: "-for (const s of shapes) report(s); [report], 7:new [tell]",
+      closeAll: "-const { close, line: said } = report(shapes[0]); [report], 1:new [tell]", clear: "", "src/store.ts": "12:new-said" };
+    for (const { q: name } of (await compared(x)).read) { await x.evaluate((n) => window.table.goTo(window.table.findable().findIndex((f) => f.name === n)), name); await rest(x); await x.keyboard.press("a"); seenIn[name] = (await marksOf(x)).lines; await x.keyboard.press("a"); }
+    check(JSON.stringify(seenIn) === JSON.stringify(there), "in TypeScript, what was planted: " + JSON.stringify(seenIn, null, 1));
+  },
   async answers({ check, fresh, open, read, rest, seen }) {
     const ctx = await fresh({ acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] }), p = await open("?repo=some/small&ref=trunk", ctx);
     await read(p);
@@ -1260,7 +1464,7 @@ const PARTS = {
     const waiting = async () => (await notes(q)).filter((x) => x.state === "répondue").length;
     const met = [];
     for (let i = 0; i < 5; i++) {
-      await q.keyboard.press("n"); await q.waitForTimeout(900);
+      await q.keyboard.press("n"); await q.waitForFunction(() => !document.querySelector("#said").hidden, null, { timeout: 5000 }).catch(() => {}); await rest(q);
       const tip = await q.textContent("#said");
       check(/, à relire/.test(tip) && tip.includes("Réponse : "), "N shows the answer beside its card (" + tip + ")");
       if (process.env.SHOT && i === 0) await q.screenshot({ path: process.env.SHOT + "/back.png" });
