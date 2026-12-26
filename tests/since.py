@@ -249,8 +249,8 @@ def planted_lines(units, rng):
             x[at] = "planted_%d(); " % n + x[at]
             want = [[at], [at], None]
         elif kind == "gone":
-            if by_line(u)[at] in (by_line(u)[l] for l in rows if l != at) or "//" in x[at]:
-                continue                                            # another line is the same: either may be said gone; or a comment goes too
+            if by_line(u)[at] in (by_line(u)[l] for l in rows if l != at) or "//" in x[at] or at == rows[-1]:
+                continue                                            # another line is the same: either may be said gone; a comment goes too; the last one, and the end of a directive above it goes with it
             del x[at]
             want = [[at], [], None]
         else:
